@@ -32,6 +32,12 @@ import {
 } from '../../../apps/web/src/lib/sidedoor/jobs/core/job-contracts';
 import { worksheetPdfPayloadSchema } from '../../../apps/web/src/lib/sidedoor/jobs/stitch/worksheet-pdf-work';
 import { captureCourseStorage } from '../../../apps/web/src/lib/sidedoor/storage/core/course-storage';
+import {
+  assessmentFenceBackend,
+  assessmentFenceStore,
+  assessmentWorkSchema,
+} from '../../../apps/web/src/lib/learning/classes/lifecycle/assessment-fence';
+import { learningPreparationGrant } from '../../../apps/web/src/lib/learning/preparation/preparation-grant';
 
 const lifecycle = createRequire(import.meta.url)('../queue-lifecycle.cjs') as {
   connectionIdentity(environment: ReviewQueueRuntime['environment'], namespace: string): string;
@@ -272,8 +278,59 @@ async function readWorksheetEvidence(
   return actual;
 }
 
+async function verifyRejectedAssessment(
+  database: Prisma.TransactionClient,
+  reference: { id: string; fingerprint: string }
+) {
+  const record = await sottoJobOutbox(database).read(reference.id);
+  assert(record?.delivered && !record.complete && record.fingerprint === reference.fingerprint);
+  assert.equal(record.job.handler, 'interactions');
+  assert.equal(record.job.version, 6);
+  const { fence } = assessmentWorkSchema.parse(record.job.payload);
+  assert.equal(fence.id, reference.id);
+  const current = (
+    await assessmentFenceStore(assessmentFenceBackend(database, fence.classId)).read()
+  ).current;
+  assert.deepEqual(current, { ...fence, status: 'UNRESOLVED' });
+  const assessment = await database.classAssessment.findUniqueOrThrow({
+    where: { id: fence.assessmentId },
+    select: {
+      classId: true,
+      courseId: true,
+      userId: true,
+      generationOperationId: true,
+      status: true,
+      sealedAt: true,
+      reviewReceipt: true,
+    },
+  });
+  assert.deepEqual(assessment, {
+    classId: fence.classId,
+    courseId: fence.courseId,
+    userId: fence.userId,
+    generationOperationId: fence.id,
+    status: 'UNRESOLVED',
+    sealedAt: null,
+    reviewReceipt: null,
+  });
+  const grant = await learningPreparationGrant(database, fence, 'assessment').read(fence.grant);
+  assert.equal(grant.status, 'revoked');
+  await sottoJobExecutions(database).requireParentDrained(reference.id, reference.fingerprint);
+  const calls = await database.classAssessmentProviderCall.findMany({
+    where: { assessmentId: fence.assessmentId },
+    select: { stage: true, status: true },
+    take: 64,
+  });
+  assert(calls.length < 64 && calls.some((call) => call.stage === 'REVIEW'));
+  assert(calls.every((call) => call.status === 'SUCCEEDED'));
+}
+
 /** Initial capture and admission inspect the complete preactivation inventory. */
-async function readReviewFirstWorker(database: PrismaClient, known: KnownReferences) {
+async function readReviewFirstWorker(
+  database: PrismaClient,
+  known: KnownReferences,
+  rejected?: { id: string; fingerprint: string }
+) {
   return readOnly(database, async (transaction, deadline) => {
     const snapshot = await readWorksheetSnapshot(transaction);
     const outbox = sottoJobOutbox(transaction);
@@ -285,8 +342,15 @@ async function readReviewFirstWorker(database: PrismaClient, known: KnownReferen
       budget(deadline);
       const page = await outbox.listIncomplete(cursor);
       for (const reference of page.jobs) {
-        assert(!seen.has(reference.id) && seen.size < 3, 'Unexpected incomplete work');
+        assert(
+          !seen.has(reference.id) && seen.size < (rejected ? 4 : 3),
+          'Unexpected incomplete work'
+        );
         seen.add(reference.id);
+        if (reference.id === rejected?.id) {
+          await verifyRejectedAssessment(transaction, rejected);
+          continue;
+        }
         assert(
           known.jobs.some((item) => item.id === reference.id),
           'Unknown work identity'
@@ -299,7 +363,8 @@ async function readReviewFirstWorker(database: PrismaClient, known: KnownReferen
       }
       cursor = page.cursor;
     } while (cursor !== null);
-    assert.equal(seen.size, 3, 'Admitted historical work missing');
+    assert.equal(jobs.length, 3, 'Admitted historical work missing');
+    if (rejected) assert(seen.has(rejected.id), 'Admitted rejected assessment is missing');
     // Discovery does not confer authority. Every retained row is checked by its canonical reader.
     const retained = await transaction.$queryRawUnsafe<{ id: unknown; namespace: unknown }[]>(
       "SELECT COALESCE(state->'job'->>'id',state->>'id') AS id, COALESCE(state->'job'->>'namespace',state->>'namespace') AS namespace FROM \"SidedoorState\" WHERE state->>'kind' IN ('outbox_job','outbox_erased') LIMIT 10001"
@@ -336,13 +401,17 @@ export async function captureReviewFirstWorkerEvidence(database: PrismaClient, i
 }
 
 /** Revalidate separately admitted evidence. Capture output is never accepted implicitly. */
-export async function inspectReviewFirstWorker(database: PrismaClient, input: unknown) {
+export async function inspectReviewFirstWorker(
+  database: PrismaClient,
+  input: unknown,
+  rejected?: { id: string; fingerprint: string }
+) {
   const evidence = reviewFirstWorkerEvidenceSchema.parse(input);
   const known = knownReferencesSchema.parse({
     namespace: evidence.namespace,
     jobs: evidence.jobs.map(({ id }) => ({ id })),
   });
-  const actual = await readReviewFirstWorker(database, known);
+  const actual = await readReviewFirstWorker(database, known, rejected);
   assert.deepEqual(actual, evidence, 'Admitted worksheet evidence changed');
   return { admitted: true as const, zeroWork: false as const, pending: 3 as const };
 }

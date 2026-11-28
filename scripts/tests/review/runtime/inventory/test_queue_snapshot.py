@@ -168,15 +168,20 @@ class PredecessorQueueSnapshotTests(unittest.TestCase):
             observe_retained_inventory(self.previous, self.successor)
         self.successor.manifest['runtimeOnly'] = True
         self.successor.manifest['predecessor'] = self.previous.attempt.manifest_hash
+        self.successor.manifest['retainedRejectedAssessmentFailure'] = job
+        with self.assertRaisesRegex(ValueError, 'duplicate-retained-failure'):
+            observe_retained_inventory(self.previous, self.successor)
+        rejected = '97b4ba6d-be6a-4807-b09c-e942cf09f15f'
+        self.successor.manifest['retainedRejectedAssessmentFailure'] = rejected
         observed = {'server': 'a' * 64, 'fingerprint': 'b' * 64,
                     'jobsFingerprint': 'c' * 64, 'keys': 16, 'queues': 2,
-                    'completed': 1, 'failed': 4}
+                    'completed': 1, 'failed': 5}
         with patch.object(self.successor, 'runtime_exchange', return_value=observed) as runtime:
             self.assertEqual(observe_retained_inventory(self.previous, self.successor), observed)
             runtime.assert_called_once_with(
                 'retained-single-client',
                 {'evidence': evidence, 'queues': ['learning-writing', 'worksheet-pdf'],
-                 'stitchingFailure': job},
+                 'stitchingFailure': job, 'rejectedAssessmentFailure': rejected},
                 predecessor=self.previous,
             )
 

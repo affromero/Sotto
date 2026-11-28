@@ -532,7 +532,7 @@ suite('bounded canonical review first-worker admission', () => {
   });
 
   it('refuses unknown pending work even when it was acknowledged by a queue', async () => {
-    await sottoTransaction(instance.database, async (transaction) => {
+    const unrelated = await sottoTransaction(instance.database, async (transaction) => {
       const outbox = sottoJobOutbox(transaction);
       const record = await outbox.enqueue(
         prepareJob({
@@ -545,6 +545,7 @@ suite('bounded canonical review first-worker admission', () => {
         })
       );
       await outbox.acknowledgeDelivery(record.job.id, record.fingerprint);
+      return { id: record.job.id, fingerprint: record.fingerprint };
     });
     const before = await preservedState();
     await expect(inspectReviewFirstWorker(instance.database, evidence)).rejects.toThrow(
@@ -553,6 +554,9 @@ suite('bounded canonical review first-worker admission', () => {
     await expect(
       captureReviewFirstWorkerEvidence(instance.database, knownReferences())
     ).rejects.toThrow(/Unexpected|Unknown/);
+    await expect(inspectReviewFirstWorker(instance.database, evidence, unrelated)).rejects.toThrow(
+      /notification/
+    );
     expect(await preservedState()).toEqual(before);
   });
 

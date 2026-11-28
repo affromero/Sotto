@@ -314,6 +314,7 @@ export async function main(): Promise<void> {
           .strictObject({
             evidence: reviewFirstWorkerEvidenceSchema,
             assessmentFailure: z.uuid().optional(),
+            rejectedAssessmentFailure: z.uuid().optional(),
             stitchingFailure: z.uuid().optional(),
             queues: z
               .array(z.string().regex(/^[a-z][a-z0-9-]{0,99}$/))
@@ -339,7 +340,28 @@ export async function main(): Promise<void> {
         let completedInspection = false;
         try {
           await verify();
-          await inspectReviewFirstWorker(prismaUnfiltered, input.evidence);
+          let rejected: { id: string; fingerprint: string } | undefined;
+          if (input.rejectedAssessmentFailure) {
+            assert.equal(initial.mode, 'retained-single-client');
+            assert.notEqual(input.rejectedAssessmentFailure, input.assessmentFailure);
+            const id = input.rejectedAssessmentFailure;
+            const interactions = runtime.createQueue('interactions');
+            try {
+              const delivery = await readFailedSottoDelivery({
+                database: prismaUnfiltered,
+                queue: interactions,
+                operationId: id,
+                version: 6,
+              });
+              const failed = await interactions.getJob(id);
+              assert.equal(failed?.failedReason, 'Assessment did not pass independent review.');
+              assert.equal(failed?.attemptsMade, delivery.job.delivery.attempts);
+              rejected = { id, fingerprint: delivery.fingerprint };
+            } finally {
+              await interactions.close();
+            }
+          }
+          await inspectReviewFirstWorker(prismaUnfiltered, input.evidence, rejected);
           await inspectReviewContinuation(prismaUnfiltered, input.evidence, queue);
           const assessmentFailure = input.assessmentFailure;
           if (assessmentFailure) {
@@ -393,12 +415,13 @@ export async function main(): Promise<void> {
               queues: input.queues,
               failedWorksheetIds: input.evidence.jobs.map((job) => job.id),
               assessmentFailure: input.assessmentFailure,
+              rejectedAssessmentFailure: input.rejectedAssessmentFailure,
               stitchingFailure: input.stitchingFailure,
             },
             verify
           );
           await inspectReviewContinuation(prismaUnfiltered, input.evidence, queue);
-          await inspectReviewFirstWorker(prismaUnfiltered, input.evidence);
+          await inspectReviewFirstWorker(prismaUnfiltered, input.evidence, rejected);
           await verify();
           completedInspection = true;
         } finally {

@@ -29,8 +29,9 @@ def observe_retained_inventory(
     queue_manifest = _original_queues(successor, allow_unresolved=True)
     queues = [item['name'] for item in rows(queue_manifest['queues'], 'original review queues')]
     failures: dict[str, str] = {}
-    for kind in ('assessment', 'stitching'):
-        field = f'retained{kind.capitalize()}Failure'
+    for kind, name in (('assessment', 'Assessment'), ('stitching', 'Stitching'),
+                       ('rejectedAssessment', 'RejectedAssessment')):
+        field = f'retained{name}Failure'
         if field not in successor.manifest:
             continue
         failure = successor.manifest[field]
@@ -38,6 +39,8 @@ def observe_retained_inventory(
                 or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', failure)):
             raise ValueError(f'exact-retained-{kind}-failure-required')
         failures[f'{kind}Failure'] = failure
+    if len(set(failures.values())) != len(failures):
+        raise ValueError('duplicate-retained-failure')
     result = record(successor.runtime_exchange(
         'retained-single-client', {'evidence': evidence, 'queues': queues, **failures},
         predecessor=previous,
