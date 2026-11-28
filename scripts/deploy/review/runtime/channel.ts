@@ -12,6 +12,7 @@ import {
   inspectReviewPausedConsumers,
   inspectReviewRedisEmpty,
   prepareReviewQueues,
+  rejectedAssessmentEvidenceSchema,
   reviewFirstWorkerEvidenceSchema,
   type ReviewQueueRuntime,
 } from '../first-worker';
@@ -314,7 +315,7 @@ export async function main(): Promise<void> {
           .strictObject({
             evidence: reviewFirstWorkerEvidenceSchema,
             assessmentFailure: z.uuid().optional(),
-            rejectedAssessmentFailure: z.uuid().optional(),
+            rejectedAssessmentFailure: rejectedAssessmentEvidenceSchema.optional(),
             stitchingFailure: z.uuid().optional(),
             queues: z
               .array(z.string().regex(/^[a-z][a-z0-9-]{0,99}$/))
@@ -340,11 +341,11 @@ export async function main(): Promise<void> {
         let completedInspection = false;
         try {
           await verify();
-          let rejected: { id: string; fingerprint: string } | undefined;
-          if (input.rejectedAssessmentFailure) {
+          const rejected = input.rejectedAssessmentFailure;
+          if (rejected) {
             assert.equal(initial.mode, 'retained-single-client');
-            assert.notEqual(input.rejectedAssessmentFailure, input.assessmentFailure);
-            const id = input.rejectedAssessmentFailure;
+            assert.notEqual(rejected.id, input.assessmentFailure);
+            const { id } = rejected;
             const interactions = runtime.createQueue('interactions');
             try {
               const delivery = await readFailedSottoDelivery({
@@ -356,7 +357,7 @@ export async function main(): Promise<void> {
               const failed = await interactions.getJob(id);
               assert.equal(failed?.failedReason, 'Assessment did not pass independent review.');
               assert.equal(failed?.attemptsMade, delivery.job.delivery.attempts);
-              rejected = { id, fingerprint: delivery.fingerprint };
+              assert.equal(delivery.fingerprint, rejected.fingerprint);
             } finally {
               await interactions.close();
             }
@@ -415,7 +416,7 @@ export async function main(): Promise<void> {
               queues: input.queues,
               failedWorksheetIds: input.evidence.jobs.map((job) => job.id),
               assessmentFailure: input.assessmentFailure,
-              rejectedAssessmentFailure: input.rejectedAssessmentFailure,
+              rejectedAssessmentFailure: rejected?.id,
               stitchingFailure: input.stitchingFailure,
             },
             verify

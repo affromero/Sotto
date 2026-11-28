@@ -278,9 +278,17 @@ async function readWorksheetEvidence(
   return actual;
 }
 
+export const rejectedAssessmentEvidenceSchema = z.strictObject({
+  id: z.uuid(),
+  fingerprint: hash,
+  assessmentId: z.uuid(),
+  reviewSha256: hash,
+});
+type RejectedAssessmentEvidence = z.infer<typeof rejectedAssessmentEvidenceSchema>;
+
 async function verifyRejectedAssessment(
   database: Prisma.TransactionClient,
-  reference: { id: string; fingerprint: string }
+  reference: RejectedAssessmentEvidence
 ) {
   const record = await sottoJobOutbox(database).read(reference.id);
   assert(record?.delivered && !record.complete && record.fingerprint === reference.fingerprint);
@@ -288,6 +296,7 @@ async function verifyRejectedAssessment(
   assert.equal(record.job.version, 6);
   const { fence } = assessmentWorkSchema.parse(record.job.payload);
   assert.equal(fence.id, reference.id);
+  assert.equal(fence.assessmentId, reference.assessmentId);
   const current = (
     await assessmentFenceStore(assessmentFenceBackend(database, fence.classId)).read()
   ).current;
@@ -318,18 +327,22 @@ async function verifyRejectedAssessment(
   await sottoJobExecutions(database).requireParentDrained(reference.id, reference.fingerprint);
   const calls = await database.classAssessmentProviderCall.findMany({
     where: { assessmentId: fence.assessmentId },
-    select: { stage: true, status: true },
+    select: { stage: true, ordinal: true, status: true, responseSha256: true },
     take: 64,
   });
-  assert(calls.length < 64 && calls.some((call) => call.stage === 'REVIEW'));
+  assert(calls.length < 64);
   assert(calls.every((call) => call.status === 'SUCCEEDED'));
+  assert.equal(
+    calls.find((call) => call.stage === 'REVIEW' && call.ordinal === 0)?.responseSha256,
+    reference.reviewSha256
+  );
 }
 
 /** Initial capture and admission inspect the complete preactivation inventory. */
 async function readReviewFirstWorker(
   database: PrismaClient,
   known: KnownReferences,
-  rejected?: { id: string; fingerprint: string }
+  rejected?: RejectedAssessmentEvidence
 ) {
   return readOnly(database, async (transaction, deadline) => {
     const snapshot = await readWorksheetSnapshot(transaction);
@@ -404,14 +417,15 @@ export async function captureReviewFirstWorkerEvidence(database: PrismaClient, i
 export async function inspectReviewFirstWorker(
   database: PrismaClient,
   input: unknown,
-  rejected?: { id: string; fingerprint: string }
+  rejected?: RejectedAssessmentEvidence
 ) {
   const evidence = reviewFirstWorkerEvidenceSchema.parse(input);
   const known = knownReferencesSchema.parse({
     namespace: evidence.namespace,
     jobs: evidence.jobs.map(({ id }) => ({ id })),
   });
-  const actual = await readReviewFirstWorker(database, known, rejected);
+  const admitted = rejected && rejectedAssessmentEvidenceSchema.parse(rejected);
+  const actual = await readReviewFirstWorker(database, known, admitted);
   assert.deepEqual(actual, evidence, 'Admitted worksheet evidence changed');
   return { admitted: true as const, zeroWork: false as const, pending: 3 as const };
 }

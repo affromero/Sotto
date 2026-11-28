@@ -545,7 +545,12 @@ suite('bounded canonical review first-worker admission', () => {
         })
       );
       await outbox.acknowledgeDelivery(record.job.id, record.fingerprint);
-      return { id: record.job.id, fingerprint: record.fingerprint };
+      return {
+        id: record.job.id,
+        fingerprint: record.fingerprint,
+        assessmentId: '97b4ba6d-be6a-4807-b09c-e942cf09f15f',
+        reviewSha256: 'f'.repeat(64),
+      };
     });
     const before = await preservedState();
     await expect(inspectReviewFirstWorker(instance.database, evidence)).rejects.toThrow(
