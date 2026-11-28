@@ -10,7 +10,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.deploy.review.runtime.operations import HostOperations
-from scripts.deploy.review.runtime.release.fixture import prepare_review_seed
+from scripts.deploy.review.runtime.release.fixture import (
+    admitted_review_seed, prepare_review_seed, review_seed_command,
+)
 from scripts.deploy.review.runtime.release.migrations import migration_inventory
 from scripts.deploy.review.runtime.release.successor import (
     migrate_successor_data,
@@ -322,6 +324,36 @@ class SuccessorPreflightTests(unittest.TestCase):
             ])
             with self.assertRaisesRegex(ValueError, 'original-review-data-changed'):
                 verify_successor_data(self.previous, self.operations, phase='SQL_STARTED')
+
+    def test_admits_spanish_to_english_only_with_its_exact_curriculum(self) -> None:
+        original = self.operations.attempt
+        seed = {
+            'nativeLang': 'es', 'targetLang': 'en', 'curriculumId': 'review-es-en-v1',
+            'lessons': 14, 'mapped': 6, 'unresolved': 14, 'status': 'PUBLISHED',
+            'catalogRevision': {'version': 1, 'hash': 'a' * 64},
+        }
+        for name, changes in (
+            ('matching', {}),
+            ('wrong-id', {'curriculumId': 'review-en-es-v1'}),
+            ('wrong-pair', {'nativeLang': 'de'}),
+        ):
+            with self.subTest(name=name):
+                attempt = Attempt.create(original.directory.parent, name, {
+                    **original.manifest(), 'predecessor': {},
+                    'reviewFixtureSeed': {**seed, **changes},
+                }, original.evidence_hash)
+                operations = HostOperations(attempt, self.operations.lock)
+                if changes:
+                    with self.assertRaisesRegex(ValueError, 'exact-admitted-review-seed-required'):
+                        admitted_review_seed(operations)
+                else:
+                    receipt = admitted_review_seed(operations)
+                    self.assertEqual(receipt, seed)
+                    assert receipt is not None
+                    self.assertEqual(review_seed_command(receipt), (
+                        '--no-install', 'tsx', '/app/apps/web/prisma/seed-curriculum.ts',
+                        '--add-missing-pair', 'en-from-es', 'review-es-en-v1', '--verify-receipt',
+                    ))
 
     def test_seed_retries_a_lost_reply_and_verifies_completed_seed_read_only(self) -> None:
         seed = {

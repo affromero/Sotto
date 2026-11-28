@@ -1,4 +1,4 @@
-"""Bind additive setup for the one independently admitted reviewer workload."""
+"""Bind additive setup for an independently admitted reviewer workload."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def admitted_review_seed(operations: HostOperations) -> dict[str, object] | None
     if (set(receipt) != {'nativeLang', 'targetLang', 'curriculumId', 'lessons', 'mapped',
                          'unresolved', 'status', 'catalogRevision'}
             or (receipt['nativeLang'], receipt['targetLang'], receipt['curriculumId'])
-            != ('en', 'es', 'review-en-es-v1')
+            not in (('en', 'es', 'review-en-es-v1'), ('es', 'en', 'review-es-en-v1'))
             or receipt['status'] != 'PUBLISHED'):
         raise ValueError('exact-admitted-review-seed-required')
     lessons = positive_integer(receipt['lessons'], 'review seed lessons')
