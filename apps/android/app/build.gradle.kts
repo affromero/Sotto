@@ -28,7 +28,9 @@ if (hasSigning) require(signingValues.values.all { !it.isNullOrBlank() }) {
 
 android {
     namespace = "fm.sotto.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     defaultConfig {
         applicationId = "fm.sotto.app"
         minSdk = 26

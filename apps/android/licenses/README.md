@@ -30,11 +30,11 @@ normal configuration cache enabled and reads bytes on each execution.
 `supplements.json` applies only to its exact component versions. Review these
 entries again when those dependencies change.
 
-- `androidx.camera:camera-core:1.6.2` declares BSD-3-Clause for bundled libyuv,
+- `androidx.camera:camera-core:1.7.0` declares BSD-3-Clause for bundled libyuv,
   while its binary contains only the Apache license. The [CameraX release
-  notes](https://developer.android.com/jetpack/androidx/releases/camera#1.6.2)
-  identify support revision `9046f07948c1e7a89aaec581463730f4d666611b`.
-  The [immutable Android release manifest](https://android.googlesource.com/platform/manifest/+/3feefa495c15c5fdf0339cb58e52e73629d5a92e/default.xml)
+  notes](https://developer.android.com/jetpack/androidx/releases/camera#1.7.0)
+  identify support revision `f10325d8016188131590e7b71ef776064836791f`.
+  The [immutable Android release manifest](https://android.googlesource.com/platform/manifest/+/59185b46e05444464a0761d6baa13a213fd1ccb5/default.xml)
   pins that revision alongside libyuv
   `afae031e789e344bfc34c9e763c83f861a1ff3f1`. The included
   `libyuv-LICENSE.txt` and `libyuv-PATENTS.txt` preserve that revision's exact

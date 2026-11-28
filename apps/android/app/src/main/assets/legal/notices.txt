@@ -389,86 +389,92 @@ androidx.arch.core:core-runtime:2.2.0|core-runtime-2.2.0.aar
 androidx.autofill:autofill:1.0.0|autofill-1.0.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.camera.featurecombinationquery:featurecombinationquery:1.6.2|featurecombinationquery-1.6.2.aar
+androidx.camera.featurecombinationquery:featurecombinationquery:1.7.0|featurecombinationquery-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.camera.viewfinder:viewfinder-core:1.5.1|viewfinder-core-1.5.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.camera:camera-camera2-pipe:1.6.2|camera-camera2-pipe-1.6.2.aar
+androidx.camera:camera-camera2-pipe:1.7.0|camera-camera2-pipe-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.camera:camera-camera2:1.6.2|camera-camera2-1.6.2.aar
+androidx.camera:camera-camera2:1.7.0|camera-camera2-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.camera:camera-core:1.6.2|camera-core-1.6.2.aar
+androidx.camera:camera-common:1.7.0|camera-common-1.7.0.aar
+  The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
+
+androidx.camera:camera-core:1.7.0|camera-core-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
   BSD-3-Clause: https://opensource.org/licenses/BSD-3-Clause
 
-androidx.camera:camera-lifecycle:1.6.2|camera-lifecycle-1.6.2.aar
+androidx.camera:camera-lifecycle:1.7.0|camera-lifecycle-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.camera:camera-video:1.6.2|camera-video-1.6.2.aar
+androidx.camera:camera-video:1.7.0|camera-video-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.camera:camera-view:1.6.2|camera-view-1.6.2.aar
+androidx.camera:camera-view:1.7.0|camera-view-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.collection:collection-jvm:1.5.0|collection-jvm-1.5.0.jar
+androidx.collection:collection-jvm:1.6.0|collection-jvm-1.6.0.jar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.collection:collection-ktx:1.5.0|collection-ktx-1.5.0.jar
+androidx.collection:collection-ktx:1.6.0|collection-ktx-1.6.0.jar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.animation:animation-android:1.12.1|animation.aar
+androidx.compose.animation:animation-android:1.13.0|animation.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.animation:animation-core-android:1.12.1|animation-core.aar
+androidx.compose.animation:animation-core-android:1.13.0|animation-core.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.foundation:foundation-android:1.12.1|foundation.aar
+androidx.compose.foundation:foundation-android:1.13.0|foundation.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.foundation:foundation-layout-android:1.12.1|foundation-layout.aar
+androidx.compose.foundation:foundation-layout-android:1.13.0|foundation-layout.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.material3:material3-android:1.4.0|material3.aar
+androidx.compose.material3:material3-android:1.5.0|material3.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.material:material-ripple-android:1.12.1|material-ripple.aar
+androidx.compose.material3:material3-ripple-android:1.5.0|material3-ripple.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-android:1.12.1|runtime.aar
+androidx.compose.material:material-ripple-android:1.13.0|material-ripple.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-annotation-android:1.12.1|runtime-annotation.aar
+androidx.compose.runtime:runtime-android:1.13.0|runtime.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-retain-android:1.12.1|runtime-retain.aar
+androidx.compose.runtime:runtime-annotation-android:1.13.0|runtime-annotation.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-saveable-android:1.12.1|runtime-saveable.aar
+androidx.compose.runtime:runtime-retain-android:1.13.0|runtime-retain.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-android:1.12.1|ui.aar
+androidx.compose.runtime:runtime-saveable-android:1.13.0|runtime-saveable.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-geometry-android:1.12.1|ui-geometry.aar
+androidx.compose.ui:ui-android:1.13.0|ui.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-graphics-android:1.12.1|ui-graphics.aar
+androidx.compose.ui:ui-geometry-android:1.13.0|ui-geometry.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-text-android:1.12.1|ui-text.aar
+androidx.compose.ui:ui-graphics-android:1.13.0|ui-graphics.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-tooling-preview-android:1.12.1|ui-tooling-preview.aar
+androidx.compose.ui:ui-text-android:1.13.0|ui-text.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-unit-android:1.12.1|ui-unit.aar
+androidx.compose.ui:ui-tooling-preview-android:1.13.0|ui-tooling-preview.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-util-android:1.12.1|ui-util.aar
+androidx.compose.ui:ui-unit-android:1.13.0|ui-unit.aar
+  The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
+
+androidx.compose.ui:ui-util-android:1.13.0|ui-util.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.concurrent:concurrent-futures-ktx:1.1.0|concurrent-futures-ktx-1.1.0.jar
@@ -480,13 +486,13 @@ androidx.concurrent:concurrent-futures:1.1.0|concurrent-futures-1.1.0.jar
 androidx.core:core-backported-fixes:1.0.0|core-backported-fixes-1.0.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.core:core-ktx:1.18.0|core-ktx-1.18.0.aar
+androidx.core:core-ktx:1.19.0|core-ktx-1.19.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.core:core-viewtree:1.0.0|core-viewtree-1.0.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.core:core:1.18.0|core-1.18.0.aar
+androidx.core:core:1.19.0|core-1.19.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.cursoradapter:cursoradapter:1.0.0|cursoradapter-1.0.0.aar
@@ -501,7 +507,7 @@ androidx.customview:customview:1.0.0|customview-1.0.0.aar
 androidx.drawerlayout:drawerlayout:1.0.0|drawerlayout-1.0.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.emoji2:emoji2:1.4.0|emoji2-1.4.0.aar
+androidx.emoji2:emoji2:1.7.0|emoji2-1.7.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.exifinterface:exifinterface:1.4.2|exifinterface-1.4.2.aar
@@ -510,52 +516,55 @@ androidx.exifinterface:exifinterface:1.4.2|exifinterface-1.4.2.aar
 androidx.fragment:fragment:1.1.0|fragment-1.1.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.graphics:graphics-path:1.0.1|graphics-path-1.0.1.aar
+androidx.graphics:graphics-path:1.1.0|graphics-path-1.1.0.aar
+  The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
+
+androidx.graphics:graphics-shapes-android:1.0.1|graphics-shapes-release.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.interpolator:interpolator:1.0.0|interpolator-1.0.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-common-java8:2.11.0|lifecycle-common-java8-2.11.0.jar
+androidx.lifecycle:lifecycle-common-java8:2.11.1|lifecycle-common-java8-2.11.1.jar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-common-jvm:2.11.0|lifecycle-common-jvm-2.11.0.jar
+androidx.lifecycle:lifecycle-common-jvm:2.11.1|lifecycle-common-jvm-2.11.1.jar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.0|lifecycle-livedata-core-ktx-2.11.0.aar
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.1|lifecycle-livedata-core-ktx-2.11.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-livedata-core:2.11.0|lifecycle-livedata-core-2.11.0.aar
+androidx.lifecycle:lifecycle-livedata-core:2.11.1|lifecycle-livedata-core-2.11.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-livedata:2.11.0|lifecycle-livedata-2.11.0.aar
+androidx.lifecycle:lifecycle-livedata:2.11.1|lifecycle-livedata-2.11.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-process:2.11.0|lifecycle-process-2.11.0.aar
+androidx.lifecycle:lifecycle-process:2.11.1|lifecycle-process-2.11.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-runtime-android:2.11.0|lifecycle-runtime.aar
+androidx.lifecycle:lifecycle-runtime-android:2.11.1|lifecycle-runtime.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0|lifecycle-runtime-compose.aar
+androidx.lifecycle:lifecycle-runtime-compose-android:2.11.1|lifecycle-runtime-compose.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0|lifecycle-runtime-ktx.aar
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.1|lifecycle-runtime-ktx.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-viewmodel-android:2.11.0|lifecycle-viewmodel.aar
+androidx.lifecycle:lifecycle-viewmodel-android:2.11.1|lifecycle-viewmodel.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0|lifecycle-viewmodel-compose.aar
+androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.1|lifecycle-viewmodel-compose.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0|lifecycle-viewmodel-ktx-2.11.0.aar
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1|lifecycle-viewmodel-ktx-2.11.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0|lifecycle-viewmodel-savedstate.aar
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.1|lifecycle-viewmodel-savedstate.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.lifecycle:lifecycle-viewmodel:2.11.0|lifecycle-viewmodel-2.11.0.aar
+androidx.lifecycle:lifecycle-viewmodel:2.11.1|lifecycle-viewmodel-2.11.1.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.loader:loader:1.0.0|loader-1.0.0.aar
@@ -570,22 +579,22 @@ androidx.media3:media3-container:1.9.0|media3-container-1.9.0.aar
 androidx.media3:media3-muxer:1.9.0|media3-muxer-1.9.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.navigationevent:navigationevent-android:1.0.0|navigationevent.aar
+androidx.navigationevent:navigationevent-android:1.1.0|navigationevent.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.navigationevent:navigationevent-compose-android:1.0.0|navigationevent-compose.aar
+androidx.navigationevent:navigationevent-compose-android:1.1.0|navigationevent-compose.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.profileinstaller:profileinstaller:1.4.0|profileinstaller-1.4.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.savedstate:savedstate-android:1.4.0|savedstate.aar
+androidx.savedstate:savedstate-android:1.5.0|savedstate.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.savedstate:savedstate-compose-android:1.4.0|savedstate-compose.aar
+androidx.savedstate:savedstate-compose-android:1.5.0|savedstate-compose.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.savedstate:savedstate-ktx:1.4.0|savedstate-ktx-1.4.0.aar
+androidx.savedstate:savedstate-ktx:1.5.0|savedstate-ktx-1.5.0.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.startup:startup-runtime:1.2.0|startup-runtime-1.2.0.aar
@@ -891,7 +900,7 @@ Apache License
 ========================================================================
 
 Bundled dependency notice
-androidx.camera:camera-core:1.6.2|camera-core-1.6.2.aar!/reviewed-supplement/libyuv-LICENSE.txt
+androidx.camera:camera-core:1.7.0|camera-core-1.7.0.aar!/reviewed-supplement/libyuv-LICENSE.txt
 
 Copyright 2011 The LibYuv Project Authors. All rights reserved.
 
@@ -1165,58 +1174,63 @@ androidx.activity:activity-compose:1.13.0|activity-compose-1.13.0.aar!/META-INF/
 androidx.activity:activity-ktx:1.13.0|activity-ktx-1.13.0.aar!/META-INF/androidx/activity/activity-ktx/LICENSE.txt
 androidx.activity:activity:1.13.0|activity-1.13.0.aar!/META-INF/androidx/activity/activity/LICENSE.txt
 androidx.annotation:annotation-jvm:1.10.0|annotation-jvm-1.10.0.jar!/META-INF/androidx/annotation/annotation/LICENSE.txt
-androidx.camera.featurecombinationquery:featurecombinationquery:1.6.2|featurecombinationquery-1.6.2.aar!/META-INF/androidx/camera/featurecombinationquery/featurecombinationquery/LICENSE.txt
+androidx.camera.featurecombinationquery:featurecombinationquery:1.7.0|featurecombinationquery-1.7.0.aar!/META-INF/androidx/camera/featurecombinationquery/featurecombinationquery/LICENSE.txt
 androidx.camera.viewfinder:viewfinder-core:1.5.1|viewfinder-core-1.5.1.aar!/META-INF/androidx/camera/viewfinder/viewfinder-core/LICENSE.txt
-androidx.camera:camera-camera2-pipe:1.6.2|camera-camera2-pipe-1.6.2.aar!/META-INF/androidx/camera/camera-camera2-pipe/LICENSE.txt
-androidx.camera:camera-camera2:1.6.2|camera-camera2-1.6.2.aar!/META-INF/androidx/camera/camera-camera2/LICENSE.txt
-androidx.camera:camera-core:1.6.2|camera-core-1.6.2.aar!/META-INF/androidx/camera/camera-core/LICENSE.txt
-androidx.camera:camera-lifecycle:1.6.2|camera-lifecycle-1.6.2.aar!/META-INF/androidx/camera/camera-lifecycle/LICENSE.txt
-androidx.camera:camera-video:1.6.2|camera-video-1.6.2.aar!/META-INF/androidx/camera/camera-video/LICENSE.txt
-androidx.camera:camera-view:1.6.2|camera-view-1.6.2.aar!/META-INF/androidx/camera/camera-view/LICENSE.txt
-androidx.collection:collection-jvm:1.5.0|collection-jvm-1.5.0.jar!/META-INF/androidx/collection/collection/LICENSE.txt
-androidx.collection:collection-ktx:1.5.0|collection-ktx-1.5.0.jar!/META-INF/androidx/collection/collection-ktx/LICENSE.txt
-androidx.compose.animation:animation-android:1.12.1|animation.aar!/META-INF/androidx/compose/animation/animation/LICENSE.txt
-androidx.compose.animation:animation-core-android:1.12.1|animation-core.aar!/META-INF/androidx/compose/animation/animation-core/LICENSE.txt
-androidx.compose.foundation:foundation-android:1.12.1|foundation.aar!/META-INF/androidx/compose/foundation/foundation/LICENSE.txt
-androidx.compose.foundation:foundation-layout-android:1.12.1|foundation-layout.aar!/META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt
-androidx.compose.material3:material3-android:1.4.0|material3.aar!/META-INF/androidx/compose/material3/material3/LICENSE.txt
-androidx.compose.material:material-ripple-android:1.12.1|material-ripple.aar!/META-INF/androidx/compose/material/material-ripple/LICENSE.txt
-androidx.compose.runtime:runtime-android:1.12.1|runtime.aar!/META-INF/androidx/compose/runtime/runtime/LICENSE.txt
-androidx.compose.runtime:runtime-annotation-android:1.12.1|runtime-annotation.aar!/META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt
-androidx.compose.runtime:runtime-retain-android:1.12.1|runtime-retain.aar!/META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt
-androidx.compose.runtime:runtime-saveable-android:1.12.1|runtime-saveable.aar!/META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt
-androidx.compose.ui:ui-android:1.12.1|ui.aar!/META-INF/androidx/compose/ui/ui/LICENSE.txt
-androidx.compose.ui:ui-geometry-android:1.12.1|ui-geometry.aar!/META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt
-androidx.compose.ui:ui-graphics-android:1.12.1|ui-graphics.aar!/META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt
-androidx.compose.ui:ui-text-android:1.12.1|ui-text.aar!/META-INF/androidx/compose/ui/ui-text/LICENSE.txt
-androidx.compose.ui:ui-tooling-preview-android:1.12.1|ui-tooling-preview.aar!/META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt
-androidx.compose.ui:ui-unit-android:1.12.1|ui-unit.aar!/META-INF/androidx/compose/ui/ui-unit/LICENSE.txt
-androidx.compose.ui:ui-util-android:1.12.1|ui-util.aar!/META-INF/androidx/compose/ui/ui-util/LICENSE.txt
+androidx.camera:camera-camera2-pipe:1.7.0|camera-camera2-pipe-1.7.0.aar!/META-INF/androidx/camera/camera-camera2-pipe/LICENSE.txt
+androidx.camera:camera-camera2:1.7.0|camera-camera2-1.7.0.aar!/META-INF/androidx/camera/camera-camera2/LICENSE.txt
+androidx.camera:camera-common:1.7.0|camera-common-1.7.0.aar!/META-INF/androidx/camera/camera-common/LICENSE.txt
+androidx.camera:camera-core:1.7.0|camera-core-1.7.0.aar!/META-INF/androidx/camera/camera-core/LICENSE.txt
+androidx.camera:camera-lifecycle:1.7.0|camera-lifecycle-1.7.0.aar!/META-INF/androidx/camera/camera-lifecycle/LICENSE.txt
+androidx.camera:camera-video:1.7.0|camera-video-1.7.0.aar!/META-INF/androidx/camera/camera-video/LICENSE.txt
+androidx.camera:camera-view:1.7.0|camera-view-1.7.0.aar!/META-INF/androidx/camera/camera-view/LICENSE.txt
+androidx.collection:collection-jvm:1.6.0|collection-jvm-1.6.0.jar!/META-INF/androidx/collection/collection/LICENSE.txt
+androidx.collection:collection-ktx:1.6.0|collection-ktx-1.6.0.jar!/META-INF/androidx/collection/collection-ktx/LICENSE.txt
+androidx.compose.animation:animation-android:1.13.0|animation.aar!/META-INF/androidx/compose/animation/animation/LICENSE.txt
+androidx.compose.animation:animation-core-android:1.13.0|animation-core.aar!/META-INF/androidx/compose/animation/animation-core/LICENSE.txt
+androidx.compose.foundation:foundation-android:1.13.0|foundation.aar!/META-INF/androidx/compose/foundation/foundation/LICENSE.txt
+androidx.compose.foundation:foundation-layout-android:1.13.0|foundation-layout.aar!/META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt
+androidx.compose.material3:material3-android:1.5.0|material3.aar!/META-INF/androidx/compose/material3/material3/LICENSE.txt
+androidx.compose.material3:material3-ripple-android:1.5.0|material3-ripple.aar!/META-INF/androidx/compose/material3/material3-ripple/LICENSE.txt
+androidx.compose.material:material-ripple-android:1.13.0|material-ripple.aar!/META-INF/androidx/compose/material/material-ripple/LICENSE.txt
+androidx.compose.runtime:runtime-android:1.13.0|runtime.aar!/META-INF/androidx/compose/runtime/runtime/LICENSE.txt
+androidx.compose.runtime:runtime-annotation-android:1.13.0|runtime-annotation.aar!/META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt
+androidx.compose.runtime:runtime-retain-android:1.13.0|runtime-retain.aar!/META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt
+androidx.compose.runtime:runtime-saveable-android:1.13.0|runtime-saveable.aar!/META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt
+androidx.compose.ui:ui-android:1.13.0|ui.aar!/META-INF/androidx/compose/ui/ui/LICENSE.txt
+androidx.compose.ui:ui-geometry-android:1.13.0|ui-geometry.aar!/META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt
+androidx.compose.ui:ui-graphics-android:1.13.0|ui-graphics.aar!/META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt
+androidx.compose.ui:ui-text-android:1.13.0|ui-text.aar!/META-INF/androidx/compose/ui/ui-text/LICENSE.txt
+androidx.compose.ui:ui-tooling-preview-android:1.13.0|ui-tooling-preview.aar!/META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt
+androidx.compose.ui:ui-unit-android:1.13.0|ui-unit.aar!/META-INF/androidx/compose/ui/ui-unit/LICENSE.txt
+androidx.compose.ui:ui-util-android:1.13.0|ui-util.aar!/META-INF/androidx/compose/ui/ui-util/LICENSE.txt
 androidx.core:core-backported-fixes:1.0.0|core-backported-fixes-1.0.0.aar!/META-INF/androidx/core/core-backported-fixes/LICENSE.txt
-androidx.core:core-ktx:1.18.0|core-ktx-1.18.0.aar!/META-INF/androidx/core/core-ktx/LICENSE.txt
+androidx.core:core-ktx:1.19.0|core-ktx-1.19.0.aar!/META-INF/androidx/core/core-ktx/LICENSE.txt
 androidx.core:core-viewtree:1.0.0|core-viewtree-1.0.0.aar!/META-INF/androidx/core/core-viewtree/LICENSE.txt
-androidx.core:core:1.18.0|core-1.18.0.aar!/META-INF/androidx/core/core/LICENSE.txt
+androidx.core:core:1.19.0|core-1.19.0.aar!/META-INF/androidx/core/core/LICENSE.txt
+androidx.emoji2:emoji2:1.7.0|emoji2-1.7.0.aar!/META-INF/androidx/emoji2/emoji2/LICENSE.txt
 androidx.exifinterface:exifinterface:1.4.2|exifinterface-1.4.2.aar!/META-INF/androidx/exifinterface/exifinterface/LICENSE.txt
-androidx.lifecycle:lifecycle-common-java8:2.11.0|lifecycle-common-java8-2.11.0.jar!/META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt
-androidx.lifecycle:lifecycle-common-jvm:2.11.0|lifecycle-common-jvm-2.11.0.jar!/META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt
-androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.0|lifecycle-livedata-core-ktx-2.11.0.aar!/META-INF/androidx/lifecycle/lifecycle-livedata-core-ktx/LICENSE.txt
-androidx.lifecycle:lifecycle-livedata-core:2.11.0|lifecycle-livedata-core-2.11.0.aar!/META-INF/androidx/lifecycle/lifecycle-livedata-core/LICENSE.txt
-androidx.lifecycle:lifecycle-livedata:2.11.0|lifecycle-livedata-2.11.0.aar!/META-INF/androidx/lifecycle/lifecycle-livedata/LICENSE.txt
-androidx.lifecycle:lifecycle-process:2.11.0|lifecycle-process-2.11.0.aar!/META-INF/androidx/lifecycle/lifecycle-process/LICENSE.txt
-androidx.lifecycle:lifecycle-runtime-android:2.11.0|lifecycle-runtime.aar!/META-INF/androidx/lifecycle/lifecycle-runtime/LICENSE.txt
-androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0|lifecycle-runtime-compose.aar!/META-INF/androidx/lifecycle/lifecycle-runtime-compose/LICENSE.txt
-androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0|lifecycle-runtime-ktx.aar!/META-INF/androidx/lifecycle/lifecycle-runtime-ktx/LICENSE.txt
-androidx.lifecycle:lifecycle-viewmodel-android:2.11.0|lifecycle-viewmodel.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt
-androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0|lifecycle-viewmodel-compose.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel-compose/LICENSE.txt
-androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0|lifecycle-viewmodel-ktx-2.11.0.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel-ktx/LICENSE.txt
-androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0|lifecycle-viewmodel-savedstate.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel-savedstate/LICENSE.txt
-androidx.lifecycle:lifecycle-viewmodel:2.11.0|lifecycle-viewmodel-2.11.0.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt
-androidx.navigationevent:navigationevent-android:1.0.0|navigationevent.aar!/META-INF/androidx/navigationevent/navigationevent/LICENSE.txt
-androidx.navigationevent:navigationevent-compose-android:1.0.0|navigationevent-compose.aar!/META-INF/androidx/navigationevent/navigationevent-compose/LICENSE.txt
+androidx.graphics:graphics-path:1.1.0|graphics-path-1.1.0.aar!/META-INF/androidx/graphics/graphics-path/LICENSE.txt
+androidx.graphics:graphics-shapes-android:1.0.1|graphics-shapes-release.aar!/META-INF/androidx/graphics/graphics-shapes/LICENSE.txt
+androidx.lifecycle:lifecycle-common-java8:2.11.1|lifecycle-common-java8-2.11.1.jar!/META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt
+androidx.lifecycle:lifecycle-common-jvm:2.11.1|lifecycle-common-jvm-2.11.1.jar!/META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.1|lifecycle-livedata-core-ktx-2.11.1.aar!/META-INF/androidx/lifecycle/lifecycle-livedata-core-ktx/LICENSE.txt
+androidx.lifecycle:lifecycle-livedata-core:2.11.1|lifecycle-livedata-core-2.11.1.aar!/META-INF/androidx/lifecycle/lifecycle-livedata-core/LICENSE.txt
+androidx.lifecycle:lifecycle-livedata:2.11.1|lifecycle-livedata-2.11.1.aar!/META-INF/androidx/lifecycle/lifecycle-livedata/LICENSE.txt
+androidx.lifecycle:lifecycle-process:2.11.1|lifecycle-process-2.11.1.aar!/META-INF/androidx/lifecycle/lifecycle-process/LICENSE.txt
+androidx.lifecycle:lifecycle-runtime-android:2.11.1|lifecycle-runtime.aar!/META-INF/androidx/lifecycle/lifecycle-runtime/LICENSE.txt
+androidx.lifecycle:lifecycle-runtime-compose-android:2.11.1|lifecycle-runtime-compose.aar!/META-INF/androidx/lifecycle/lifecycle-runtime-compose/LICENSE.txt
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.1|lifecycle-runtime-ktx.aar!/META-INF/androidx/lifecycle/lifecycle-runtime-ktx/LICENSE.txt
+androidx.lifecycle:lifecycle-viewmodel-android:2.11.1|lifecycle-viewmodel.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt
+androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.1|lifecycle-viewmodel-compose.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel-compose/LICENSE.txt
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1|lifecycle-viewmodel-ktx-2.11.1.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel-ktx/LICENSE.txt
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.1|lifecycle-viewmodel-savedstate.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel-savedstate/LICENSE.txt
+androidx.lifecycle:lifecycle-viewmodel:2.11.1|lifecycle-viewmodel-2.11.1.aar!/META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt
+androidx.navigationevent:navigationevent-android:1.1.0|navigationevent.aar!/META-INF/androidx/navigationevent/navigationevent/LICENSE.txt
+androidx.navigationevent:navigationevent-compose-android:1.1.0|navigationevent-compose.aar!/META-INF/androidx/navigationevent/navigationevent-compose/LICENSE.txt
 androidx.profileinstaller:profileinstaller:1.4.0|profileinstaller-1.4.0.aar!/META-INF/androidx/profileinstaller/profileinstaller/LICENSE.txt
-androidx.savedstate:savedstate-android:1.4.0|savedstate.aar!/META-INF/androidx/savedstate/savedstate/LICENSE.txt
-androidx.savedstate:savedstate-compose-android:1.4.0|savedstate-compose.aar!/META-INF/androidx/savedstate/savedstate-compose/LICENSE.txt
-androidx.savedstate:savedstate-ktx:1.4.0|savedstate-ktx-1.4.0.aar!/META-INF/androidx/savedstate/savedstate-ktx/LICENSE.txt
+androidx.savedstate:savedstate-android:1.5.0|savedstate.aar!/META-INF/androidx/savedstate/savedstate/LICENSE.txt
+androidx.savedstate:savedstate-compose-android:1.5.0|savedstate-compose.aar!/META-INF/androidx/savedstate/savedstate-compose/LICENSE.txt
+androidx.savedstate:savedstate-ktx:1.5.0|savedstate-ktx-1.5.0.aar!/META-INF/androidx/savedstate/savedstate-ktx/LICENSE.txt
 androidx.startup:startup-runtime:1.2.0|startup-runtime-1.2.0.aar!/META-INF/androidx/startup/startup-runtime/LICENSE.txt
 androidx.tracing:tracing-android:1.3.0|tracing.aar!/META-INF/androidx/tracing/tracing/LICENSE.txt
 androidx.tracing:tracing-ktx:1.3.0|tracing-ktx-1.3.0.aar!/META-INF/androidx/tracing/tracing-ktx/LICENSE.txt
@@ -1424,7 +1438,7 @@ javax.inject:javax.inject:1|javax.inject-1.jar!/reviewed-supplement/javax-inject
 ========================================================================
 
 Bundled dependency notice
-androidx.camera:camera-core:1.6.2|camera-core-1.6.2.aar!/reviewed-supplement/libyuv-PATENTS.txt
+androidx.camera:camera-core:1.7.0|camera-core-1.7.0.aar!/reviewed-supplement/libyuv-PATENTS.txt
 
 Additional IP Rights Grant (Patents)
 
