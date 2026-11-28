@@ -204,6 +204,7 @@ export async function checkAssessmentAudioAdapter({
         skill: 'SPEAKING',
         materialVersion: completionMode === 'worker' ? 2 : 1,
         authorSchemaVersion: captured.current.authorSchemaVersion,
+        authorPromptVersion: captured.current.authorPromptVersion,
       },
       async (request) =>
         (

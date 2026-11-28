@@ -168,6 +168,7 @@ export async function admitAssessmentWork(
     classAttempt: source.classAttempt,
     assessmentAttempt: input.assessmentAttempt,
     ...(!current || current.authorSchemaVersion === 2 ? { authorSchemaVersion: 2 as const } : {}),
+    ...(!current || current.authorPromptVersion === 2 ? { authorPromptVersion: 2 as const } : {}),
     ...(input.materialVersion === 2 ? { materialVersion: 2 as const } : {}),
     ...(speakingPolicy ? { speakingPolicy } : {}),
     ownership: source.ownership,
