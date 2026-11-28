@@ -28,16 +28,36 @@ def observe_retained_inventory(
         raise ValueError('exact-delivered-worksheet-evidence-required')
     queue_manifest = _original_queues(successor, allow_unresolved=True)
     queues = [item['name'] for item in rows(queue_manifest['queues'], 'original review queues')]
-    failures: dict[str, str] = {}
+    failures: dict[str, object] = {}
+    ids: set[str] = set()
+    uuid = r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
     for kind in ('assessment', 'stitching'):
         field = f'retained{kind.capitalize()}Failure'
         if field not in successor.manifest:
             continue
         failure = successor.manifest[field]
         if (not runtime_only_successor(successor.manifest) or not isinstance(failure, str)
-                or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', failure)):
+                or not re.fullmatch(uuid, failure)):
             raise ValueError(f'exact-retained-{kind}-failure-required')
         failures[f'{kind}Failure'] = failure
+        ids.add(failure)
+    if 'retainedRejectedAssessmentFailure' in successor.manifest:
+        rejected = record(successor.manifest['retainedRejectedAssessmentFailure'],
+                          'rejected assessment evidence')
+        if (not runtime_only_successor(successor.manifest)
+                or set(rejected) != {'id', 'assessmentId', 'fingerprint', 'reviewSha256'}):
+            raise ValueError('exact-retained-rejected-assessment-failure-required')
+        job = rejected['id']
+        assessment = rejected['assessmentId']
+        if (not isinstance(job, str) or not re.fullmatch(uuid, job)
+                or not isinstance(assessment, str) or not re.fullmatch(uuid, assessment)):
+            raise ValueError('exact-retained-rejected-assessment-failure-required')
+        for key in ('fingerprint', 'reviewSha256'):
+            digest(rejected[key], key)
+        ids.add(job)
+        failures['rejectedAssessmentFailure'] = rejected
+    if len(ids) != len(failures):
+        raise ValueError('duplicate-retained-failure')
     result = record(successor.runtime_exchange(
         'retained-single-client', {'evidence': evidence, 'queues': queues, **failures},
         predecessor=previous,

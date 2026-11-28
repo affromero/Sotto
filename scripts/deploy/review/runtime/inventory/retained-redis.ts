@@ -25,6 +25,7 @@ interface RetainedInput {
   failedWorksheetIds: readonly string[];
   assessmentFailure?: string;
   stitchingFailure?: string;
+  rejectedAssessmentFailure?: string;
 }
 
 /**
@@ -111,10 +112,13 @@ export async function inspectRetainedReviewRedis(
     const expected = new Map<string, string>();
     const jobKeys = new Set<string>();
     const failedFound: string[] = [];
-    const extraFailures = new Map([
-      ['interactions', input.assessmentFailure],
-      ['audio-stitching', input.stitchingFailure],
-    ]);
+    const extraFailures = new Set(
+      [
+        ['interactions', input.assessmentFailure],
+        ['interactions', input.rejectedAssessmentFailure],
+        ['audio-stitching', input.stitchingFailure],
+      ].flatMap(([queue, id]) => (id === undefined ? [] : [`${queue}:${id}`]))
+    );
     const found = new Set<string>();
     let completedCount = 0;
     for (const queue of queues) {
@@ -148,9 +152,10 @@ export async function inspectRetainedReviewRedis(
           jobKeys.add(jobKey);
           assert(expected.size <= maxKeys, 'Redis key bound exceeded');
           if (state === 'failed') {
-            if (id === extraFailures.get(queue)) {
-              assert(!found.has(queue), 'Duplicate retained queue failure');
-              found.add(queue);
+            const failure = `${queue}:${id}`;
+            if (extraFailures.has(failure)) {
+              assert(!found.has(failure), 'Duplicate retained queue failure');
+              found.add(failure);
             } else {
               assert.equal(queue, 'worksheet-pdf', 'Unknown failed work');
               failedFound.push(id);
@@ -165,11 +170,7 @@ export async function inspectRetainedReviewRedis(
       }
     }
     assert.deepEqual(failedFound.sort(), failed, 'Failed delivery identities changed');
-    assert.equal(
-      found.size,
-      [...extraFailures.values()].filter((value) => value !== undefined).length,
-      'Admitted failed delivery is missing'
-    );
+    assert.equal(found.size, extraFailures.size, 'Admitted failed delivery is missing');
     assert.equal(expected.size, keys.size, 'Unexpected or missing Redis keys');
     const records: [string, string, string][] = [];
     let bytes = 0;
