@@ -329,7 +329,7 @@ export function registerAssessmentOutcomeCases(getContext: () => AssessmentOutco
                         translation: 'Una frase',
                         rubric:
                           'Score recognized word accuracy and completeness. Use word timing for fluency only when available.',
-                        guidance: 'Lee la frase.',
+                        guidance: 'Read the displayed phrase aloud.',
                       })),
                     }
                   : skill === 'WRITING'

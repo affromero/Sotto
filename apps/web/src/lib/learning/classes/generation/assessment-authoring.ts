@@ -67,6 +67,16 @@ const legacySpeaking = z
 const speakingWithCriteria = z
   .object({ skill: z.literal('SPEAKING'), items: z.array(speakingV2).max(20) })
   .strict();
+const readAloudGuidance = 'Read the displayed phrase aloud.';
+const readAloudWithFixedGuidance = readAloudAssessmentDraftSchema.extend({
+  items: z
+    .array(
+      readAloudAssessmentDraftSchema.shape.items.element.extend({
+        guidance: z.literal(readAloudGuidance),
+      })
+    )
+    .max(20),
+});
 const [grammar, reading, listening] = sectionVariants;
 const sectionBySkill = {
   GRAMMAR: grammar,
@@ -142,20 +152,27 @@ export async function authorAssessmentSection(
     input.materialVersion === 2 && input.skill === 'SPEAKING'
       ? speakingWithCriteria
       : sectionBySkill[input.skill];
-  const schema =
-    input.speakingPolicy === READ_ALOUD_ASSESSMENT_POLICY && input.skill === 'SPEAKING'
-      ? readAloudAssessmentDraftSchema
-      : input.authorSchemaVersion === 2
-        ? skillSchema
-        : legacySchema;
+  const readAloud =
+    input.speakingPolicy === READ_ALOUD_ASSESSMENT_POLICY && input.skill === 'SPEAKING';
+  const fixedGuidance = readAloud && input.authorPromptVersion === 3;
+  const speakingDraftSchema = fixedGuidance
+    ? readAloudWithFixedGuidance
+    : readAloudAssessmentDraftSchema;
+  const schema = readAloud
+    ? speakingDraftSchema
+    : input.authorSchemaVersion === 2
+      ? skillSchema
+      : legacySchema;
   const criteriaInstruction =
     input.materialVersion === 2 && input.skill === 'SPEAKING'
       ? ' Give each speaking task one or more private criteria with unique lowercase IDs. Label each criterion TRANSCRIPT only if it can be assessed from the transcript; pronunciation, accent, articulation and other acoustic claims require ACOUSTIC. The criteria must cover the entire rubric.'
       : '';
-  const readAloudInstruction =
-    input.speakingPolicy === READ_ALOUD_ASSESSMENT_POLICY && input.skill === 'SPEAKING'
-      ? ` Every speaking item must use READ_ALOUD mode and present an independent taught phrase for the learner to read.${input.authorPromptVersion === 3 ? ' Compose the whole phrase from taught elements. Do not copy an example clause and only add or remove a few words.' : ''} Set its rubric exactly to: ${READ_ALOUD_ASSESSMENT_RUBRIC} Do not claim to assess accent, phonemes, articulation, or other properties not established by a transcript and word timing.`
-      : '';
+  const guidanceInstruction = fixedGuidance
+    ? ` Compose the whole phrase from taught elements. Do not copy an example clause and only add or remove a few words. Set its private guidance exactly to: ${readAloudGuidance}`
+    : '';
+  const readAloudInstruction = readAloud
+    ? ` Every speaking item must use READ_ALOUD mode and present an independent taught phrase for the learner to read.${guidanceInstruction} Set its rubric exactly to: ${READ_ALOUD_ASSESSMENT_RUBRIC} Do not claim to assess accent, phonemes, articulation, or other properties not established by a transcript and word timing.`
+    : '';
   const heldOutInstruction = input.authorPromptVersion
     ? ' Before finalizing each item, compare its correct answer, model response, or read-aloud phrase against all learner-visible material in the source and prerequisite. Include worked examples, passages, option text, and practice guidance in the comparison. Preserve the taught grammar and vocabulary. Use them in a new combination so that the exact answer or response has never been shown. A new setting alone does not make a copied answer independent. For multiple choice, ask about a new sentence or scenario and make the options distinguish interpretations of that scenario.'
     : '';

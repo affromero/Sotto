@@ -100,11 +100,28 @@ describe('assessment review', () => {
     });
     expect(accepted).toEqual(draft);
     await expect(
-      authorAssessmentSection({ ...input, authorPromptVersion: 3 }, async (request) => {
-        expect(request.system).toContain('Compose the whole phrase from taught elements');
+      authorAssessmentSection({ ...input, authorPromptVersion: 2 }, async (request) => {
+        expect(request.system).not.toContain('Set its private guidance exactly to');
         return JSON.stringify(draft);
       })
     ).resolves.toEqual(draft);
+    const currentInput = { ...input, authorPromptVersion: 3 as const };
+    const fixedGuidanceDraft = {
+      ...draft,
+      items: draft.items.map((entry) => ({
+        ...entry,
+        guidance: 'Read the displayed phrase aloud.',
+      })),
+    };
+    await expect(
+      authorAssessmentSection(currentInput, async (request) => {
+        expect(request.system).toContain('Compose the whole phrase from taught elements');
+        return JSON.stringify(fixedGuidanceDraft);
+      })
+    ).resolves.toEqual(fixedGuidanceDraft);
+    await expect(
+      authorAssessmentSection(currentInput, async () => JSON.stringify(draft))
+    ).rejects.toThrow();
     for (const invalid of [
       { ...item, mode: 'COMMUNICATIVE' },
       { ...item, rubric: 'Assess pronunciation and accent.' },
