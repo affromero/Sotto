@@ -462,6 +462,16 @@ export async function checkAssessmentOutcomeSubmission({
       JSON.stringify(verdict)
     )
   ).resolves.toBeUndefined();
+  if (fence.speakingPolicy) {
+    expect(fence.authorPromptVersion).toBe(3);
+    await expect(
+      verifyHistoricalAssessmentReviewInput(
+        { ...fence, authorPromptVersion: 2 },
+        history,
+        assessment.reviewReceipt
+      )
+    ).rejects.toThrow();
+  }
   await expect(
     verifyHistoricalAssessmentReviewInput(
       fence,

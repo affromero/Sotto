@@ -213,7 +213,7 @@ describe('assessment review', () => {
     issues: [],
   };
 
-  it('reviews the bound read-aloud policy without accepting unsupported rubrics', async () => {
+  it.each([undefined, 3 as const])('reviews read-aloud with prompt %s', async (version) => {
     const material = structuredClone(assessment);
     const speaking = material.sections.find((section) => section.skill === 'SPEAKING');
     if (!speaking || speaking.skill !== 'SPEAKING') throw new Error('Speaking fixture missing');
@@ -222,14 +222,31 @@ describe('assessment review', () => {
       material,
       digest: assessmentMaterialDigest(material),
       speakingPolicy: READ_ALOUD_ASSESSMENT_POLICY,
+      reviewPromptVersion: version,
     } as const;
     await expect(
       reviewAssessmentDraft(binding, input, async (request) => {
         expect(request.system).toContain('phrase intended to be read aloud');
         expect(request.system).toContain('do not claim acoustic');
+        if (version === 3) {
+          expect(request.system).toContain('accuracy by 0.5, completeness by 0.25');
+          expect(request.system).toContain('valid word timing by 0.25');
+          expect(request.system).toContain('omits fluency and normalizes the two measured weights');
+        } else {
+          expect(request.system).not.toContain('normalizes the two measured weights');
+        }
         return JSON.stringify(good);
       })
     ).resolves.toMatchObject({ materialDigest: input.digest });
+    await expect(
+      reviewAssessmentDraft(binding, input, async () =>
+        JSON.stringify({
+          ...good,
+          rubricsSound: false,
+          issues: ['Writing rubric contradicts directions'],
+        })
+      )
+    ).rejects.toThrow(/independent review/);
     speaking.items[0]!.privateRubric = 'Assess accent.';
     await expect(
       reviewAssessmentDraft(
@@ -463,6 +480,38 @@ describe('assessment review', () => {
   });
 });
 describe('assessment section authoring', () => {
+  it('requests aligned writing criteria only with the current author prompt', async () => {
+    const requirement = requirements.skills.WRITING;
+    if (requirement.state !== 'REQUIRED') throw new Error('Writing fixture must be required');
+    const requests: string[] = [];
+    for (const authorPromptVersion of [2, 3] as const) {
+      await authorAssessmentSection(
+        {
+          source,
+          prerequisite: null,
+          requirements,
+          skill: 'WRITING',
+          authorSchemaVersion: 2,
+          authorPromptVersion,
+        },
+        async (request) => {
+          requests.push(request.system);
+          return JSON.stringify({
+            skill: 'WRITING',
+            items: Array.from({ length: requirement.expectedCount }, () => ({
+              task: 'Write a greeting and say where you live.',
+              rubric: 'Award one point for each recognizable detail.',
+              guidance: 'Use two short sentences.',
+            })),
+          });
+        }
+      );
+    }
+    expect(requests[0]).not.toContain('Align each private writing rubric');
+    expect(requests[1]).toContain('Align each private writing rubric with the visible directions');
+    expect(requests[1]).toContain('Apply any mechanics criterion separately');
+    expect(requests[1]).toContain('the exact answer or response has never been shown');
+  });
   it('requires explicit evidence modalities when authoring version 2 speaking tasks', async () => {
     const requirement = requirements.skills.SPEAKING;
     if (requirement.state !== 'REQUIRED') throw new Error('Speaking fixture must be required');
@@ -502,7 +551,7 @@ describe('assessment section authoring', () => {
       )
     ).rejects.toThrow();
   });
-  it('requests a private held-out exercise set with the exact required count', async () => {
+  it.each([2, 3] as const)('requests held-out questions with prompt %s', async (version) => {
     const requests: string[] = [];
     const result = await authorAssessmentSection(
       {
@@ -511,11 +560,14 @@ describe('assessment section authoring', () => {
         requirements,
         skill: 'GRAMMAR',
         authorSchemaVersion: 2,
-        authorPromptVersion: 2,
+        authorPromptVersion: version,
       },
       async (request) => {
         expect(request.system).toContain('the exact answer or response has never been shown');
         expect(request.system).toContain('worked examples');
+        expect(request.system.includes('Make each distractor meaningfully different')).toBe(
+          version === 3
+        );
         expect(request.schema).toMatchObject({
           type: 'object',
           properties: { skill: { const: 'GRAMMAR' }, items: { type: 'array' } },

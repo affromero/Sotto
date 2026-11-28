@@ -200,6 +200,10 @@ export async function verifyHistoricalAssessmentReviewInput(
     .passthrough()
     .parse(receipt);
   const priorAssessments = history.priorAssessments ?? [];
+  const reviewPrompt =
+    fence.authorPromptVersion === 3 && fence.speakingPolicy
+      ? { reviewPromptVersion: 3 as const }
+      : {};
   const sourceDigest = learningProviderInputHash({
     version: 1,
     stage: 'REVIEW',
@@ -208,6 +212,7 @@ export async function verifyHistoricalAssessmentReviewInput(
     classAttempt: fence.classAttempt,
     assessmentAttempt: fence.assessmentAttempt,
     ...(fence.speakingPolicy ? { speakingPolicy: fence.speakingPolicy } : {}),
+    ...reviewPrompt,
     formativeRevision: fence.formativeRevision,
     teachingReceipt: fence.teachingReceipt,
     requirements: fence.requirements,
@@ -236,6 +241,7 @@ export async function verifyHistoricalAssessmentReviewInput(
         digest: assessmentMaterialDigest(history.material),
         priorAssessments,
         ...(fence.speakingPolicy ? { speakingPolicy: fence.speakingPolicy } : {}),
+        ...reviewPrompt,
       },
       async (request) => {
         const inputDigest = learningProviderInputHash({

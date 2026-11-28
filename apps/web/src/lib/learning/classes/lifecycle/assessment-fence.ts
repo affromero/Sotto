@@ -22,7 +22,7 @@ export const assessmentFenceSchema = z
     classAttempt: z.number().int().positive(),
     assessmentAttempt: z.number().int().positive(),
     authorSchemaVersion: z.literal(2).optional(),
-    authorPromptVersion: z.literal(2).optional(),
+    authorPromptVersion: z.literal([2, 3]).optional(),
     materialVersion: z.literal(2).optional(),
     speakingPolicy: z.literal(READ_ALOUD_ASSESSMENT_POLICY).optional(),
     ownership: prerequisiteFenceSchema.shape.ownership,

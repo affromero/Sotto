@@ -220,6 +220,20 @@ describe('SelfContainedScorer', () => {
       );
 
       expect(result.rubricScores.fluency).toBeGreaterThan(0.7);
+      expect(result.overallScore).toBeCloseTo(
+        result.rubricScores.accuracy! * 0.5 +
+          result.rubricScores.completeness! * 0.25 +
+          result.rubricScores.fluency! * 0.25
+      );
+    });
+
+    it('normalizes recognized-word accuracy and completeness without timing', async () => {
+      mockGenerateResponse.mockResolvedValue(rubricResponse(0.4, 0.1, 0.8));
+      const result = await scorer.score(makeInput());
+      expect(result.rubricScores.fluency).toBeUndefined();
+      expect(result.overallScore).toBeCloseTo(
+        (result.rubricScores.accuracy! * 0.5 + result.rubricScores.completeness! * 0.25) / 0.75
+      );
     });
 
     it('penalises long internal pauses', async () => {

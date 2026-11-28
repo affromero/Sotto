@@ -182,6 +182,10 @@ async function runAssessmentReview(
     return { status: 'PREPARING_AUDIO' as const };
   const candidate = captured.candidate;
   const current = captured.current;
+  const reviewPrompt =
+    current.authorPromptVersion === 3 && current.speakingPolicy
+      ? { reviewPromptVersion: 3 as const }
+      : {};
   const sourceDigest = learningProviderInputHash({
     version: 1,
     stage: 'REVIEW',
@@ -190,6 +194,7 @@ async function runAssessmentReview(
     classAttempt: current.classAttempt,
     assessmentAttempt: current.assessmentAttempt,
     ...(current.speakingPolicy ? { speakingPolicy: current.speakingPolicy } : {}),
+    ...reviewPrompt,
     formativeRevision: current.formativeRevision,
     teachingReceipt: current.teachingReceipt,
     requirements: captured.source.requirements,
@@ -208,6 +213,7 @@ async function runAssessmentReview(
       digest: candidate.digest,
       priorAssessments: candidate.priorAssessments,
       ...(current.speakingPolicy ? { speakingPolicy: current.speakingPolicy } : {}),
+      ...reviewPrompt,
     },
     async ({ system, payload, schema }) => {
       invocation = await invokeAssessmentProviderStage({
