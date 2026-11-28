@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "build": "tsc && chmod 755 dist/index.js",
+    "test": "node --import tsx --test tests/*.test.ts",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {

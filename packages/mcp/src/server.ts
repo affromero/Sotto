@@ -144,12 +144,27 @@ export function createServer(client: SottoClient): McpServer {
 
   server.tool(
     'list_episodes',
-    'List all your episodes, ordered by most recent first.',
-    {},
-    async () => {
+    'List your most recent episodes, optionally filtered by pipeline status.',
+    {
+      status: z
+        .string()
+        .regex(/^[A-Z][A-Z0-9_]{0,63}$/)
+        .optional()
+        .describe('Exact status returned by Sotto, such as GENERATING_AUDIO or READY'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe('Maximum number of matching episodes to return'),
+    },
+    async ({ status, limit }) => {
       try {
         const episodes = await client.listEpisodes();
-        return { content: [{ type: 'text', text: formatEpisodeList(episodes) }] };
+        const matching =
+          status === undefined ? episodes : episodes.filter((episode) => episode.status === status);
+        return { content: [{ type: 'text', text: formatEpisodeList(matching.slice(0, limit)) }] };
       } catch (err) {
         return errorResult(err);
       }
