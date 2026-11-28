@@ -94,10 +94,17 @@ describe('assessment review', () => {
     };
     const accepted = await authorAssessmentSection(input, async (request) => {
       expect(request.system).toContain('Do not claim to assess accent');
+      expect(request.system).not.toContain('Compose the whole phrase from taught elements');
       expect(JSON.stringify(request.schema)).toContain(READ_ALOUD_ASSESSMENT_RUBRIC);
       return JSON.stringify(draft);
     });
     expect(accepted).toEqual(draft);
+    await expect(
+      authorAssessmentSection({ ...input, authorPromptVersion: 3 }, async (request) => {
+        expect(request.system).toContain('Compose the whole phrase from taught elements');
+        return JSON.stringify(draft);
+      })
+    ).resolves.toEqual(draft);
     for (const invalid of [
       { ...item, mode: 'COMMUNICATIVE' },
       { ...item, rubric: 'Assess pronunciation and accent.' },
@@ -231,6 +238,7 @@ describe('assessment review', () => {
         if (version === 3) {
           expect(request.system).toContain('accuracy by 0.5, completeness by 0.25');
           expect(request.system).toContain('valid word timing by 0.25');
+          expect(request.system).toContain('word timing is available only when it is valid');
           expect(request.system).toContain('omits fluency and normalizes the two measured weights');
         } else {
           expect(request.system).not.toContain('normalizes the two measured weights');
@@ -568,6 +576,9 @@ describe('assessment section authoring', () => {
         expect(request.system.includes('Make each distractor meaningfully different')).toBe(
           version === 3
         );
+        expect(
+          request.system.includes('Ask about the exact meaning supported by the new evidence')
+        ).toBe(version === 3);
         expect(request.schema).toMatchObject({
           type: 'object',
           properties: { skill: { const: 'GRAMMAR' }, items: { type: 'array' } },
