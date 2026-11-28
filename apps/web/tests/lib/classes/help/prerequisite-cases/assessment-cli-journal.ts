@@ -269,6 +269,7 @@ export function registerAssessmentCliJournalCase(
         requirements: pendingWriting.source.requirements,
         skill: 'WRITING',
         authorSchemaVersion: pendingWriting.current.authorSchemaVersion,
+        authorPromptVersion: pendingWriting.current.authorPromptVersion,
       },
       async (request) => {
         writingRequest = request;
@@ -291,6 +292,7 @@ export function registerAssessmentCliJournalCase(
       assessmentId: current.assessmentId,
       classAttempt: current.classAttempt,
       assessmentAttempt: current.assessmentAttempt,
+      ...(current.authorPromptVersion ? { authorPromptVersion: current.authorPromptVersion } : {}),
       formativeRevision: current.formativeRevision,
       teachingReceipt: current.teachingReceipt,
       requirements: capturedSource.requirements,

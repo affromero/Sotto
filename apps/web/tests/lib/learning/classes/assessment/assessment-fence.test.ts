@@ -132,6 +132,14 @@ describe('assessment operation fence', () => {
     expect(admitAssessmentFence(legacy, legacy)).not.toHaveProperty('authorSchemaVersion');
   });
 
+  it('binds the author prompt version for retained provider replays', () => {
+    const legacy = fixture();
+    const current = { ...legacy, authorPromptVersion: 2 as const };
+    expect(() => admitAssessmentFence(legacy, current)).toThrow(/already active/);
+    expect(admitAssessmentFence(legacy, legacy)).toEqual(legacy);
+    expect(admitAssessmentFence(current, current)).toEqual(current);
+  });
+
   it('does not replay a legacy assessment under a different speaking policy', () => {
     const legacy = fixture();
     legacy.requirements = createSkillRequirements({

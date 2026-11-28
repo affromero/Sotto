@@ -170,6 +170,7 @@ async function runAssessmentSection(
     assessmentId: current.assessmentId,
     classAttempt: current.classAttempt,
     assessmentAttempt: current.assessmentAttempt,
+    ...(current.authorPromptVersion ? { authorPromptVersion: current.authorPromptVersion } : {}),
     ...(current.materialVersion === 2 ? { materialVersion: 2 } : {}),
     ...(current.speakingPolicy ? { speakingPolicy: current.speakingPolicy } : {}),
     formativeRevision: current.formativeRevision,
@@ -189,6 +190,7 @@ async function runAssessmentSection(
       requirements: source.requirements,
       skill,
       authorSchemaVersion: current.authorSchemaVersion,
+      authorPromptVersion: current.authorPromptVersion,
       ...(priorAssessments.length
         ? { priorTasks: priorAssessments.map((item) => item.tasks) }
         : {}),

@@ -562,6 +562,7 @@ export async function checkFailedAssessmentSubmission({
       requirements: fence.requirements,
       skill: 'GRAMMAR',
       authorSchemaVersion: fence.authorSchemaVersion,
+      authorPromptVersion: fence.authorPromptVersion,
       priorTasks: exposure.map((item) => item.tasks),
     },
     async (request) => {

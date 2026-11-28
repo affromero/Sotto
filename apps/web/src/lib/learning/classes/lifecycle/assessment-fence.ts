@@ -22,6 +22,7 @@ export const assessmentFenceSchema = z
     classAttempt: z.number().int().positive(),
     assessmentAttempt: z.number().int().positive(),
     authorSchemaVersion: z.literal(2).optional(),
+    authorPromptVersion: z.literal(2).optional(),
     materialVersion: z.literal(2).optional(),
     speakingPolicy: z.literal(READ_ALOUD_ASSESSMENT_POLICY).optional(),
     ownership: prerequisiteFenceSchema.shape.ownership,
@@ -129,6 +130,7 @@ export function admitAssessmentFence(current: AssessmentFence | null, proposed: 
     existing.classAttempt === next.classAttempt &&
     existing.assessmentAttempt === next.assessmentAttempt &&
     existing.authorSchemaVersion === next.authorSchemaVersion &&
+    existing.authorPromptVersion === next.authorPromptVersion &&
     (existing.materialVersion ?? 1) === (next.materialVersion ?? 1) &&
     existing.speakingPolicy === next.speakingPolicy &&
     existing.formativeRevision === next.formativeRevision &&
