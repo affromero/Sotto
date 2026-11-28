@@ -126,7 +126,7 @@ export async function startProvider() {
                 translation: `Good day, ${name}!`,
                 rubric:
                   'Score recognized word accuracy and completeness. Use word timing for fluency only when available.',
-                guidance: 'Read the greeting aloud.',
+                guidance: 'Read the displayed phrase aloud.',
               })),
             });
           } else if (input.skill === 'WRITING') {
