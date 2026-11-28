@@ -9,6 +9,15 @@ updates:
     groups:
       desktop-npm:
         patterns: ['*']
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      android-gradle:
+        patterns: ['*']
   # JavaScript / TypeScript (npm workspaces — the root lockfile covers
   # apps/web, packages/*, and services/*).
   - package-ecosystem: npm
