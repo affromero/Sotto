@@ -176,6 +176,7 @@ export async function checkQueuedAssessmentWriting({
         throw new Error('Synthetic terminal delivery failure');
       },
       {
+        autorun: false,
         connection: {
           host: url.hostname,
           port: Number(url.port),
@@ -200,7 +201,7 @@ export async function checkQueuedAssessmentWriting({
         fingerprint: queued.operation.fingerprint,
         version: 3,
       });
-      await failed;
+      await Promise.race([failingWorker.run(), failed]);
       const { reconcileSottoJobs } = await import('@/lib/sidedoor/jobs/core/job-reconciliation');
       const page = await reconcileSottoJobs({
         database: instance.database,
