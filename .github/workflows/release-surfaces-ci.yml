@@ -147,7 +147,7 @@ jobs:
           packages: platform-tools
           cmdline-tools-version: '16111833'
       - name: Install Android compile SDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Validate Android and build unsigned distributions
         run: ./apps/android/gradlew -p apps/android --no-daemon lint testDebugUnitTest assembleDebug assembleDebugAndroidTest assembleRelease bundleRelease
       - name: Preserve Android artifacts and reports

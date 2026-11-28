@@ -4,7 +4,7 @@ Standalone Kotlin and Compose client in package `fm.sotto.app`, outside npm work
 Its initial scope is canonical server pairing and complete two-player games.
 Solo courses stay in the web/iOS clients. Explicit Add to study uses the existing API.
 
-Use Java 21 and an Android SDK with API 37 and build-tools 36.0.0:
+Use Java 21, Android SDK Platform 37.1 and build-tools 36.0.0:
 
 ```sh
 ./gradlew lint testDebugUnitTest assembleDebug assembleRelease bundleRelease
