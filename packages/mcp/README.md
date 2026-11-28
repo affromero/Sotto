@@ -138,11 +138,12 @@ Point at your local dev server:
 | `create_episode`           | Create an AI episode from a topic                                   |
 | `ingest_agent_output`      | Create a private episode from local agent output                    |
 | `get_episode`              | Get episode details + generation status                             |
-| `list_episodes`            | List your episodes                                                  |
+| `list_episodes`            | List your episodes with optional `status` and `limit` filters       |
 | `update_episode`           | Update title, topic, or visibility                                  |
 | `delete_episode`           | Delete a episode                                                    |
 | `get_me`                   | Get your Sotto profile                                              |
 | `list_courses`             | List the active learner's courses and current levels                |
+| `list_course_vocabulary`   | Page course vocabulary by review state and search term              |
 | `get_learning_map`         | Read Situations, Grammar and exact requirements for a selected band |
 | `get_learning_objective`   | Read an objective's criteria and qualified progress                 |
 | `get_learning_evidence`    | Page the exact objective's assessment history                       |

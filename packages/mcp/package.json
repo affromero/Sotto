@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "build": "tsc && chmod 755 dist/index.js",
+    "test": "node --import tsx --test tests/*.test.ts",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3"
   }
 }

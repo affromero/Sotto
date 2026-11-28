@@ -42,6 +42,30 @@ export function registerLearningTools(server: McpServer, client: SottoClient) {
     () => result(() => client.learningRequest('GET', '/api/v1/courses'))
   );
   server.registerTool(
+    'list_course_vocabulary',
+    {
+      description: 'Read a course vocabulary page with optional search and review state filters.',
+      inputSchema: {
+        course_id: course,
+        state: z.enum(['all', 'unseen', 'learning', 'due', 'strong']).optional(),
+        search: z.string().trim().max(100).optional(),
+        page: z.number().int().min(1).max(100000).optional(),
+      },
+      annotations: readAnnotations,
+    },
+    ({ course_id, state, search, page }) =>
+      result(() =>
+        client.learningRequest(
+          'GET',
+          `/api/v1/courses/${encodeURIComponent(course_id)}/vocabulary${query({
+            state,
+            search,
+            page: page?.toString(),
+          })}`
+        )
+      )
+  );
+  server.registerTool(
     'get_learning_map',
     {
       description:
