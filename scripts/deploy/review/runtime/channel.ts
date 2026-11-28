@@ -250,7 +250,23 @@ export async function main(): Promise<void> {
           await Promise.all(queues.map((queue) => queue.close()));
         }
       } else if (initial.mode === 'inspect') {
-        result = await inspectReviewFirstWorker(prismaUnfiltered, initial.input);
+        const inspection = z
+          .union([
+            z.strictObject({
+              evidence: reviewFirstWorkerEvidenceSchema,
+              rejectedAssessmentFailure: rejectedAssessmentEvidenceSchema,
+            }),
+            reviewFirstWorkerEvidenceSchema,
+          ])
+          .parse(initial.input);
+        result =
+          'rejectedAssessmentFailure' in inspection
+            ? await inspectReviewFirstWorker(
+                prismaUnfiltered,
+                inspection.evidence,
+                inspection.rejectedAssessmentFailure
+              )
+            : await inspectReviewFirstWorker(prismaUnfiltered, inspection);
       } else if (initial.mode === 'prepare') {
         const input = z
           .strictObject({ evidence: z.unknown(), policyIntent: z.unknown() })

@@ -128,3 +128,67 @@ class WorkloadForwardRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'review-recovery-history-changed'):
                 workload.recovery_workload_input(self.source, self.attempt, self.checkpoint)
         self.assertFalse((self.directory / workload.CONSUMED).exists())
+
+    def test_activation_recovery_requires_the_exact_old_inspection_and_web(self) -> None:
+        tools = {path: 'a' * 64 for path in workload.ACTIVATION_TOOLS}
+        attempt = Attempt.create(self.root, 'activation', {
+            'tools': tools, 'retainedRejectedAssessmentFailure': {'id': 'retained'},
+        }, 'e' * 64)
+        directory = attempt.directory
+        atomic_json(directory / 'state.json', {
+            'phase': 'EGRESS_GUARDED', 'status': 'unresolved', 'sqlMayHaveStarted': True,
+            'manifestSha256': attempt.manifest_hash,
+        })
+        activation = {'prepareIntent': True, 'queuesPrepared': True, 'workerStartIntent': False,
+                      'restoreIntent': False, 'queuesRestored': False}
+        history = {
+            'runtime-failure-2.json': {'mode': 'inspect', 'category': 'ValueError'},
+            'backups.json': {'backup': 'verified'},
+            'candidate-web.json': {'id': 'admitted'},
+            'retained-redis.json': {'successorManifestSha256': attempt.manifest_hash,
+                                    'successorEvidenceSha256': attempt.evidence_hash},
+            workload.BEFORE_ACTIVATION: activation,
+            workload.ACTIVATION_SUPERVISOR: {
+                'operation': 'deploy', 'status': 'held', 'attemptDirectory': str(directory),
+                'manifestSha256': attempt.manifest_hash,
+            },
+        }
+        for name, value in history.items():
+            atomic_json(directory / name, value)
+        atomic_json(directory / 'activation.json', activation)
+        checksums = {name: workload.file_sha(directory / name) for name in history}
+        proposed = {path: 'b' * 64 for path in tools}
+        authorization = {
+            'tools': proposed, 'priorToolsSha256': checksum(tools),
+            'failure': {'file': 'runtime-failure-2.json', 'sha256': checksums['runtime-failure-2.json']},
+            'backupsSha256': checksums['backups.json'],
+            'supervisorSha256': checksums[workload.ACTIVATION_SUPERVISOR],
+            'activationInspection': {
+                'activationSha256': checksums[workload.BEFORE_ACTIVATION],
+                'webSha256': checksums['candidate-web.json'],
+                'retainedRedisSha256': checksums['retained-redis.json'],
+            },
+        }
+        manifest = attempt.manifest()
+        with patch.object(workload, 'reviewed_source', return_value=authorization):
+            self.assertEqual(workload.effective_tool_manifest(self.source, attempt, manifest),
+                             {**manifest, 'tools': proposed})
+            self.assertIsNone(workload.recovery_workload_input(self.source, attempt, None))
+            self.assertFalse((directory / workload.CONSUMED).exists())
+            atomic_json(directory / 'runtime-failure-3.json', {'mode': 'inspect'})
+            with self.assertRaisesRegex(ValueError, 'original-failure-must-be-latest'):
+                workload.effective_tool_manifest(self.source, attempt, manifest)
+            (directory / 'runtime-failure-3.json').unlink()
+            atomic_json(directory / 'activation.json', {**activation, 'workerStartIntent': True})
+            atomic_json(directory / 'initial-inspect.json', {'admitted': True})
+            with self.assertRaisesRegex(ValueError, 'retained-recovered-inspection-changed'):
+                workload.effective_tool_manifest(self.source, attempt, manifest)
+            atomic_json(directory / 'initial-inspect.json', {
+                'evidenceSha256': attempt.evidence_hash, 'admitted': True,
+                'zeroWork': False, 'pending': 3,
+            })
+            self.assertEqual(workload.effective_tool_manifest(self.source, attempt, manifest),
+                             {**manifest, 'tools': proposed})
+            atomic_json(directory / 'candidate-web.json', {'id': 'different'})
+            with self.assertRaisesRegex(ValueError, 'review-activation-recovery-history-changed'):
+                workload.effective_tool_manifest(self.source, attempt, manifest)

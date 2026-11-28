@@ -473,6 +473,13 @@ under the public fence. Stage an exact source revision with successful GitHub
 checks before handing off the held attempt. Keep this source bundle and its
 authorization for the completed release's startup and future upgrades.
 
+A held startup inspection can use a reviewed compatible source when the
+attempt already admits a retained rejected assessment. Its authorization binds
+the failed inspection, held supervisor, pre-worker activation record, verified
+Redis inventory, backup, and exact candidate web container. Keep the route
+fenced and use the same attempt. The corrected inspection must pass before
+the worker starts and the original queue flags are restored.
+
 When confirmed web and Codex discovery memory pressure prevents continuation,
 the reviewed authorization can bind a one-time cap increase for the exact
 stopped web container. The controller checks the full adjusted capacity,

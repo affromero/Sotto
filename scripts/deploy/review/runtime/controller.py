@@ -359,7 +359,10 @@ def activate(
         }
         inspected_path = operations.attempt.directory / 'initial-inspect.json'
         if not journal['workerStartIntent']:
-            if operations.runtime_exchange('inspect', evidence) != {
+            rejected = operations.manifest.get('retainedRejectedAssessmentFailure')
+            inspection = ({'evidence': evidence, 'rejectedAssessmentFailure': rejected}
+                          if rejected is not None else evidence)
+            if operations.runtime_exchange('inspect', inspection) != {
                 'admitted': True, 'zeroWork': False, 'pending': 3,
             }:
                 raise ValueError('original-worksheet-admission-not-verified')
