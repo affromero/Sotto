@@ -9,7 +9,7 @@ import { checkQueuedAssessmentWriting } from './outcome/queued-writing';
 import { checkAssessmentWritingRoute } from './outcome/writing-route';
 import { checkAssessmentWritingRecovery } from './outcome/writing-recovery';
 import { checkAssessmentOutcomeDeletion } from './outcome/deletion';
-import { checkAssessmentOutcomeSubmission } from './outcome/submission';
+import { checkAssessmentOutcomeSubmission, checkWritingAuthorExposure } from './outcome/submission';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,10 +24,12 @@ import { NextRequest } from 'next/server';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
 import { admitAssessmentWork } from '@/lib/learning/classes/generation/assessment-admission';
-import { assessmentFenceStateId } from '@/lib/learning/classes/lifecycle/assessment-fence';
+import {
+  assessmentFenceStateId,
+  assessmentWorkSchema,
+} from '@/lib/learning/classes/lifecycle/assessment-fence';
 import { readAssessmentStatus } from '@/lib/learning/classes/lifecycle/assessment-status';
 import { recoverAssessmentOutcome } from '@/lib/learning/classes/lifecycle/assessment-outcome';
-import { assessmentWorkSchema } from '@/lib/learning/classes/lifecycle/assessment-fence';
 import { initialA1MaterialHash } from '@/lib/classes/lesson/initial-a1-provenance';
 import { authorizedLearnerExecution } from '../../../../helpers/runtime/provider-execution';
 import type {
@@ -306,8 +308,7 @@ export function registerAssessmentOutcomeCases(getContext: () => AssessmentOutco
       let dispatches = 0;
       provider.generate.mockImplementation(
         async (_system: string, messages: Array<{ content: string }>) => {
-          const payload = JSON.parse(messages[0]!.content) as { skill?: string };
-          const skill = payload.skill ?? 'REVIEW';
+          const skill = checkWritingAuthorExposure(messages[0]!.content, mode);
           const questions = (name: string) =>
             Array.from({ length: 5 }, (_, index) => ({
               question: `Independent ${name} ${index}`,

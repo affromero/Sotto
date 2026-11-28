@@ -596,6 +596,7 @@ describe('assessment section authoring', () => {
         expect(
           request.system.includes('Ask about the exact meaning supported by the new evidence')
         ).toBe(version === 3);
+        expect(request.system.includes('Use different people and facts')).toBe(version === 3);
         expect(request.schema).toMatchObject({
           type: 'object',
           properties: { skill: { const: 'GRAMMAR' }, items: { type: 'array' } },

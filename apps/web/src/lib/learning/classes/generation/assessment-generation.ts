@@ -1,4 +1,4 @@
-import type { SkillType } from '@sotto/shared';
+import { learningSkills, type SkillType } from '@sotto/shared';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@/generated/prisma/client';
 import { prismaUnfiltered as prisma } from '@/lib/prisma';
@@ -10,10 +10,10 @@ import {
   verifySottoExecutionOperation,
   type SottoJobExecutionCapability,
 } from '@/lib/sidedoor/jobs/core/job-execution-lifetime';
-import { authorAssessmentSection } from './assessment-authoring';
+import { authorAssessmentSection, authoredSectionSchema } from './assessment-authoring';
 import { stageAssessmentSection } from './assessment-draft';
 import { invokeAssessmentProviderStage } from '../provider/assessment-provider-stage';
-import { AssessmentFenceConflict } from '../lifecycle/assessment-fence';
+import { AssessmentFenceConflict, type AssessmentFence } from '../lifecycle/assessment-fence';
 import { requirePendingAssessmentWork } from './assessment-work';
 import { assessmentCallInventoryDigest } from '../provider/assessment-provider-journal';
 import { capturePriorAssessmentExposure } from '../history/assessment-prior-exposure';
@@ -132,6 +132,47 @@ export async function verifyAssessmentAuthorProof(
   return { skill: proof.skill, sectionId: proof.sectionId };
 }
 
+async function captureOtherAssessmentText(
+  database: Prisma.TransactionClient,
+  fence: AssessmentFence,
+  skill: SkillType
+): Promise<string[]> {
+  if (
+    skill !== 'WRITING' ||
+    fence.authorPromptVersion !== 3 ||
+    !fence.speakingPolicy ||
+    fence.requirements.skills.SPEAKING.state !== 'REQUIRED'
+  )
+    return [];
+  const skills = learningSkills.filter(
+    (entry) => entry !== 'WRITING' && fence.requirements.skills[entry].state === 'REQUIRED'
+  );
+  const sections = await database.classAssessmentSection.findMany({
+    where: { assessmentId: fence.assessmentId, skill: { in: skills } },
+    select: { skill: true, authoredDraft: true },
+  });
+  return skills.flatMap((entry) => {
+    const section = sections.find((row) => row.skill === entry);
+    const draft = authoredSectionSchema.safeParse(section?.authoredDraft);
+    const requirement = fence.requirements.skills[entry];
+    if (
+      !draft.success ||
+      draft.data.skill !== entry ||
+      requirement.state !== 'REQUIRED' ||
+      draft.data.items.length !== requirement.expectedCount
+    )
+      throw new AssessmentFenceConflict();
+    const material = draft.data;
+    if (material.skill === 'SPEAKING') return material.items.map((item) => item.task);
+    if (material.skill === 'WRITING') throw new AssessmentFenceConflict();
+    return [
+      ...(material.skill === 'READING' ? [material.passage] : []),
+      ...(material.skill === 'LISTENING' ? material.turns.map((turn) => turn.text) : []),
+      ...material.items.flatMap((item) => [item.question, ...item.options]),
+    ];
+  });
+}
+
 async function runAssessmentSection(
   input: {
     identity: { id: string; fingerprint: string };
@@ -145,7 +186,7 @@ async function runAssessmentSection(
   const execution = { ...input.execution };
   const skill = input.skill;
   const signal = execution.signal ?? new AbortController().signal;
-  const { current, source, priorAssessments } = await sottoTransaction(
+  const { current, source, priorAssessments, otherAssessmentText } = await sottoTransaction(
     prisma,
     async (database) => {
       const pending = await requirePendingAssessmentWork(database, identity, execution, 'RUNNING');
@@ -156,7 +197,11 @@ async function runAssessmentSection(
         classAttempt: pending.current.classAttempt,
         assessmentAttempt: pending.current.assessmentAttempt,
       });
-      return { ...pending, priorAssessments: prior };
+      return {
+        ...pending,
+        priorAssessments: prior,
+        otherAssessmentText: await captureOtherAssessmentText(database, pending.current, skill),
+      };
     },
     { signal }
   );
@@ -179,6 +224,7 @@ async function runAssessmentSection(
     source: source.source,
     prerequisite: source.prerequisite,
     ...(priorAssessments.length ? { priorTasks: priorAssessments.map((item) => item.tasks) } : {}),
+    ...(otherAssessmentText.length ? { otherAssessmentText } : {}),
     selection: current.selection,
     cliBinding: current.cliBinding,
   });
@@ -191,6 +237,7 @@ async function runAssessmentSection(
       skill,
       authorSchemaVersion: current.authorSchemaVersion,
       authorPromptVersion: current.authorPromptVersion,
+      ...(otherAssessmentText.length ? { otherAssessmentText } : {}),
       ...(priorAssessments.length
         ? { priorTasks: priorAssessments.map((item) => item.tasks) }
         : {}),
@@ -227,6 +274,13 @@ async function runAssessmentSection(
       });
       if (!isDeepStrictEqual(prior, priorAssessments)) throw new AssessmentFenceConflict();
       await database.$queryRaw`SELECT id FROM "ClassAssessment" WHERE id = ${current.assessmentId} FOR UPDATE`;
+      if (
+        !isDeepStrictEqual(
+          await captureOtherAssessmentText(database, current, skill),
+          otherAssessmentText
+        )
+      )
+        throw new AssessmentFenceConflict();
       await database.$queryRaw`SELECT id FROM "ClassAssessmentProviderCall" WHERE "assessmentId" = ${current.assessmentId} AND stage = ${stage} ORDER BY ordinal FOR UPDATE`;
       await verified.verify(database);
       const section = await database.classAssessmentSection.findUniqueOrThrow({
@@ -251,6 +305,13 @@ async function runAssessmentSection(
         });
         if (!isDeepStrictEqual(prior, priorAssessments)) throw new AssessmentFenceConflict();
         await tx.$queryRaw`SELECT id FROM "ClassAssessment" WHERE id = ${current.assessmentId} FOR UPDATE`;
+        if (
+          !isDeepStrictEqual(
+            await captureOtherAssessmentText(tx, current, skill),
+            otherAssessmentText
+          )
+        )
+          throw new AssessmentFenceConflict();
         await tx.$queryRaw`SELECT id FROM "ClassAssessmentProviderCall" WHERE "assessmentId" = ${current.assessmentId} AND stage = ${stage} ORDER BY ordinal FOR UPDATE`;
         await verified.verify(tx);
         const saved = await tx.classAssessmentSection.findUniqueOrThrow({
