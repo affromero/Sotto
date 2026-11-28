@@ -30,6 +30,13 @@ MUTABLE_TOOLS = frozenset({
     'scripts/deploy/review/runtime/release/successor.py',
     'scripts/deploy/review/runtime/workload.ts',
 })
+ACTIVATION_TOOLS = frozenset({
+    'scripts/deploy/review/runtime/channel.ts',
+    'scripts/deploy/review/runtime/controller.py',
+    'scripts/deploy/review/runtime/recovery/workload.py',
+})
+BEFORE_ACTIVATION = 'activation-before-activation-recovery.json'
+ACTIVATION_SUPERVISOR = 'supervisor-before-activation-recovery.json'
 
 
 def file_sha(path: Path, *, private: bool = True) -> str:
@@ -59,13 +66,16 @@ def reviewed_source(root: Path, attempt: Attempt) -> dict[str, object] | None:
     if mode.st_uid != 0 or not stat.S_ISREG(mode.st_mode) or mode.st_mode & 0o022:
         raise ValueError('root-owned-review-recovery-authorization-required')
     authorization = record(json.loads(bounded_bytes(path)), 'reviewed recovery authorization')
-    required = {
+    common = {
         'version', 'source', 'attemptDirectory', 'manifestSha256', 'tools',
-        'priorToolsSha256', 'checkpointSha256', 'failure', 'backupsSha256', 'supervisorSha256',
-        'storageRecoverySha256', 'stitchRetrySha256',
+        'priorToolsSha256', 'failure', 'backupsSha256', 'supervisorSha256',
     }
-    if (not required <= set(authorization) <= required | {'webMemory', 'startup'}
-            or type(authorization['version']) is not int or authorization['version'] != 1
+    if 'activationInspection' in authorization:
+        valid_keys = set(authorization) == common | {'activationInspection'}
+    else:
+        required = common | {'checkpointSha256', 'storageRecoverySha256', 'stitchRetrySha256'}
+        valid_keys = required <= set(authorization) <= required | {'webMemory', 'startup'}
+    if (not valid_keys or type(authorization['version']) is not int or authorization['version'] != 1
             or authorization['source'] != directory.name
             or authorization['attemptDirectory'] != str(attempt.directory)
             or authorization['manifestSha256'] != attempt.manifest_hash):
@@ -115,10 +125,65 @@ def effective_tool_manifest(
     proposed = record(authorization['tools'], 'recovery tools')
     changed = {path for path in proposed if prior.get(path) != proposed[path]}
     if (authorization['priorToolsSha256'] != checksum(prior)
-            or not prior.keys() <= proposed.keys() or not changed
-            or not changed <= MUTABLE_TOOLS):
+            or not prior.keys() <= proposed.keys() or not changed):
+        raise ValueError('recovery-runtime-tools-out-of-scope')
+    if 'activationInspection' in authorization:
+        if changed != ACTIVATION_TOOLS or proposed.keys() != prior.keys():
+            raise ValueError('activation-recovery-tools-out-of-scope')
+        verify_activation_recovery(attempt, authorization)
+    elif not changed <= MUTABLE_TOOLS:
         raise ValueError('recovery-runtime-tools-out-of-scope')
     return {**manifest, 'tools': proposed}
+
+
+def verify_activation_recovery(attempt: Attempt, authorization: Mapping[str, object]) -> None:
+    """Admit the exact held pre-worker inspection and retain its history across startup."""
+    directory = attempt.directory
+    plan = record(authorization['activationInspection'], 'activation inspection recovery')
+    failure = record(authorization['failure'], 'prior activation inspection failure')
+    name = failure.get('file')
+    if (set(plan) != {'activationSha256', 'webSha256', 'retainedRedisSha256'}
+            or set(failure) != {'file', 'sha256'}
+            or not isinstance(name, str) or not re.fullmatch(r'runtime-failure-[0-9]+\.json', name)):
+        raise ValueError('exact-activation-inspection-recovery-required')
+    bindings = {
+        name: failure['sha256'],
+        'backups.json': authorization['backupsSha256'],
+        'candidate-web.json': plan['webSha256'],
+        'retained-redis.json': plan['retainedRedisSha256'],
+        BEFORE_ACTIVATION: plan['activationSha256'],
+        ACTIVATION_SUPERVISOR: authorization['supervisorSha256'],
+    }
+    for filename, expected in bindings.items():
+        if file_sha(directory / filename) != digest(expected, filename):
+            raise ValueError('review-activation-recovery-history-changed')
+    supervisor = private_json(directory / ACTIVATION_SUPERVISOR)
+    failed = private_json(directory / name)
+    retained = private_json(directory / 'retained-redis.json')
+    if (supervisor.get('status') != 'held' or supervisor.get('operation') != 'deploy'
+            or supervisor.get('attemptDirectory') != str(directory)
+            or supervisor.get('manifestSha256') != attempt.manifest_hash
+            or failed.get('mode') != 'inspect' or failed.get('category') != 'ValueError'
+            or retained.get('successorManifestSha256') != attempt.manifest_hash
+            or retained.get('successorEvidenceSha256') != attempt.evidence_hash
+            or 'retainedRejectedAssessmentFailure' not in attempt.manifest()
+            or attempt.state()['sqlMayHaveStarted'] is not True):
+        raise ValueError('exact-held-activation-inspection-required')
+    before = private_json(directory / BEFORE_ACTIVATION)
+    activation = private_json(directory / 'activation.json')
+    if before != {'prepareIntent': True, 'queuesPrepared': True, 'workerStartIntent': False,
+                  'restoreIntent': False, 'queuesRestored': False}:
+        raise ValueError('activation-recovery-must-precede-worker-start')
+    if activation.get('workerStartIntent') is True:
+        if private_json(directory / 'initial-inspect.json') != {
+            'evidenceSha256': attempt.evidence_hash, 'admitted': True, 'zeroWork': False, 'pending': 3,
+        }:
+            raise ValueError('retained-recovered-inspection-changed')
+    elif (activation != before or (directory / 'candidate-workers.json').exists()
+          or (directory / CHECKPOINT).exists()):
+        raise ValueError('activation-recovery-must-precede-worker-start')
+    elif max(directory.glob('runtime-failure-*.json')).name != name:
+        raise ValueError('activation-recovery-original-failure-must-be-latest')
 
 
 def verify_recovery_history(attempt: Attempt, authorization: Mapping[str, object]) -> None:
@@ -162,7 +227,7 @@ def recovery_workload_input(
 ) -> dict[str, object] | None:
     """Start the approved window once and retain readback after completion."""
     authorization = reviewed_source(root, attempt)
-    if authorization is None:
+    if authorization is None or 'activationInspection' in authorization:
         return checkpoint
     state = attempt.state()
     if (state['phase'] != 'EGRESS_GUARDED' or state['status'] != 'active'

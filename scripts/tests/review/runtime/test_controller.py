@@ -605,6 +605,25 @@ class ReviewControllerTests(unittest.TestCase):
         self.host.fail_learning = False
         self.assertTrue(self.run_upgrade(recover=True)['complete'])
 
+    def test_worker_activation_passes_the_sealed_rejection_to_inspection(self) -> None:
+        rejected = {'id': 'retained', 'assessmentId': 'assessment',
+                    'fingerprint': 'a' * 64, 'reviewSha256': 'b' * 64}
+        self.host.manifest['retainedRejectedAssessmentFailure'] = rejected
+        exchange = self.host.runtime_exchange
+
+        def inspect(mode: str, value: object, *, checkpoint: object = None,
+                    candidate_id: str | None = None) -> object:
+            if mode == 'inspect':
+                self.assertEqual(value, {
+                    'evidence': private_json(self.attempt.directory / 'evidence.json'),
+                    'rejectedAssessmentFailure': rejected,
+                })
+                self.assertFalse(self.host.worker)
+            return exchange(mode, value, checkpoint=checkpoint, candidate_id=candidate_id)
+
+        with patch.object(self.host, 'runtime_exchange', side_effect=inspect):
+            self.assertTrue(self.run_upgrade()['complete'])
+
     def test_paused_worker_dispatch_acknowledgment_can_resume_before_restore(
         self,
     ) -> None:
