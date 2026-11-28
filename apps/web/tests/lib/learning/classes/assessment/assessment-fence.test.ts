@@ -134,9 +134,13 @@ describe('assessment operation fence', () => {
 
   it('binds the author prompt version for retained provider replays', () => {
     const legacy = fixture();
-    const current = { ...legacy, authorPromptVersion: 2 as const };
-    expect(() => admitAssessmentFence(legacy, current)).toThrow(/already active/);
+    const previous = { ...legacy, authorPromptVersion: 2 as const };
+    const current = { ...legacy, authorPromptVersion: 3 as const };
+    expect(() => admitAssessmentFence(legacy, previous)).toThrow(/already active/);
+    expect(() => admitAssessmentFence(previous, current)).toThrow(/already active/);
+    expect(() => admitAssessmentFence(current, previous)).toThrow(/already active/);
     expect(admitAssessmentFence(legacy, legacy)).toEqual(legacy);
+    expect(admitAssessmentFence(previous, previous)).toEqual(previous);
     expect(admitAssessmentFence(current, current)).toEqual(current);
   });
 

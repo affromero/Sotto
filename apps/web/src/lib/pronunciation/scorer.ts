@@ -7,7 +7,7 @@
  *
  * SelfContainedScorer pipeline:
  *   1. Needleman–Wunsch alignment (alignPhrase) for hard accuracy signal.
- *   2. Fluency proxy from wordTimings gaps (if present) or 0.7 neutral default.
+ *   2. Fluency proxy from valid word timing gaps, omitted when unavailable.
  *   3. LLM rubric call ('speaking/pronunciation-rubric.md') for a blended
  *      { accuracy, fluency, completeness, feedback }.
  *   4. Average deterministic + LLM signals; overall = weighted mean.
@@ -15,6 +15,7 @@
  */
 
 import { alignPhrase, type AlignedToken } from './align';
+import { pronunciationScoreWeights } from './score-weights';
 import { loadAndRender } from '../prompt-loader';
 import { createAIProvider } from '../providers/ai';
 import { logUsage } from '../usage-logger';
@@ -291,9 +292,13 @@ export class SelfContainedScorer implements PronunciationScorer {
         : '');
 
     // Step 5 — weighted overall score
+    const { accuracy, fluency, completeness } = pronunciationScoreWeights;
+    const fluencyWeight = finalFluency === null ? 0 : fluency;
     const overallScore = clamp01(
-      (finalAccuracy * 0.5 + (finalFluency ?? 0) * 0.25 + finalCompleteness * 0.25) /
-        (finalFluency === null ? 0.75 : 1)
+      (finalAccuracy * accuracy +
+        (finalFluency ?? 0) * fluencyWeight +
+        finalCompleteness * completeness) /
+        (accuracy + fluencyWeight + completeness)
     );
 
     return {

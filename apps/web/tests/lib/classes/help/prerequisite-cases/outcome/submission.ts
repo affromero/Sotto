@@ -51,6 +51,23 @@ interface OutcomeSubmissionContext {
   assessmentArchiveId: typeof import('@/lib/learning/classes/history/assessment-archive').assessmentArchiveId;
 }
 
+export function checkWritingAuthorExposure(content: string, mode: string) {
+  const { skill = 'REVIEW', otherAssessmentText } = JSON.parse(content) as {
+    skill?: string;
+    otherAssessmentText?: string[];
+  };
+  if (skill !== 'WRITING' || mode !== 'submission_speaking_fail') return skill;
+  expect(otherAssessmentText).toEqual(
+    expect.arrayContaining([
+      'Independent grammar 0',
+      'Новый короткий текст.',
+      ...Array.from({ length: 4 }, (_, index) => `Новая фраза ${index}`),
+    ])
+  );
+  expect(otherAssessmentText).not.toContain('Reason');
+  return skill;
+}
+
 export async function checkAssessmentOutcomeSubmission({
   instance,
   identity,
@@ -462,6 +479,16 @@ export async function checkAssessmentOutcomeSubmission({
       JSON.stringify(verdict)
     )
   ).resolves.toBeUndefined();
+  if (fence.speakingPolicy) {
+    expect(fence.authorPromptVersion).toBe(3);
+    await expect(
+      verifyHistoricalAssessmentReviewInput(
+        { ...fence, authorPromptVersion: 2 },
+        history,
+        assessment.reviewReceipt
+      )
+    ).rejects.toThrow();
+  }
   await expect(
     verifyHistoricalAssessmentReviewInput(
       fence,
