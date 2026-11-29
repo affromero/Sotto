@@ -234,9 +234,9 @@ async function markWithoutExecutor(
   )
     throw new AssessmentFenceConflict();
   await database.$queryRaw`SELECT id FROM "CourseClass" WHERE id = ${fence.classId} FOR UPDATE`;
-  const touched =
-    await database.$executeRaw`UPDATE "ClassAssessment" SET "updatedAt" = "updatedAt" WHERE id = ${fence.assessmentId}`;
-  if (touched !== 1) throw new AssessmentFenceConflict();
+  const lockedAssessment = await database.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "ClassAssessment" WHERE id = ${fence.assessmentId} FOR NO KEY UPDATE`;
+  if (lockedAssessment.length !== 1) throw new AssessmentFenceConflict();
   const current = (
     await assessmentFenceStore(assessmentFenceBackend(database, fence.classId)).read()
   ).current;
@@ -269,9 +269,13 @@ async function markWithoutExecutor(
   const grant = learningPreparationGrant(database, current, 'assessment');
   const authority = await grant.read(current.grant);
   const now = Date.now();
-  if (reason.kind === 'expired' && now < authority.grant.expiresAt) return 'NOT_EXPIRED' as const;
-  if (current.status === 'UNRESOLVED' && authority.status === 'revoked')
+  const notExpired = reason.kind === 'expired' && now < authority.grant.expiresAt;
+  if (!notExpired && current.status === 'UNRESOLVED' && authority.status === 'revoked')
     return 'UNRESOLVED' as const;
+  const touched =
+    await database.$executeRaw`UPDATE "ClassAssessment" SET "updatedAt" = "updatedAt" WHERE id = ${fence.assessmentId}`;
+  if (touched !== 1) throw new AssessmentFenceConflict();
+  if (notExpired) return 'NOT_EXPIRED' as const;
   if (authority.status !== 'active') throw new AssessmentFenceConflict();
   const parent = authority.attempts.find((attempt) => attempt.id === identity.id);
   const parentFingerprint = createHash('sha256')
