@@ -355,6 +355,74 @@ describe('fenced review workloads', () => {
     expect(f.mutations).toEqual(mutations);
   });
 
+  it.each(['complete', 'in-flight', 'unresolved', 'lost-reply', 'stale-operation'] as const)(
+    'binds a failed class retry to one operation and handles %s',
+    async (outcome) => {
+      const f = passiveFixture();
+      f.control.failActivity = true;
+      await expect(f.run()).rejects.toMatchObject({ phase: 'generation' });
+      f.control.failActivity = false;
+      const prior = f.checkpoint()!;
+      prior.startedAt = Date.now() - REVIEW_WORKLOAD_TIMEOUT_MS - 1;
+      const original = prior.profiles.find((row) => row.profileId === f.activeId)!;
+      const originalOperation = original.operationId!;
+      original.preparationStartedAt = prior.startedAt + 1_000;
+      const state = f.remote.get(f.activeId)!;
+      state.status = outcome === 'unresolved' ? 'UNRESOLVED' : 'FAILED';
+      f.control.wrongOperation = outcome === 'stale-operation';
+      f.control.providerRequestInFlight = outcome === 'in-flight';
+      f.control.losePreparationReply = outcome === 'lost-reply';
+      const startedAt = Date.now() - 1_000;
+      const recovery = {
+        prior,
+        startedAt,
+        expiresAt: startedAt + 2_100_000,
+        readbackOnly: false,
+        failedClassId: 'failed-draft',
+        failedOperationId: originalOperation,
+      };
+      const previous = f.mutations.length;
+      const result = runReviewWorkloads(
+        f.input,
+        { checkpoint: structuredClone(prior), recovery },
+        f.boundary
+      );
+      if (outcome === 'complete') {
+        await expect(result).resolves.toMatchObject({ syntheticAssessments: 1 });
+        const verified = f.checkpoint()!;
+        const active = verified.profiles.find((row) => row.profileId === f.activeId)!;
+        expect(active.operationId).not.toBe(originalOperation);
+        expect(active.classId).not.toBe('failed-draft');
+        expect(active.verified).toBe(true);
+        await expect(
+          runReviewWorkloads(
+            f.input,
+            { checkpoint: verified, recovery: { ...recovery, readbackOnly: true } },
+            f.boundary
+          )
+        ).resolves.toMatchObject({ syntheticAssessments: 1 });
+      } else {
+        await expect(result).rejects.toMatchObject({ phase: 'failed_class_retry' });
+        if (outcome === 'lost-reply') {
+          f.control.losePreparationReply = false;
+          await expect(
+            runReviewWorkloads(f.input, { checkpoint: f.checkpoint(), recovery }, f.boundary)
+          ).rejects.toMatchObject({ phase: 'recovery_admission' });
+        }
+      }
+      const retries = f.mutations
+        .slice(previous)
+        .filter(({ path }) => path.includes('/next-class'));
+      expect(retries.map(({ path }) => path)).toEqual(
+        outcome === 'complete' || outcome === 'lost-reply'
+          ? [
+              `/api/v1/courses/${original.courseId}/next-class?background=1&expectedOperationId=${originalOperation}&expectedClassId=failed-draft`,
+            ]
+          : []
+      );
+    }
+  );
+
   it.each(['member', 'owner'] as const)(
     'preserves the passive %s course and performs the complete workload for the other profile',
     async (passiveId) => {

@@ -17,10 +17,12 @@ from scripts.deploy.review.state import Attempt, checksum, private_file, private
 
 RECOVERY_ROOT = Path('/var/lib/sotto-review-recovery')
 BUDGET_SECONDS = 900
+FAILED_CLASS_BUDGET_SECONDS = 2100
 READBACK_SECONDS = 360
 CHECKPOINT = 'workload-checkpoint.json'
 BEFORE = 'workload-checkpoint-before-recovery.json'
 CONSUMED = 'workload-recovery-budget.json'
+FAILED_CLASS = 'failed-class-retry-admission.json'
 MUTABLE_TOOLS = frozenset({
     'scripts/deploy/review/runtime/controller.py',
     'scripts/deploy/review/runtime/operations.py',
@@ -72,6 +74,10 @@ def reviewed_source(root: Path, attempt: Attempt) -> dict[str, object] | None:
     }
     if 'activationInspection' in authorization:
         valid_keys = set(authorization) == common | {'activationInspection'}
+    elif 'failedClassRetrySha256' in authorization:
+        valid_keys = set(authorization) == common | {
+            'checkpointSha256', 'failedClassRetrySha256',
+        }
     else:
         required = common | {'checkpointSha256', 'storageRecoverySha256', 'stitchRetrySha256'}
         valid_keys = required <= set(authorization) <= required | {'webMemory', 'startup'}
@@ -198,9 +204,12 @@ def verify_recovery_history(attempt: Attempt, authorization: Mapping[str, object
         name: failure['sha256'],
         'backups.json': authorization['backupsSha256'],
         'supervisor-before-workload-recovery.json': authorization['supervisorSha256'],
-        'settled-legacy-storage-gate-recovery.json': authorization['storageRecoverySha256'],
-        'synthetic-stitch-retry.json': authorization['stitchRetrySha256'],
     }
+    if 'failedClassRetrySha256' in authorization:
+        bindings[FAILED_CLASS] = authorization['failedClassRetrySha256']
+    else:
+        bindings['settled-legacy-storage-gate-recovery.json'] = authorization['storageRecoverySha256']
+        bindings['synthetic-stitch-retry.json'] = authorization['stitchRetrySha256']
     for filename, expected in bindings.items():
         if file_sha(directory / filename) != digest(expected, filename):
             raise ValueError('review-recovery-history-changed')
@@ -209,6 +218,8 @@ def verify_recovery_history(attempt: Attempt, authorization: Mapping[str, object
             or supervisor.get('status') != 'held' or supervisor.get('operation') != 'deploy'
             or supervisor.get('manifestSha256') != attempt.manifest_hash):
         raise ValueError('prior-review-workload-failure-required')
+    if 'failedClassRetrySha256' in authorization:
+        return
     storage = private_json(directory / 'settled-legacy-storage-gate-recovery.json')
     retry = private_json(directory / 'synthetic-stitch-retry.json')
     if (storage.get('applied') is not True or storage.get('executionRetained') is not True
@@ -247,16 +258,42 @@ def recovery_workload_input(
     if file_sha(archive) != expected:
         raise ValueError('original-workload-checkpoint-changed')
     prior = private_json(archive)
+    if 'failedClassRetrySha256' in authorization:
+        retry = private_json(directory / FAILED_CLASS)
+        if (set(retry) != {'profileId', 'courseId', 'operationId', 'classId', 'failure'}
+                or retry['failure'] != 'generation_failed'
+                or any(not isinstance(value := retry[key], str)
+                       or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', value)
+                       for key in ('profileId', 'courseId', 'classId'))
+                or not isinstance(operation_id := retry['operationId'], str)
+                or not re.fullmatch(
+                    r'(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+                    r'|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)',
+                    operation_id, re.IGNORECASE,
+                )
+                or sum(isinstance(row, dict) and all(row.get(key) == retry[key]
+                       for key in ('profileId', 'courseId', 'operationId'))
+                       and row.get('classId') is None
+                       for row in prior['profiles']) != 1):
+            raise ValueError('exact-unpublished-failed-class-admission-required')
+        recovery_target = {
+            'failedClassId': retry['classId'],
+            'failedOperationId': operation_id,
+        }
+        budget_seconds = FAILED_CLASS_BUDGET_SECONDS
+    else:
+        recovery_target = {'episodeId': private_json(directory / 'synthetic-stitch-retry.json')['episodeId']}
+        budget_seconds = BUDGET_SECONDS
     budget_binding = {'authorizationSha256': checksum(authorization), 'checkpointSha256': expected}
     if not budget_path.exists() and not budget_path.is_symlink():
         if prior != checkpoint:
             raise ValueError('original-checkpoint-required-to-start-recovery-budget')
-        budget = {**budget_binding, 'expiresAt': now + BUDGET_SECONDS * 1000}
+        budget = {**budget_binding, 'expiresAt': now + budget_seconds * 1000}
         private_file(budget_path, json.dumps(budget, sort_keys=True).encode() + b'\n')
     budget = private_json(budget_path)
     end = budget.get('expiresAt')
     if (budget != {**budget_binding, 'expiresAt': end}
-            or type(end) is not int or end > now + BUDGET_SECONDS * 1000):
+            or type(end) is not int or end > now + budget_seconds * 1000):
         raise ValueError('review-workload-recovery-budget-changed')
     verified_path = directory / 'workloads-verified.json'
     readback = verified_path.exists() or verified_path.is_symlink()
@@ -268,12 +305,11 @@ def recovery_workload_input(
             raise ValueError('completed-review-workload-proof-required')
     elif end <= now:
         raise ValueError('review-workload-recovery-budget-expired')
-    retry = private_json(directory / 'synthetic-stitch-retry.json')
     return {
         'checkpoint': checkpoint,
         'recovery': {
             'expiresAt': now + READBACK_SECONDS * 1000 if readback else end,
-            'startedAt': end - BUDGET_SECONDS * 1000,
-            'readbackOnly': readback, 'prior': prior, 'episodeId': retry['episodeId'],
+            'startedAt': end - budget_seconds * 1000,
+            'readbackOnly': readback, 'prior': prior, **recovery_target,
         },
     }

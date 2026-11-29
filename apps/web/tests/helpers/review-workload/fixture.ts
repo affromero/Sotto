@@ -71,7 +71,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
     operation: string | null;
     recording: string | null;
     teachingAcknowledged: boolean;
-    status: 'COMPLETED' | 'RUNNING' | 'CANCELLED';
+    status: 'COMPLETED' | 'RUNNING' | 'CANCELLED' | 'FAILED' | 'UNRESOLVED';
   };
   const remote = new Map(
     input.profiles.map((profile) => [
@@ -105,6 +105,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
     abortOnCourseIntent: false,
     loseCourseReply: false,
     losePreparationReply: false,
+    providerRequestInFlight: false,
     loseUploadReply: false,
     loseCancelReply: false,
     failActivity: false,
@@ -252,13 +253,19 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
         ? `/api/v1/classes/${cls}/speaking/${id}/reference/audio`
         : `/api/v1/storage/speaking-ref/${id}/fixture.wav`;
     const reference = referenceFor(prompt);
-    if (path === `${course}/next-class?background=1`) {
+    const preparation = `${course}/next-class?background=1`;
+    const retry =
+      path === `${preparation}&expectedOperationId=${state.operation}&expectedClassId=failed-draft`;
+    if (path === preparation || retry) {
       assert.equal(progress?.preparationIntent, true);
       assert.equal(progress?.courseId, state.course);
       assert.deepEqual(body, {});
-      assert.equal(state.operation, null);
+      assert.equal(progress?.operationId, null);
+      if (retry) assert.equal(state.status, 'FAILED');
+      else assert.equal(state.operation, null);
       mutations.push({ path, profile: selected, body });
       state.operation = randomUUID();
+      if (retry) state.status = 'COMPLETED';
       if (control.losePreparationReply) throw new Error('system boundary lost response');
       return reply({ started: true, status: 'QUEUED', operationId: state.operation }, 202);
     }
@@ -275,7 +282,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
         maxProviderRequests: null,
         audioRequiresReview: false,
         providerRequestsCompleted: 2,
-        providerRequestInFlight: false,
+        providerRequestInFlight: control.providerRequestInFlight,
       });
     }
     if (path === `${course}/generation` && method === 'DELETE') {

@@ -21,6 +21,7 @@ const noNewWorkMs = 3_000_000;
 const classTimeoutMs = 1_200_000;
 const recordingTimeoutMs = 300_000;
 const recoveryBudgetMs = 900_000;
+const failedClassRecoveryBudgetMs = 2_100_000;
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const text = z.string().min(1).max(1024);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -125,15 +126,18 @@ export const reviewWorkloadCheckpointSchema = z.strictObject({
   profiles: z.array(progressSchema).length(2),
 });
 export type ReviewWorkloadCheckpoint = z.infer<typeof reviewWorkloadCheckpointSchema>;
+const recoveryContext = z.object({
+  expiresAt: z.number().int().positive(),
+  startedAt: z.number().int().positive(),
+  readbackOnly: z.boolean(),
+  prior: reviewWorkloadCheckpointSchema,
+});
 const recoveryCheckpointSchema = z.strictObject({
   checkpoint: reviewWorkloadCheckpointSchema,
-  recovery: z.strictObject({
-    expiresAt: z.number().int().positive(),
-    startedAt: z.number().int().positive(),
-    readbackOnly: z.boolean(),
-    prior: reviewWorkloadCheckpointSchema,
-    episodeId: id,
-  }),
+  recovery: z.union([
+    recoveryContext.extend({ episodeId: id }).strict(),
+    recoveryContext.extend({ failedClassId: id, failedOperationId: z.uuid() }).strict(),
+  ]),
 });
 type Profile = ReviewWorkloadInput['profiles'][number];
 type Progress = ReviewWorkloadCheckpoint['profiles'][number];
@@ -258,6 +262,9 @@ export async function runReviewWorkloads(
       .digest('hex');
     const continuation = recoveryCheckpointSchema.safeParse(retained);
     const recovery = continuation.success ? continuation.data.recovery : null;
+    const failedClass = recovery && 'failedClassId' in recovery ? recovery : null;
+    const stitchRecovery = recovery && 'episodeId' in recovery ? recovery : null;
+    let retryPrior: Progress | null = null;
     const checkpoint = continuation.success
       ? continuation.data.checkpoint
       : reviewWorkloadCheckpointSchema.parse(
@@ -298,7 +305,6 @@ export async function runReviewWorkloads(
         !before ||
         !active ||
         !before.courseId ||
-        !before.classId ||
         !before.operationId ||
         before.reference ||
         before.uploadIntent ||
@@ -309,19 +315,45 @@ export async function runReviewWorkloads(
         active.cancelIntent ||
         active.cancelled ||
         active.courseId !== before.courseId ||
-        active.classId !== before.classId ||
-        active.operationId !== before.operationId ||
-        active.preparationStartedAt !== before.preparationStartedAt ||
         before.preparationStartedAt === null ||
-        Date.now() < before.preparationStartedAt + classTimeoutMs ||
         recovery.prior.startedAt !== checkpoint.startedAt ||
         recovery.prior.inputHash !== inputHash ||
         (active.uploadStartedAt !== null && active.uploadStartedAt < recovery.startedAt) ||
         recovery.startedAt > Date.now() ||
-        (!recovery.readbackOnly && recovery.expiresAt !== recovery.startedAt + recoveryBudgetMs) ||
+        (!recovery.readbackOnly &&
+          recovery.expiresAt !==
+            recovery.startedAt + (failedClass ? failedClassRecoveryBudgetMs : recoveryBudgetMs)) ||
         (recovery.readbackOnly && (!active.verified || !active.recordingId))
       )
         fail();
+      if (failedClass) {
+        if (
+          before.operationId !== failedClass.failedOperationId ||
+          before.classId !== null ||
+          !before.preparationIntent ||
+          before.uploadIntent
+        )
+          fail();
+        if (active.operationId === before.operationId) {
+          if (recovery.readbackOnly || !isDeepStrictEqual(active, before)) fail();
+          retryPrior = before;
+        } else if (
+          !active.operationId ||
+          active.preparationStartedAt === null ||
+          active.preparationStartedAt < recovery.startedAt ||
+          active.classId === failedClass.failedClassId
+        ) {
+          fail();
+        }
+      } else if (
+        !before.classId ||
+        active.classId !== before.classId ||
+        active.operationId !== before.operationId ||
+        active.preparationStartedAt !== before.preparationStartedAt ||
+        Date.now() < before.preparationStartedAt + classTimeoutMs
+      ) {
+        fail();
+      }
     }
     const deadline = recovery?.expiresAt ?? checkpoint.startedAt + REVIEW_WORKLOAD_TIMEOUT_MS;
     const newWorkDeadline = recovery
@@ -535,6 +567,38 @@ export async function runReviewWorkloads(
           fail();
         return result;
       };
+      if (failedClass && retryPrior) {
+        phase = 'failed_class_retry';
+        if (row.profileId !== retryPrior.profileId) fail();
+        await newMutation(profile, row);
+        const previous = await activity();
+        if (
+          previous.operationId !== failedClass.failedOperationId ||
+          previous.status !== 'FAILED' ||
+          previous.providerRequestInFlight ||
+          Date.now() >= deadline - classTimeoutMs - recordingTimeoutMs
+        )
+          fail();
+        const retryPath =
+          admissionPath +
+          `&expectedOperationId=${failedClass.failedOperationId}` +
+          `&expectedClassId=${failedClass.failedClassId}`;
+        admit(retryPath, ['POST']);
+        // An interruption after this write leaves a detectable unresolved intent.
+        row.operationId = null;
+        row.preparationStartedAt = Date.now();
+        await persist();
+        const result = z
+          .object({
+            started: z.literal(true),
+            operationId: z.uuid(),
+            status: z.enum(['QUEUED', 'RUNNING']),
+          })
+          .parse(await mutate(retryPath, {}, 202));
+        if (result.operationId === previous.operationId) fail();
+        row.operationId = result.operationId;
+        await persist();
+      }
       const cancelActive = async () => {
         phase = 'generation_cancellation';
         await select(profile);
@@ -550,10 +614,7 @@ export async function runReviewWorkloads(
           (!cancelled.cancelled && !cancelled.cancelling)
         )
           fail();
-        const end = Math.min(
-          Date.now() + recordingTimeoutMs,
-          checkpoint.startedAt + REVIEW_WORKLOAD_TIMEOUT_MS
-        );
+        const end = Math.min(Date.now() + recordingTimeoutMs, deadline);
         while (Date.now() < end) {
           const state = await activity();
           if (state.status === 'CANCELLED' && !state.providerRequestInFlight) {
@@ -571,12 +632,12 @@ export async function runReviewWorkloads(
       let acknowledgedTeaching = false;
       while (!generated) {
         const current = await activity();
-        if (recovery && current.status !== 'COMPLETED') fail();
+        if ((stitchRecovery || recovery?.readbackOnly) && current.status !== 'COMPLETED') fail();
         if (
-          !recovery &&
+          !stitchRecovery &&
           !row.reference &&
           (Date.now() >= row.preparationStartedAt! + classTimeoutMs ||
-            Date.now() >= checkpoint.startedAt + noNewWorkMs)
+            Date.now() >= newWorkDeadline)
         ) {
           await cancelActive();
           phase = 'generation_deadline';
@@ -597,6 +658,7 @@ export async function runReviewWorkloads(
           .parse(await request(generationPath));
         if (
           generation.operationId !== row.operationId ||
+          (failedClass && generation.classId === failedClass.failedClassId) ||
           (row.classId && row.classId !== generation.classId)
         )
           fail();
@@ -636,9 +698,9 @@ export async function runReviewWorkloads(
         const speaking = candidate.sections.find((section) => section.skill === 'SPEAKING')!;
         if (!listening.episode || speaking.prompts.some((prompt) => !prompt.referenceTtsUrl))
           fail();
-        if (recovery && listening.episode.id !== recovery.episodeId) fail();
+        if (stitchRecovery && listening.episode.id !== stitchRecovery.episodeId) fail();
         if (listening.episode.status !== 'READY' || !listening.episode.audioUrl) {
-          if (recovery) fail();
+          if (stitchRecovery || recovery?.readbackOnly) fail();
           await delay(5000, undefined, { signal });
           continue;
         }
@@ -680,7 +742,7 @@ export async function runReviewWorkloads(
         admit(preludePath);
         const prelude = classPreludeResponseSchema.parse(await request(preludePath));
         if (prelude.kind === 'GENERATING') {
-          if (recovery) fail();
+          if (stitchRecovery || recovery?.readbackOnly) fail();
           await delay(5000, undefined, { signal });
           continue;
         }
