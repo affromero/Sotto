@@ -98,6 +98,91 @@ class WorkloadForwardRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'review-recovery-history-changed'):
                 workload.recovery_workload_input(self.source, self.attempt, self.checkpoint)
 
+    def test_reattempt_preserves_the_first_budget_and_failed_intent(self) -> None:
+        identity = {'profileId': 'synthetic', 'courseId': 'course',
+                    'operationId': '8e37dd93-5395-40e0-8f39-1b4330579f04', 'classId': 'draft'}
+        row = {**identity, 'classId': None, 'preparationStartedAt': 1_000_000}
+        prior = {**self.checkpoint, 'profiles': [row, {'profileId': 'passive'}]}
+        current_path = self.directory / workload.CHECKPOINT
+        atomic_json(current_path, prior)
+        admission_path = self.directory / workload.FAILED_CLASS
+        atomic_json(admission_path, {**identity, 'failure': 'generation_failed'})
+        first = dict(self.authorization)
+        first.pop('storageRecoverySha256')
+        first.pop('stitchRetrySha256')
+        first['manifestSha256'] = self.attempt.manifest_hash
+        first['checkpointSha256'] = workload.file_sha(current_path)
+        first['failedClassRetrySha256'] = workload.file_sha(admission_path)
+        atomic_json(self.directory / workload.FIRST_CLASS_AUTHORIZATION, first)
+        with patch.object(workload, 'reviewed_source', return_value=first), \
+             patch.object(workload.time, 'time', return_value=10_000):
+            workload.recovery_workload_input(self.source, self.attempt, prior)
+        budget = self.directory / workload.CONSUMED
+        first_budget = budget.read_bytes()
+        intent_at = 10_005_000
+        failed = {**prior, 'profiles': [
+            {**row, 'operationId': None, 'preparationStartedAt': intent_at}, {'profileId': 'passive'},
+        ]}
+        atomic_json(current_path, failed)
+        failure = 'runtime-failure-2.json'
+        supervisor = 'supervisor-before-workload-reattempt.json'
+        observation = 'failed-class-no-admission-observation.json'
+        atomic_json(self.directory / failure, {'mode': 'workloads'})
+        atomic_json(self.directory / supervisor, {
+            'status': 'held', 'operation': 'deploy', 'attemptDirectory': str(self.directory),
+            'manifestSha256': self.attempt.manifest_hash,
+        })
+        observed = {
+            **identity, 'httpStatus': 500, 'sqlState': '40001', 'newOperationAdmitted': False,
+            'deliverySettled': True, 'queueDrained': True,
+        }
+        atomic_json(self.directory / observation, observed)
+        receipt = self.directory / workload.FAILED_CLASS_NO_ADMISSION
+        rejected = {
+            'id': 'rejected-job', 'assessmentId': 'rejected-assessment',
+            'fingerprint': 'a' * 64, 'reviewSha256': 'b' * 64,
+        }
+        atomic_json(receipt, {
+            'checkpointSha256': workload.file_sha(current_path),
+            'firstBudgetSha256': workload.file_sha(budget),
+            'firstAuthorizationSha256': checksum(first),
+            'failure': {'file': failure, 'sha256': workload.file_sha(self.directory / failure)},
+            'supervisorSha256': workload.file_sha(self.directory / supervisor),
+            'observationSha256': workload.file_sha(self.directory / observation),
+            'rejectedDeliverySha256': checksum(rejected),
+        })
+        reattempt = {**first, 'failedClassNoAdmissionSha256': workload.file_sha(receipt)}
+        with patch.object(workload, 'reviewed_source', return_value=reattempt), \
+             patch.object(workload.time, 'time', return_value=13_000):
+            manifest = {**self.attempt.manifest(),
+                        'retainedRejectedAssessmentFailure': rejected,
+                        'retainedAssessmentFailure': 'older-unknown-job'}
+            with patch.object(Attempt, 'manifest', return_value=manifest):
+                self.assertEqual(workload.rejected_delivery_recovery(
+                    self.source, self.attempt), rejected)
+                manifest['retainedAssessmentFailure'] = rejected['id']
+                with self.assertRaisesRegex(ValueError, 'exact-settled-rejected-delivery-required'):
+                    workload.rejected_delivery_recovery(self.source, self.attempt)
+            recovered = workload.recovery_workload_input(self.source, self.attempt, failed)
+            assert recovered is not None
+            self.assertEqual(recovered['checkpoint'], failed)
+            self.assertEqual(recovered['recovery'], {
+                'prior': prior, 'readbackOnly': False, 'failedClassId': 'draft',
+                'failedOperationId': identity['operationId'], 'failedRetryIntentAt': intent_at,
+                'startedAt': 13_000_000, 'expiresAt': 15_100_000,
+            })
+            self.assertEqual(budget.read_bytes(), first_budget)
+            self.assertEqual(workload.recovery_workload_input(
+                self.source, self.attempt, failed), recovered)
+            atomic_json(self.directory / observation, {**identity, 'queueDrained': False})
+            with self.assertRaisesRegex(ValueError, 'failed-class-no-admission-history-changed'):
+                workload.recovery_workload_input(self.source, self.attempt, failed)
+        with patch.object(workload, 'reviewed_source', return_value=reattempt), \
+             patch.object(workload.time, 'time', return_value=15_101):
+            atomic_json(self.directory / observation, observed)
+            with self.assertRaisesRegex(ValueError, 'review-workload-recovery-budget-expired'):
+                workload.recovery_workload_input(self.source, self.attempt, failed)
+
     def test_recovery_tools_cannot_replace_privileged_code_or_drop_a_sealed_hash(self) -> None:
         manifest = self.attempt.manifest()
         with patch.object(workload, 'reviewed_source', return_value=self.authorization):

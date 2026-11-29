@@ -23,6 +23,11 @@ CHECKPOINT = 'workload-checkpoint.json'
 BEFORE = 'workload-checkpoint-before-recovery.json'
 CONSUMED = 'workload-recovery-budget.json'
 FAILED_CLASS = 'failed-class-retry-admission.json'
+FAILED_CLASS_NO_ADMISSION = 'failed-class-no-admission.json'
+FIRST_CLASS_AUTHORIZATION = 'first-failed-class-recovery-authorization.json'
+BEFORE_REATTEMPT = 'workload-checkpoint-before-reattempt.json'
+REATTEMPT_BUDGET = 'workload-reattempt-budget.json'
+REJECTED_DELIVERY_INTENT = 'settled-rejected-delivery-intent.json'
 MUTABLE_TOOLS = frozenset({
     'scripts/deploy/review/runtime/controller.py',
     'scripts/deploy/review/runtime/operations.py',
@@ -37,6 +42,11 @@ ACTIVATION_TOOLS = frozenset({
     'scripts/deploy/review/runtime/controller.py',
     'scripts/deploy/review/runtime/recovery/workload.py',
 })
+REATTEMPT_TOOLS = MUTABLE_TOOLS | {
+    'scripts/deploy/review/first-worker.ts',
+    'scripts/deploy/review/runtime/channel.ts',
+    'scripts/deploy/review/runtime/channel.py',
+}
 BEFORE_ACTIVATION = 'activation-before-activation-recovery.json'
 ACTIVATION_SUPERVISOR = 'supervisor-before-activation-recovery.json'
 
@@ -77,6 +87,8 @@ def reviewed_source(root: Path, attempt: Attempt) -> dict[str, object] | None:
     elif 'failedClassRetrySha256' in authorization:
         valid_keys = set(authorization) == common | {
             'checkpointSha256', 'failedClassRetrySha256',
+        } or set(authorization) == common | {
+            'checkpointSha256', 'failedClassRetrySha256', 'failedClassNoAdmissionSha256',
         }
     else:
         required = common | {'checkpointSha256', 'storageRecoverySha256', 'stitchRetrySha256'}
@@ -137,7 +149,9 @@ def effective_tool_manifest(
         if changed != ACTIVATION_TOOLS or proposed.keys() != prior.keys():
             raise ValueError('activation-recovery-tools-out-of-scope')
         verify_activation_recovery(attempt, authorization)
-    elif not changed <= MUTABLE_TOOLS:
+    elif not changed <= (
+        REATTEMPT_TOOLS if 'failedClassNoAdmissionSha256' in authorization else MUTABLE_TOOLS
+    ):
         raise ValueError('recovery-runtime-tools-out-of-scope')
     return {**manifest, 'tools': proposed}
 
@@ -233,6 +247,147 @@ def verify_recovery_history(attempt: Attempt, authorization: Mapping[str, object
         raise ValueError('completed-metadata-and-stitch-recovery-required')
 
 
+def failed_class_reattempt_start(
+    directory: Path, authorization: Mapping[str, object],
+    prior: dict[str, object], checkpoint: dict[str, object],
+    retry: Mapping[str, object],
+) -> int:
+    """Check the sealed retry intent and keep the first recovery budget intact."""
+    receipt_path = directory / FAILED_CLASS_NO_ADMISSION
+    if file_sha(receipt_path) != digest(
+        authorization['failedClassNoAdmissionSha256'], 'failed class no-admission evidence'
+    ):
+        raise ValueError('failed-class-no-admission-evidence-changed')
+    receipt = private_json(receipt_path)
+    if set(receipt) != {
+        'checkpointSha256', 'firstBudgetSha256', 'firstAuthorizationSha256',
+        'failure', 'supervisorSha256', 'observationSha256', 'rejectedDeliverySha256',
+    }:
+        raise ValueError('exact-failed-class-no-admission-evidence-required')
+    failure = record(receipt['failure'], 'failed class request')
+    failure_name = failure.get('file')
+    first_failure = record(authorization['failure'], 'first workload failure')
+    first_name = first_failure.get('file')
+    if (set(failure) != {'file', 'sha256'} or not isinstance(failure_name, str)
+            or not isinstance(first_name, str)):
+        raise ValueError('exact-failed-class-request-required')
+    newest = re.fullmatch(r'runtime-failure-([0-9]+)\.json', failure_name)
+    original = re.fullmatch(r'runtime-failure-([0-9]+)\.json', first_name)
+    if not newest or not original or int(newest[1]) <= int(original[1]):
+        raise ValueError('failed-class-request-must-follow-first-workload-failure')
+    for name, expected_hash in {
+        failure_name: failure['sha256'],
+        'supervisor-before-workload-reattempt.json': receipt['supervisorSha256'],
+        'failed-class-no-admission-observation.json': receipt['observationSha256'],
+    }.items():
+        if file_sha(directory / name) != digest(expected_hash, name):
+            raise ValueError('failed-class-no-admission-history-changed')
+    failure_record = private_json(directory / failure_name)
+    supervisor = private_json(directory / 'supervisor-before-workload-reattempt.json')
+    observation = private_json(directory / 'failed-class-no-admission-observation.json')
+    if (failure_record.get('mode') != 'workloads'
+            or supervisor.get('status') != 'held' or supervisor.get('operation') != 'deploy'
+            or supervisor.get('attemptDirectory') != str(directory)
+            or supervisor.get('manifestSha256') != authorization['manifestSha256']
+            or observation != {
+                'profileId': retry['profileId'], 'courseId': retry['courseId'],
+                'operationId': retry['operationId'], 'classId': retry['classId'],
+                'httpStatus': 500, 'sqlState': '40001', 'newOperationAdmitted': False,
+                'deliverySettled': True, 'queueDrained': True,
+            }):
+        raise ValueError('exact-failed-class-no-admission-observation-required')
+    first_budget_path = directory / CONSUMED
+    if file_sha(first_budget_path) != digest(receipt['firstBudgetSha256'], 'first recovery budget'):
+        raise ValueError('first-class-recovery-budget-changed')
+    first_budget = private_json(first_budget_path)
+    first_authorization = private_json(directory / FIRST_CLASS_AUTHORIZATION)
+    first_authorization_sha = digest(receipt['firstAuthorizationSha256'], 'first authorization')
+    latest_binding = {
+        key: value for key, value in authorization.items()
+        if key not in {'source', 'tools', 'failedClassNoAdmissionSha256'}
+    }
+    if (checksum(first_authorization) != first_authorization_sha
+            or {key: value for key, value in first_authorization.items()
+                if key not in {'source', 'tools'}} != latest_binding):
+        raise ValueError('reattempt-authorization-must-extend-first')
+    end = first_budget.get('expiresAt')
+    if (type(end) is not int or first_budget != {
+        'authorizationSha256': first_authorization_sha,
+        'checkpointSha256': authorization['checkpointSha256'], 'expiresAt': end,
+    }):
+        raise ValueError('exact-first-class-recovery-budget-required')
+    expected = digest(receipt['checkpointSha256'], 'failed retry checkpoint')
+    archive = directory / BEFORE_REATTEMPT
+    if not archive.exists() and not archive.is_symlink():
+        raw = bounded_bytes(directory / CHECKPOINT, private=True)
+        if hashlib.sha256(raw).hexdigest() != expected or json.loads(raw) != checkpoint:
+            raise ValueError('exact-failed-retry-checkpoint-required')
+        private_file(archive, raw)
+    if file_sha(archive) != expected:
+        raise ValueError('failed-retry-checkpoint-changed')
+    failed = private_json(archive)
+    rows = prior.get('profiles')
+    failed_rows = failed.get('profiles')
+    if not isinstance(rows, list) or not isinstance(failed_rows, list):
+        raise ValueError('exact-failed-retry-profiles-required')
+    starts = [
+        row.get('preparationStartedAt')
+        for row in failed_rows
+        if isinstance(row, dict) and row.get('profileId') == retry['profileId']
+    ]
+    if len(starts) != 1:
+        raise ValueError('exact-failed-retry-intent-required')
+    start = starts[0]
+    if type(start) is not int or not end - FAILED_CLASS_BUDGET_SECONDS * 1000 <= start < end:
+        raise ValueError('failed-retry-intent-outside-first-budget')
+    expected_rows = [
+        {**row, 'operationId': None, 'preparationStartedAt': start}
+        if isinstance(row, dict) and row.get('profileId') == retry['profileId']
+        else row
+        for row in rows
+    ]
+    if failed != {**prior, 'profiles': expected_rows}:
+        raise ValueError('failed-retry-checkpoint-changes-exceed-intent')
+    return start
+
+
+def rejected_delivery_recovery(
+    root: Path, attempt: Attempt,
+) -> dict[str, object] | None:
+    """Authorize only the rejected delivery already bound in the sealed attempt."""
+    authorization = reviewed_source(root, attempt)
+    if authorization is None or 'failedClassNoAdmissionSha256' not in authorization:
+        return None
+    if (attempt.state()['phase'], attempt.state()['status']) != ('EGRESS_GUARDED', 'active'):
+        raise ValueError('settled-rejected-delivery-requires-held-rollout')
+    verify_recovery_history(attempt, authorization)
+    directory = attempt.directory
+    receipt_path = directory / FAILED_CLASS_NO_ADMISSION
+    if file_sha(receipt_path) != digest(
+        authorization['failedClassNoAdmissionSha256'], 'failed class no-admission evidence',
+    ):
+        raise ValueError('failed-class-no-admission-evidence-changed')
+    manifest = attempt.manifest()
+    reference = record(manifest['retainedRejectedAssessmentFailure'], 'retained rejected delivery')
+    if (set(reference) != {'id', 'assessmentId', 'fingerprint', 'reviewSha256'}
+            or reference['id'] == manifest.get('retainedAssessmentFailure')
+            or reference['id'] == manifest.get('retainedStitchingFailure')
+            or checksum(reference) != digest(
+                private_json(receipt_path)['rejectedDeliverySha256'], 'settled rejected delivery',
+            )):
+        raise ValueError('exact-settled-rejected-delivery-required')
+    return reference
+
+
+def verify_rejected_delivery_intent(root: Path, attempt: Attempt, value: object) -> None:
+    completion = record(value, 'settled rejected delivery request')
+    if (set(completion) != {'reference', 'allowCompleted'}
+            or type(completion['allowCompleted']) is not bool
+            or completion['reference'] != rejected_delivery_recovery(root, attempt)
+            or completion['reference'] != private_json(attempt.directory / REJECTED_DELIVERY_INTENT)):
+        raise ValueError('settled-rejected-delivery-not-admitted')
+
+
 def recovery_workload_input(
     root: Path, attempt: Attempt, checkpoint: dict[str, object] | None,
 ) -> dict[str, object] | None:
@@ -258,6 +413,7 @@ def recovery_workload_input(
     if file_sha(archive) != expected:
         raise ValueError('original-workload-checkpoint-changed')
     prior = private_json(archive)
+    reattempt = 'failedClassNoAdmissionSha256' in authorization
     if 'failedClassRetrySha256' in authorization:
         retry = private_json(directory / FAILED_CLASS)
         profiles = prior.get('profiles')
@@ -283,12 +439,19 @@ def recovery_workload_input(
             'failedOperationId': operation_id,
         }
         budget_seconds = FAILED_CLASS_BUDGET_SECONDS
+        if reattempt:
+            reattempt_start = failed_class_reattempt_start(
+                directory, authorization, prior, checkpoint, retry,
+            )
+            recovery_target['failedRetryIntentAt'] = reattempt_start
+            budget_path = directory / REATTEMPT_BUDGET
     else:
         recovery_target = {'episodeId': private_json(directory / 'synthetic-stitch-retry.json')['episodeId']}
         budget_seconds = BUDGET_SECONDS
     budget_binding = {'authorizationSha256': checksum(authorization), 'checkpointSha256': expected}
     if not budget_path.exists() and not budget_path.is_symlink():
-        if prior != checkpoint:
+        available = private_json(directory / BEFORE_REATTEMPT) if reattempt else prior
+        if available != checkpoint:
             raise ValueError('original-checkpoint-required-to-start-recovery-budget')
         budget = {**budget_binding, 'expiresAt': now + budget_seconds * 1000}
         private_file(budget_path, json.dumps(budget, sort_keys=True).encode() + b'\n')
@@ -297,6 +460,8 @@ def recovery_workload_input(
     if (budget != {**budget_binding, 'expiresAt': end}
             or type(end) is not int or end > now + budget_seconds * 1000):
         raise ValueError('review-workload-recovery-budget-changed')
+    if reattempt and end - budget_seconds * 1000 <= reattempt_start:
+        raise ValueError('reattempt-must-follow-first-retry-intent')
     verified_path = directory / 'workloads-verified.json'
     readback = verified_path.exists() or verified_path.is_symlink()
     if readback:

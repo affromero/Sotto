@@ -6,6 +6,7 @@ import Redis from 'ioredis';
 import { z } from 'zod';
 import {
   captureReviewFirstWorkerEvidence,
+  completeRetainedRejectedAssessment,
   inspectReviewFirstWorker,
   inspectReviewContinuation,
   inspectReviewPausedFirstWorker,
@@ -64,6 +65,7 @@ const initialSchema = z
       'retained-inventory',
       'retained-single-client',
       'assessment-cleanup',
+      'settled-rejected-delivery',
     ]),
     input: z.unknown(),
     checkpoint: z.unknown().optional(),
@@ -252,6 +254,26 @@ export async function main(): Promise<void> {
           );
         } finally {
           await Promise.all(queues.map((queue) => queue.close()));
+        }
+      } else if (initial.mode === 'settled-rejected-delivery') {
+        const completion = z
+          .strictObject({
+            reference: rejectedAssessmentEvidenceSchema,
+            allowCompleted: z.boolean(),
+          })
+          .parse(initial.input);
+        const queue = runtime.createQueue('interactions');
+        try {
+          result = await completeRetainedRejectedAssessment(
+            prismaUnfiltered,
+            queue,
+            completion.reference,
+            controller.signal,
+            () => request('fence'),
+            completion.allowCompleted
+          );
+        } finally {
+          await queue.close();
         }
       } else if (initial.mode === 'inspect') {
         const inspection = z

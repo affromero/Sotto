@@ -12,6 +12,7 @@ import {
 } from './runtime/policy/queues';
 import { z } from 'zod';
 import { StorageCleanupJournal } from 'thesidedoor-core/storage';
+import { JobOutbox } from 'thesidedoor-core/runtime/outbox';
 import type { Prisma, PrismaClient } from '../../../apps/web/src/generated/prisma/client';
 import { ALL_QUEUE_NAMES } from '../../../apps/web/src/lib/queue';
 import { sottoAccessStore } from '../../../apps/web/src/lib/sidedoor/access/core/access-store';
@@ -26,6 +27,7 @@ import {
   sottoJobOutbox,
 } from '../../../apps/web/src/lib/sidedoor/jobs/core/job-delivery';
 import { sottoJobExecutions } from '../../../apps/web/src/lib/sidedoor/jobs/core/job-execution-lifetime';
+import { sottoTransaction } from '../../../apps/web/src/lib/sidedoor/access/state/transaction';
 import {
   isSottoSynchronousJob,
   requireSottoJobVersion,
@@ -288,10 +290,15 @@ type RejectedAssessmentEvidence = z.infer<typeof rejectedAssessmentEvidenceSchem
 
 async function verifyRejectedAssessment(
   database: Prisma.TransactionClient,
-  reference: RejectedAssessmentEvidence
+  reference: RejectedAssessmentEvidence,
+  complete = false
 ) {
   const record = await sottoJobOutbox(database).read(reference.id);
-  assert(record?.delivered && !record.complete && record.fingerprint === reference.fingerprint);
+  assert(
+    record?.delivered &&
+      record.complete === complete &&
+      record.fingerprint === reference.fingerprint
+  );
   assert.equal(record.job.handler, 'interactions');
   assert.equal(record.job.version, 6);
   const { fence } = assessmentWorkSchema.parse(record.job.payload);
@@ -336,6 +343,78 @@ async function verifyRejectedAssessment(
     calls.find((call) => call.stage === 'REVIEW' && call.ordinal === 0)?.responseSha256,
     reference.reviewSha256
   );
+}
+
+/** Finish only the manifest-bound delivery for a settled independent rejection. */
+export async function completeRetainedRejectedAssessment(
+  database: PrismaClient,
+  queue: Queue,
+  reference: RejectedAssessmentEvidence,
+  signal: AbortSignal,
+  assertFence: () => Promise<void>,
+  allowCompleted = false
+) {
+  assert.equal(queue.name, 'interactions');
+  const observe = async () => {
+    const record = await readFailedSottoDelivery({
+      database,
+      queue,
+      operationId: reference.id,
+      version: 6,
+    });
+    assert.equal(record.fingerprint, reference.fingerprint);
+    const failed = await queue.getJob(reference.id);
+    assert(failed);
+    assert.equal(failed.failedReason, 'Assessment did not pass independent review.');
+    assert.equal(failed.attemptsMade, record.job.delivery.attempts);
+    assert.equal(await failed.getState(), 'failed');
+    return {
+      attempts: failed.attemptsMade,
+      failedAt: timestamp.parse(failed.finishedOn),
+      processedAt: timestamp.parse(failed.processedOn),
+    };
+  };
+  await assertFence();
+  const before = await observe();
+  await assertFence();
+  await sottoTransaction(
+    database,
+    async (transaction) => {
+      const record = await sottoJobOutbox(transaction).read(reference.id);
+      assert(record);
+      const { fence } = assessmentWorkSchema.parse(record.job.payload);
+      await transaction.$queryRaw`SELECT id FROM "CourseClass" WHERE id = ${fence.classId} FOR UPDATE`;
+      const locked = await new JobOutbox(
+        {
+          query: (sql, values) => {
+            assert(sql.startsWith('SELECT '));
+            return transaction.$queryRawUnsafe<Record<string, unknown>[]>(
+              `${sql} FOR UPDATE`,
+              ...values
+            );
+          },
+        },
+        'postgres',
+        SIDEDOOR_STATE_ID
+      ).read(reference.id);
+      assert.deepEqual(locked, record);
+      assert(!record.complete || allowCompleted, 'Rejected delivery has no recovery intent');
+      await verifyRejectedAssessment(transaction, reference, record.complete);
+      if (!record.complete)
+        assert(await sottoJobOutbox(transaction).complete(reference.id, reference.fingerprint));
+    },
+    { signal }
+  );
+  await assertFence();
+  assert.deepEqual(await observe(), before);
+  await readOnly(database, (transaction) => verifyRejectedAssessment(transaction, reference, true));
+  await assertFence();
+  return {
+    id: reference.id,
+    fingerprint: reference.fingerprint,
+    completed: true,
+    delivery: before,
+  };
 }
 
 /** Initial capture and admission inspect the complete preactivation inventory. */

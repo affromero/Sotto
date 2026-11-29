@@ -38,7 +38,9 @@ from scripts.deploy.review.runtime.policy import (
     runtime_policy,
     successor_helper_budget,
 )
-from scripts.deploy.review.runtime.recovery.workload import effective_tool_manifest, web_memory_delta
+from scripts.deploy.review.runtime.recovery.workload import (
+    effective_tool_manifest, verify_rejected_delivery_intent, web_memory_delta,
+)
 from scripts.deploy.review.runtime.release.migrations import (
     establishment_command,
     later_stage_progress,
@@ -767,7 +769,8 @@ class HostOperations:
         if mode not in {'capture', 'inspect', 'prepare', 'providers',
                         'queues', 'continuation', 'consumers', 'workloads',
                         'paused-admission', 'queue-policy', 'retained-single-client',
-                        'prepare-successor-queue-policy', 'assessment-cleanup'}:
+                        'prepare-successor-queue-policy', 'assessment-cleanup',
+                        'settled-rejected-delivery'}:
             raise ValueError('unsupported-review-runtime-operation')
         needs_predecessor = mode in ('retained-single-client', 'prepare-successor-queue-policy',
                                      'assessment-cleanup')
@@ -792,6 +795,8 @@ class HostOperations:
             elif mode != 'capture':
                 self.verify_fence()
                 self.verify_egress()
+                if mode == 'settled-rejected-delivery':
+                    verify_rejected_delivery_intent(self.root, self.attempt, value)
             else:
                 self.lock.validate()
 

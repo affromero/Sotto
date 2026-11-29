@@ -355,73 +355,124 @@ describe('fenced review workloads', () => {
     expect(f.mutations).toEqual(mutations);
   });
 
-  it.each(['complete', 'in-flight', 'unresolved', 'lost-reply', 'stale-operation'] as const)(
-    'binds a failed class retry to one operation and handles %s',
-    async (outcome) => {
-      const f = passiveFixture();
-      f.control.failActivity = true;
-      await expect(f.run()).rejects.toMatchObject({ phase: 'generation' });
-      f.control.failActivity = false;
-      const prior = f.checkpoint()!;
-      prior.startedAt = Date.now() - REVIEW_WORKLOAD_TIMEOUT_MS - 1;
-      const original = prior.profiles.find((row) => row.profileId === f.activeId)!;
-      const originalOperation = original.operationId!;
-      original.preparationStartedAt = prior.startedAt + 1_000;
-      const state = f.remote.get(f.activeId)!;
-      state.status = outcome === 'unresolved' ? 'UNRESOLVED' : 'FAILED';
-      f.control.wrongOperation = outcome === 'stale-operation';
-      f.control.providerRequestInFlight = outcome === 'in-flight';
-      f.control.losePreparationReply = outcome === 'lost-reply';
-      const startedAt = Date.now() - 1_000;
-      const recovery = {
-        prior,
-        startedAt,
-        expiresAt: startedAt + 2_100_000,
-        readbackOnly: false,
-        failedClassId: 'failed-draft',
-        failedOperationId: originalOperation,
-      };
-      const previous = f.mutations.length;
-      const result = runReviewWorkloads(
-        f.input,
-        { checkpoint: structuredClone(prior), recovery },
-        f.boundary
-      );
-      if (outcome === 'complete') {
-        await expect(result).resolves.toMatchObject({ syntheticAssessments: 1 });
-        const verified = f.checkpoint()!;
-        const active = verified.profiles.find((row) => row.profileId === f.activeId)!;
-        expect(active.operationId).not.toBe(originalOperation);
-        expect(active.classId).not.toBe('failed-draft');
-        expect(active.verified).toBe(true);
-        await expect(
-          runReviewWorkloads(
-            f.input,
-            { checkpoint: verified, recovery: { ...recovery, readbackOnly: true } },
-            f.boundary
-          )
-        ).resolves.toMatchObject({ syntheticAssessments: 1 });
-      } else {
-        await expect(result).rejects.toMatchObject({ phase: 'failed_class_retry' });
-        if (outcome === 'lost-reply') {
-          f.control.losePreparationReply = false;
-          await expect(
-            runReviewWorkloads(f.input, { checkpoint: f.checkpoint(), recovery }, f.boundary)
-          ).rejects.toMatchObject({ phase: 'recovery_admission' });
-        }
-      }
-      const retries = f.mutations
-        .slice(previous)
-        .filter(({ path }) => path.includes('/next-class'));
-      expect(retries.map(({ path }) => path)).toEqual(
-        outcome === 'complete' || outcome === 'lost-reply'
-          ? [
-              `/api/v1/courses/${original.courseId}/next-class?background=1&expectedOperationId=${originalOperation}&expectedClassId=failed-draft`,
-            ]
-          : []
-      );
+  it.each([
+    'complete',
+    'in-flight',
+    'unresolved',
+    'lost-reply',
+    'stale-operation',
+    'verified-reattempt',
+    'reattempt-lost-reply',
+    'unmatched-reattempt',
+  ] as const)('binds a failed class retry to one operation and handles %s', async (outcome) => {
+    const f = passiveFixture();
+    f.control.failActivity = true;
+    await expect(f.run()).rejects.toMatchObject({ phase: 'generation' });
+    f.control.failActivity = false;
+    const prior = f.checkpoint()!;
+    prior.startedAt = Date.now() - REVIEW_WORKLOAD_TIMEOUT_MS - 1;
+    const original = prior.profiles.find((row) => row.profileId === f.activeId)!;
+    const originalOperation = original.operationId!;
+    original.preparationStartedAt = prior.startedAt + 1_000;
+    const state = f.remote.get(f.activeId)!;
+    state.status = outcome === 'unresolved' ? 'UNRESOLVED' : 'FAILED';
+    f.control.wrongOperation = outcome === 'stale-operation';
+    f.control.providerRequestInFlight = outcome === 'in-flight';
+    const lostReply = outcome === 'lost-reply' || outcome === 'reattempt-lost-reply';
+    const reattempt =
+      outcome === 'verified-reattempt' ||
+      outcome === 'reattempt-lost-reply' ||
+      outcome === 'unmatched-reattempt';
+    f.control.losePreparationReply = lostReply;
+    let startedAt = Date.now() - 1_000;
+    let checkpoint = structuredClone(prior);
+    let failedRetryIntentAt = startedAt - 1_000;
+    if (outcome === 'verified-reattempt') {
+      f.control.rejectRetryBeforeAdmission = true;
+      await expect(
+        runReviewWorkloads(
+          f.input,
+          {
+            checkpoint,
+            recovery: {
+              prior,
+              startedAt,
+              expiresAt: startedAt + 2_100_000,
+              readbackOnly: false,
+              failedClassId: 'failed-draft',
+              failedOperationId: originalOperation,
+            },
+          },
+          f.boundary
+        )
+      ).rejects.toMatchObject({ phase: 'failed_class_retry' });
+      f.control.rejectRetryBeforeAdmission = false;
+      checkpoint = f.checkpoint()!;
+      failedRetryIntentAt = checkpoint.profiles.find(
+        (row) => row.profileId === f.activeId
+      )!.preparationStartedAt!;
+      expect(checkpoint).toEqual({
+        ...prior,
+        profiles: prior.profiles.map((row) =>
+          row.profileId === f.activeId
+            ? { ...row, operationId: null, preparationStartedAt: failedRetryIntentAt }
+            : row
+        ),
+      });
+      await new Promise((done) => setTimeout(done, 2));
+      startedAt = Date.now();
+    } else if (reattempt) {
+      const row = checkpoint.profiles.find((progress) => progress.profileId === f.activeId)!;
+      row.operationId = null;
+      row.preparationStartedAt =
+        outcome === 'unmatched-reattempt' ? failedRetryIntentAt - 1 : failedRetryIntentAt;
     }
-  );
+    const recovery = {
+      prior,
+      startedAt,
+      expiresAt: startedAt + 2_100_000,
+      readbackOnly: false,
+      failedClassId: 'failed-draft',
+      failedOperationId: originalOperation,
+      ...(reattempt ? { failedRetryIntentAt } : {}),
+    };
+    const previous = f.mutations.length;
+    const result = runReviewWorkloads(f.input, { checkpoint, recovery }, f.boundary);
+    const scored = outcome === 'complete' || outcome === 'verified-reattempt';
+    if (scored) {
+      await expect(result).resolves.toMatchObject({ syntheticAssessments: 1 });
+      const verified = f.checkpoint()!;
+      const active = verified.profiles.find((row) => row.profileId === f.activeId)!;
+      expect(active.operationId).not.toBe(originalOperation);
+      expect(active.classId).not.toBe('failed-draft');
+      expect(active.verified).toBe(true);
+      await expect(
+        runReviewWorkloads(
+          f.input,
+          { checkpoint: verified, recovery: { ...recovery, readbackOnly: true } },
+          f.boundary
+        )
+      ).resolves.toMatchObject({ syntheticAssessments: 1 });
+    } else {
+      await expect(result).rejects.toMatchObject({
+        phase: outcome === 'unmatched-reattempt' ? 'recovery_admission' : 'failed_class_retry',
+      });
+      if (lostReply) {
+        f.control.losePreparationReply = false;
+        await expect(
+          runReviewWorkloads(f.input, { checkpoint: f.checkpoint(), recovery }, f.boundary)
+        ).rejects.toMatchObject({ phase: 'recovery_admission' });
+      }
+    }
+    const retries = f.mutations.slice(previous).filter(({ path }) => path.includes('/next-class'));
+    expect(retries.map(({ path }) => path)).toEqual(
+      scored || lostReply
+        ? [
+            `/api/v1/courses/${original.courseId}/next-class?background=1&expectedOperationId=${originalOperation}&expectedClassId=failed-draft`,
+          ]
+        : []
+    );
+  });
 
   it.each(['member', 'owner'] as const)(
     'preserves the passive %s course and performs the complete workload for the other profile',
