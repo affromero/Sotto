@@ -549,7 +549,15 @@ export function registerAssessmentAuthoringCases(getContext: () => AssessmentAut
           if (mode === 'terminal_retry') {
             expect(retriedAfterSnapshot).toBe(true);
             expect(await queued.getState()).not.toBe('failed');
-          } else expect(await reconcile()).toBe('UNRESOLVED');
+          } else {
+            const readAssessmentVersion = () => instance.database.$queryRaw<{ version: string }[]>`
+              SELECT xmin::text AS version FROM "ClassAssessment" WHERE id = ${fence.assessmentId}
+            `;
+            const version = await readAssessmentVersion();
+            expect(version).toHaveLength(1);
+            expect(await reconcile()).toBe('UNRESOLVED');
+            expect(await readAssessmentVersion()).toEqual(version);
+          }
         } finally {
           restoreRedisCommand();
           await worker.close();
