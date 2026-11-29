@@ -118,7 +118,13 @@ Preserve the existing lesson and its challenge. Never solve a guided or assessme
       temperature: 0.3,
       jsonSchema: {
         name: 'class_prerequisite_addendum',
-        schema: baseAddendumSchema.toJSONSchema({ target: 'draft-7' }),
+        schema: baseAddendumSchema.toJSONSchema({
+          target: 'draft-7',
+          override: ({ jsonSchema }) => {
+            // The local parser enforces patterns that Codex cannot use for generation.
+            delete jsonSchema.pattern;
+          },
+        }),
       },
     }
   );

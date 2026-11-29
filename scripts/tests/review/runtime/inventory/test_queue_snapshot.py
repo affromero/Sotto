@@ -186,6 +186,43 @@ class PredecessorQueueSnapshotTests(unittest.TestCase):
                 predecessor=self.previous,
             )
 
+    def test_retained_inventory_binds_each_settled_interaction(self) -> None:
+        evidence = {'jobs': [{'id': str(number), 'delivered': True} for number in range(3)]}
+        path = self.path.parent / 'evidence.json'
+        atomic_json(path, evidence)
+        evidence_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.successor.attempt.evidence_hash = evidence_hash
+        marker = self.network.fixture.fixture.host / 'unresolved.json'
+        atomic_json(marker, {**private_json(marker), 'evidenceSha256': evidence_hash})
+        settled = [
+            {'id': '865e0948-bca5-4ea2-b40d-589fe3ceec49', 'version': 5, 'fingerprint': 'a' * 64},
+            {'id': '97b4ba6d-be6a-4807-b09c-e942cf09f15f', 'version': 6, 'fingerprint': 'b' * 64},
+        ]
+        self.successor.manifest['retainedSettledInteractionFailures'] = settled
+        with self.assertRaisesRegex(ValueError, 'exact-retained-settled-interaction'):
+            observe_retained_inventory(self.previous, self.successor)
+        self.successor.manifest.update({
+            'runtimeOnly': True, 'predecessor': self.previous.attempt.manifest_hash,
+            'retainedAssessmentFailure': settled[0]['id'],
+        })
+        with self.assertRaisesRegex(ValueError, 'duplicate-retained-failure'):
+            observe_retained_inventory(self.previous, self.successor)
+        self.successor.manifest.pop('retainedAssessmentFailure')
+        observed = {'server': 'a' * 64, 'fingerprint': 'b' * 64,
+                    'jobsFingerprint': 'c' * 64, 'keys': 16, 'queues': 2,
+                    'completed': 1, 'failed': 5}
+        with patch.object(self.successor, 'runtime_exchange', return_value=observed) as runtime:
+            self.assertEqual(observe_retained_inventory(self.previous, self.successor), observed)
+            runtime.assert_called_once_with(
+                'retained-single-client',
+                {'evidence': evidence, 'queues': ['learning-writing', 'worksheet-pdf'],
+                 'settledInteractionFailures': settled},
+                predecessor=self.previous,
+            )
+            runtime.return_value = {**observed, 'failed': 4}
+            with self.assertRaisesRegex(ValueError, 'retained-review-inventory-counts-changed'):
+                observe_retained_inventory(self.previous, self.successor)
+
     def paused_flags(self) -> dict[str, object]:
         return {
             **self.original,

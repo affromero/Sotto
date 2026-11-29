@@ -81,6 +81,9 @@ export function registerAddendumPublicationCases(
     const result = await generatePrerequisiteAddendum(captured, execution);
     expect(result).toMatchObject(candidate);
     expect(result.directions.tasks).toHaveLength(13);
+    const authorFormat = provider.generate.mock.calls[0][2].jsonSchema;
+    expect(authorFormat.name).toBe('class_prerequisite_addendum');
+    expect(JSON.stringify(authorFormat.schema)).not.toContain('"pattern"');
     const messages = JSON.stringify(provider.generate.mock.calls);
     for (const secret of [
       'PRIVATE_GUIDED_ANSWER',
@@ -553,6 +556,31 @@ export function registerAddendumPublicationCases(
     await publishing;
     const saved = await instance.database.courseClass.findUniqueOrThrow({ where: { id: classId } });
     expect(saved.adaptiveSeed).toMatchObject({ prerequisiteAddendum: { content: reviewed } });
+  });
+
+  it('rejects control characters in authored teaching before it can publish', async () => {
+    const { instance, identity, classId, provider } = getContext();
+    provider.generate.mockResolvedValueOnce({
+      model: 'fixture',
+      content: JSON.stringify({
+        title: 'Greetings',
+        explanation: 'A complete explanation.',
+        examples: [
+          { target: 'H\u0000i', meaning: 'A greeting', explanation: 'Use it informally.' },
+        ],
+      }),
+    });
+    const captured = await sottoTransaction(instance.database, (database) =>
+      readPrerequisiteSource(database, classId, identity.ownerId)
+    );
+    await expect(
+      generatePrerequisiteAddendum(captured, {
+        userId: identity.ownerId,
+        authorize: async () => ({ userId: identity.ownerId }),
+      })
+    ).rejects.toThrow('Prerequisite teaching was incomplete.');
+    const saved = await instance.database.courseClass.findUniqueOrThrow({ where: { id: classId } });
+    expect(saved.adaptiveSeed).not.toHaveProperty('prerequisiteAddendum');
   });
 
   it('does not publish an addendum that the independent reviewer rejects', async () => {
