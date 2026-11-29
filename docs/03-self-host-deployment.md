@@ -445,6 +445,11 @@ a fresh backup, checks the live database and queue inventory, and disallows
 `retainedAssessmentFailure` identifies one failed assessment job to preserve.
 The controller verifies the exact job, unresolved assessment, and drained
 execution before accepting that failed delivery in the retained Redis inventory.
+Use `retainedSettledInteractionFailures` to admit additional failed prerequisite
+or assessment deliveries whose outbox records are complete and whose executions
+have drained. Each entry binds its operation ID, handler version and outbox
+fingerprint. The controller verifies each exact delivery and preserves its
+failed queue record.
 
 On failure or a requested stop, inspect the private attempt records and resolve
 the recorded cause. The live supervisor retains FD9. After fencing begins,

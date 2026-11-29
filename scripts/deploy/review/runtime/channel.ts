@@ -24,6 +24,10 @@ import {
   reviewRuntimePolicySchema,
 } from './policy/queues';
 import { inspectRetainedReviewRedis } from './inventory/retained-redis';
+import {
+  requireSettledInteractionFailure,
+  settledInteractionFailureSchema,
+} from './inventory/interactions/settled';
 import { createExclusiveRedisObserver } from './inventory/redis-clients';
 import { ALL_QUEUE_NAMES } from '../../../../apps/web/src/lib/queue';
 import { prismaUnfiltered } from '../../../../apps/web/src/lib/prisma';
@@ -333,6 +337,11 @@ export async function main(): Promise<void> {
             assessmentFailure: z.uuid().optional(),
             rejectedAssessmentFailure: rejectedAssessmentEvidenceSchema.optional(),
             stitchingFailure: z.uuid().optional(),
+            settledInteractionFailures: z
+              .array(settledInteractionFailureSchema)
+              .min(1)
+              .max(16)
+              .optional(),
             queues: z
               .array(z.string().regex(/^[a-z][a-z0-9-]{0,99}$/))
               .min(1)
@@ -380,6 +389,25 @@ export async function main(): Promise<void> {
           }
           await inspectReviewFirstWorker(prismaUnfiltered, input.evidence, rejected);
           await inspectReviewContinuation(prismaUnfiltered, input.evidence, queue);
+          const settled = input.settledInteractionFailures ?? [];
+          if (settled.length) {
+            assert.equal(initial.mode, 'retained-single-client');
+            const ids = [
+              input.assessmentFailure,
+              rejected?.id,
+              input.stitchingFailure,
+              ...settled.map(({ id }) => id),
+              ...input.evidence.jobs.map(({ id }) => id),
+            ].filter((id) => id !== undefined);
+            assert.equal(new Set(ids).size, ids.length, 'Duplicate retained failures');
+            const interactions = runtime.createQueue('interactions');
+            try {
+              for (const admission of settled)
+                await requireSettledInteractionFailure(prismaUnfiltered, interactions, admission);
+            } finally {
+              await interactions.close();
+            }
+          }
           const assessmentFailure = input.assessmentFailure;
           if (assessmentFailure) {
             assert.equal(initial.mode, 'retained-single-client');
@@ -434,6 +462,7 @@ export async function main(): Promise<void> {
               assessmentFailure: input.assessmentFailure,
               rejectedAssessmentFailure: rejected?.id,
               stitchingFailure: input.stitchingFailure,
+              settledInteractionFailures: settled.map(({ id }) => id),
             },
             verify
           );

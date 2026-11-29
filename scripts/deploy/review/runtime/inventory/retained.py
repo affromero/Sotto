@@ -56,7 +56,25 @@ def observe_retained_inventory(
             digest(rejected[key], key)
         ids.add(job)
         failures['rejectedAssessmentFailure'] = rejected
-    if len(ids) != len(failures):
+    failure_count = len(failures)
+    if 'retainedSettledInteractionFailures' in successor.manifest:
+        settled = rows(successor.manifest['retainedSettledInteractionFailures'],
+                       'settled interaction failures')
+        if not runtime_only_successor(successor.manifest) or not 1 <= len(settled) <= 16:
+            raise ValueError('exact-retained-settled-interaction-failures-required')
+        for item in settled:
+            if set(item) != {'id', 'version', 'fingerprint'}:
+                raise ValueError('exact-retained-settled-interaction-failures-required')
+            operation = item['id']
+            version = item['version']
+            if (not isinstance(operation, str) or not re.fullmatch(uuid, operation)
+                    or type(version) is not int or version not in (5, 6)):
+                raise ValueError('exact-retained-settled-interaction-failures-required')
+            digest(item['fingerprint'], 'settled interaction fingerprint')
+            ids.add(operation)
+        failures['settledInteractionFailures'] = settled
+        failure_count += len(settled)
+    if len(ids) != failure_count:
         raise ValueError('duplicate-retained-failure')
     result = record(successor.runtime_exchange(
         'retained-single-client', {'evidence': evidence, 'queues': queues, **failures},
@@ -69,7 +87,7 @@ def observe_retained_inventory(
         digest(result[key], key)
     if (any(type(result[key]) is not int for key in ('keys', 'queues', 'completed', 'failed'))
             or result['queues'] != len(queues)
-            or result['failed'] != len(jobs) + len(failures)):
+            or result['failed'] != len(jobs) + failure_count):
         raise ValueError('retained-review-inventory-counts-changed')
     successor.verify_fence()
     receipt = {

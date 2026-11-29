@@ -26,6 +26,7 @@ interface RetainedInput {
   assessmentFailure?: string;
   stitchingFailure?: string;
   rejectedAssessmentFailure?: string;
+  settledInteractionFailures?: readonly string[];
 }
 
 /**
@@ -112,13 +113,14 @@ export async function inspectRetainedReviewRedis(
     const expected = new Map<string, string>();
     const jobKeys = new Set<string>();
     const failedFound: string[] = [];
-    const extraFailures = new Set(
-      [
-        ['interactions', input.assessmentFailure],
-        ['interactions', input.rejectedAssessmentFailure],
-        ['audio-stitching', input.stitchingFailure],
-      ].flatMap(([queue, id]) => (id === undefined ? [] : [`${queue}:${id}`]))
-    );
+    const extraFailureKeys = [
+      ['interactions', input.assessmentFailure],
+      ['interactions', input.rejectedAssessmentFailure],
+      ['audio-stitching', input.stitchingFailure],
+      ...(input.settledInteractionFailures ?? []).map((id) => ['interactions', id]),
+    ].flatMap(([queue, id]) => (id === undefined ? [] : [`${queue}:${id}`]));
+    const extraFailures = new Set(extraFailureKeys);
+    assert.equal(extraFailures.size, extraFailureKeys.length, 'Duplicate retained queue failure');
     const found = new Set<string>();
     let completedCount = 0;
     for (const queue of queues) {

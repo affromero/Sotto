@@ -88,6 +88,20 @@ describe('retained review Redis inventory', () => {
       })
     ).resolves.toMatchObject({ failed: 5 });
     expect(await redis.zrange(prefix + 'failed', '0', '-1')).toEqual([id, rejected]);
+    const settled = 'b3906078-7f71-43cd-8a3e-3dd038454875';
+    await redis.zadd(prefix + 'failed', 3, settled);
+    await redis.hset(prefix + settled, 'data', '{}');
+    const admitted = { ...input, assessmentFailure: id, rejectedAssessmentFailure: rejected };
+    await expect(inspectRetainedReviewRedis(redis, admitted)).rejects.toThrow(
+      'Unknown failed work'
+    );
+    await expect(
+      inspectRetainedReviewRedis(redis, { ...admitted, settledInteractionFailures: [settled] })
+    ).resolves.toMatchObject({ failed: 6 });
+    await expect(
+      inspectRetainedReviewRedis(redis, { ...admitted, settledInteractionFailures: [id, settled] })
+    ).rejects.toThrow('Duplicate retained queue failure');
+    expect(await redis.zrange(prefix + 'failed', '0', '-1')).toEqual([id, rejected, settled]);
   });
 
   it('refuses retained evidence if another client appears between observations', async () => {
