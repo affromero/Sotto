@@ -71,6 +71,7 @@ type BlindItem = { index: number; question: string; options: string[] };
 let generated: boolean;
 let vocabulary: boolean;
 let finalDefect: boolean;
+let blindOnlyDefect: boolean;
 let finalAmbiguity: boolean;
 let globalBlindDefect: boolean;
 let lateDefinitionDefect: boolean;
@@ -99,7 +100,7 @@ function authored(replacement: boolean) {
     taskContext:
       !replacement && targetIndex === 0 && !durationRecall
         ? 'Wähle das Wort für eine unmögliche Reise.'
-        : !replacement && targetIndex === 1
+        : !replacement && targetIndex === 1 && !blindOnlyDefect
           ? 'Ich bin zu Füße nach Hause gelaufen.'
           : 'Ergänze das passende Wort.',
     question: replacement && targetIndex > 1 ? question.replace('gestern', 'am Montag') : question,
@@ -137,6 +138,7 @@ beforeEach(() => {
   generated = false;
   vocabulary = true;
   finalDefect = false;
+  blindOnlyDefect = false;
   finalAmbiguity = false;
   globalBlindDefect = false;
   lateDefinitionDefect = false;
@@ -334,6 +336,25 @@ const params = {
 const suite = process.env.SIDEDOOR_TEST_DATABASE_URL ? describe : describe.skip;
 suite('question repair from both independent audits', () => {
   initializeInstance();
+  it('preserves grammar questions that passed both reviews when only the blind review rejects a question', async () => {
+    vocabulary = false;
+    blindOnlyDefect = true;
+    blindDefect = 'wrong_key';
+
+    const result = await generateSectionQuestions(params);
+
+    expect(blindInputs[0][0].question).toContain('unmögliche Reise');
+    expect(result[0].question).not.toContain('unmögliche Reise');
+    expect(result.slice(1).map((item) => item.question)).toEqual(
+      blindInputs[0].slice(1).map((item) => item.question)
+    );
+    expect(blindInputs[1].map((item) => item.question)).toEqual(
+      result.map((item) => item.question)
+    );
+    expect(teachingInputs[1].map((item) => item.content.question)).toEqual(
+      result.map((item) => item.question)
+    );
+  });
   it('sends contextual lexical meaning constraints through both authoring and blind review attempts', async () => {
     const result = await generateSectionQuestions({ ...params, vocabularyReview: true });
     expect(result.map((row) => row.options[row.correctIndex])).toEqual(lemmas);
