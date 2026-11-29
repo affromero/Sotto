@@ -260,6 +260,7 @@ def recovery_workload_input(
     prior = private_json(archive)
     if 'failedClassRetrySha256' in authorization:
         retry = private_json(directory / FAILED_CLASS)
+        profiles = prior.get('profiles')
         if (set(retry) != {'profileId', 'courseId', 'operationId', 'classId', 'failure'}
                 or retry['failure'] != 'generation_failed'
                 or any(not isinstance(value := retry[key], str)
@@ -271,10 +272,11 @@ def recovery_workload_input(
                     r'|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)',
                     operation_id, re.IGNORECASE,
                 )
+                or not isinstance(profiles, list)
                 or sum(isinstance(row, dict) and all(row.get(key) == retry[key]
                        for key in ('profileId', 'courseId', 'operationId'))
                        and row.get('classId') is None
-                       for row in prior['profiles']) != 1):
+                       for row in profiles) != 1):
             raise ValueError('exact-unpublished-failed-class-admission-required')
         recovery_target = {
             'failedClassId': retry['classId'],
