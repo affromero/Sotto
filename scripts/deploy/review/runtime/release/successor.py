@@ -33,6 +33,12 @@ from scripts.deploy.review.runtime.policy import (
     runtime_policy,
     successor_queue_policy_names,
 )
+from scripts.deploy.review.runtime.recovery.supersession import (
+    admit_supersession,
+    cancelled_workload_baseline,
+    inspect_held_writers,
+    transfer_supersession_fence,
+)
 from scripts.deploy.review.runtime.release import (
     retained_predecessor_startup,
     verify_completed_records,
@@ -67,7 +73,7 @@ if TYPE_CHECKING:
 WORKLOAD_PREFLIGHT = r'''
 const assert = require('node:assert/strict');
 const {Client} = require('pg');
-const {profiles,seed} = JSON.parse(require('node:fs').readFileSync(0));
+const {profiles,seed,cancelled} = JSON.parse(require('node:fs').readFileSync(0));
 const database = new Client({connectionString: process.env.DATABASE_URL,
   connectionTimeoutMillis: 5000, query_timeout: 5000});
 (async () => {
@@ -76,16 +82,40 @@ const database = new Client({connectionString: process.env.DATABASE_URL,
   await database.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await database.query("SET LOCAL statement_timeout='5000ms'");
   assert.equal((await database.query('SHOW transaction_read_only')).rows[0].transaction_read_only,'on');
-  let active = 0, seedProfiles = 0;
+  let active = 0, seedProfiles = 0, cancelledProfiles = 0;
+  assert(!seed || !cancelled);
   for (const profile of profiles) {
    const courses = (await database.query(
      'SELECT id, "nativeLang", "targetLang" FROM "Course" WHERE "userId"=$1 LIMIT 1001',
      [profile.id])).rows;
    assert(courses.length <= 1000);
-   assert.deepEqual(courses.map(row => row.id).sort(), [...profile.existingCourseIds].sort());
+   const baseline = cancelled?.profileId === profile.id ? cancelled : null;
+   const expected = [...profile.existingCourseIds, ...(baseline ? [baseline.courseId] : [])];
+   assert.deepEqual(courses.map(row => row.id).sort(), expected.sort());
+   if (baseline) assert(profile.fixture);
    if (profile.fixture === null) continue;
    const {native, target, curriculumId} = profile.fixture;
-   assert(!courses.some(row => row.nativeLang === native && row.targetLang === target));
+   const matches = courses.filter(row => row.nativeLang === native && row.targetLang === target);
+   assert.deepEqual(matches.map(row => row.id), baseline ? [baseline.courseId] : []);
+   if (baseline) {
+    const {rows} = await database.query(`
+      SELECT c."curriculumId", c."currentLevel", c."activeClassId",
+        d.status::text AS draft_status, d."submittedAt",
+        EXISTS(SELECT FROM "ClassSubmission" s WHERE s."classId"=d.id) AS has_submission
+      FROM "Course" c
+      JOIN "CourseClass" d ON d."courseId"=c.id AND d.id=$4
+      JOIN "SidedoorState" p
+        ON p.id='sotto-platform-v2:class-preparation:'||encode(sha256(convert_to(c.id,'UTF8')),'hex')
+      WHERE c.id=$1 AND c."userId"=$2
+        AND p.state->>'userId'=$2 AND p.state->>'courseId'=$1
+        AND p.state->>'id'=$3 AND p.state->>'classId'=$4
+        AND p.state->>'status'='CANCELLED' AND p.state->>'intent' IS NULL
+        AND p.state->>'result' IS DISTINCT FROM 'created'`,
+      [baseline.courseId, profile.id, baseline.operationId, baseline.classId]);
+    assert.deepEqual(rows, [{curriculumId, currentLevel:'A1', activeClassId:null,
+      draft_status:'GENERATING', submittedAt:null, has_submission:false}]);
+    cancelledProfiles++;
+   }
    const curricula = (await database.query(
      'SELECT id, source FROM "Curriculum" WHERE "nativeLang"=$1 AND "targetLang"=$2',
      [native, target])).rows;
@@ -97,6 +127,7 @@ const database = new Client({connectionString: process.env.DATABASE_URL,
    active++;
   }
   assert.equal(seedProfiles,seed?1:0);
+  if (cancelled) assert(active === 1 && cancelledProfiles === 1);
   if(seed){
    const {rows}=await database.query(
     'SELECT EXISTS (SELECT 1 FROM "Curriculum" WHERE id=$1) OR EXISTS (SELECT 1 FROM "LearningMapRevision" WHERE "targetLang"=$2) OR EXISTS (SELECT 1 FROM "LearningNodeIdentity" WHERE "targetLang"=$2) AS occupied',
@@ -134,30 +165,41 @@ def preflight_successor(
         raise ValueError('active-successor-precheck-required')
     if operations.manifest != attempt.manifest():
         raise ValueError('successor-precheck-manifest-changed')
+    held = admit_supersession(operations)
     for marker in (
         HOST_STATE / 'unresolved.json',
         HOST_STATE.parent / 'sotto-deploy' / 'unresolved.json',
     ):
+        if held is not None and marker == HOST_STATE / 'unresolved.json':
+            held.attempt.verify_marker(marker)
+            continue
         if marker.exists() or marker.is_symlink():
             raise ValueError('existing-unresolved-deployment')
     previous = bind_predecessor(operations)
     if operations.manifest['topology'] != previous.manifest['topology']:
         raise ValueError('successor-physical-topology-changed')
-    verify_live_predecessor(previous, operations)
+    current = held or previous
+    if held is None:
+        verify_live_predecessor(previous, operations)
+        original_caddy = CADDY
+    else:
+        inspect_held_writers(held)
+        original_caddy = held.attempt.directory / 'original-caddy.conf'
     files = record(operations.manifest['originalFiles'], 'successor original files')
     for name, path in (
         ('compose', Path(DIRECTORY) / 'compose.yml'),
-        ('caddyFragment', CADDY),
+        ('caddyFragment', original_caddy),
         ('caddyRoot', CADDY_ROOT),
     ):
-        if hashlib.sha256(bounded_bytes(path)).hexdigest() != digest(files[name], name):
+        private = held is not None and name == 'caddyFragment'
+        if hashlib.sha256(bounded_bytes(path, private=private)).hexdigest() != digest(files[name], name):
             raise ValueError('successor-precheck-configuration-changed')
     retained_predecessor_startup(operations)
-    values, _ = observe_predecessor_environment(previous)
+    values, _ = observe_predecessor_environment(current)
     successor_compose_document(operations, values)
     operations.verify_images()
-    operations.successor_helper_capacity(previous=previous)
-    verify_successor_workload(previous, operations)
+    operations.successor_helper_capacity(previous=current)
+    verify_successor_workload(current, operations)
     verify_successor_runtime_identity(operations)
     initial, final = admit_successor_migration(
         previous.manifest, operations.manifest,
@@ -182,6 +224,32 @@ def verify_live_predecessor(previous: HostOperations, successor: HostOperations)
     services.wait_health(previous, public=True)
 
 
+def verify_successor_preparation(
+    previous: HostOperations, operations: HostOperations,
+) -> None:
+    held = admit_supersession(operations)
+    if held is None:
+        verify_live_predecessor(previous, operations)
+    else:
+        inspect_held_writers(held)
+    operations.successor_helper_capacity(previous=held or previous)
+
+
+def fence_successor(
+    previous: HostOperations, operations: HostOperations,
+) -> None:
+    from scripts.deploy.review.runtime.operations import HOST_STATE
+
+    marker = HOST_STATE / 'unresolved.json'
+    held = admit_supersession(operations)
+    if held is not None:
+        transfer_supersession_fence(operations, held, marker)
+        return
+    if not (marker.exists() or marker.is_symlink()):
+        verify_successor_preparation(previous, operations)
+    operations.fence()
+
+
 def verify_successor_workload(previous: HostOperations, operations: HostOperations) -> None:
     """Prove the candidate fixture is available before fencing the review site."""
     from scripts.deploy.review.runtime.controller import admitted_workload_inputs
@@ -192,10 +260,14 @@ def verify_successor_workload(previous: HostOperations, operations: HostOperatio
         for profile in rows(workload['profiles'], 'review workload profiles')
     ]
     identity = services.verify_candidate(previous, 'workers')
+    request = {'profiles': profiles, 'seed': admitted_review_seed(operations)}
+    baseline = cancelled_workload_baseline(operations)
+    if baseline is not None:
+        request['cancelled'] = baseline
     data = operations.command(
         ['docker', 'exec', '-i', '-w', '/app/apps/web', identity,
          'node', *helper_arguments(operations.manifest, 'node', ['-e', WORKLOAD_PREFLIGHT])],
-        content=json.dumps({'profiles': profiles, 'seed': admitted_review_seed(operations)}).encode(),
+        content=json.dumps(request).encode(),
         timeout=25,
     )
     if json.loads(data) != {'profiles': 2, 'active': active}:
@@ -228,6 +300,7 @@ def prepare_successor_data(
     continue_check: Callable[[], None],
 ) -> None:
     """Preserve the stopped predecessor before allowing a schema transition."""
+    previous = admit_supersession(operations) or previous
     attempt = operations.attempt
     continue_check()
     operations.verify_fence()
@@ -273,6 +346,8 @@ def migrate_successor_data(
     continue_check: Callable[[], None],
 ) -> None:
     """Allow SQL only after backup, idle database and image inventory agree."""
+    completed = previous
+    previous = admit_supersession(operations) or completed
     attempt = operations.attempt
     continue_check()
     operations.verify_fence()
@@ -287,7 +362,7 @@ def migrate_successor_data(
     )
     operations.verify_images()
     initial, final = admit_successor_migration(
-        previous.attempt.manifest(), attempt.manifest(),
+        completed.attempt.manifest(), attempt.manifest(),
         observed=inspect_successor_worker_migrations(operations),
     )
     continue_check()
@@ -499,6 +574,7 @@ def prepare_successor_activation(
     continue_check: Callable[[], None],
 ) -> None:
     """Prepare the sealed candidate and adopt the established auth and guard."""
+    previous = admit_supersession(operations) or previous
     continue_check()
     prepare_successor_compose(previous, operations)
     prepare_review_seed(previous, operations, recover=recover)
@@ -602,6 +678,18 @@ def inherited_provider_checkpoint(
         'sourceSha256': hashlib.sha256(raw).hexdigest(),
         'checkpoint': checkpoint,
     }
+    held = admit_supersession(operations)
+    if held is not None:
+        if (
+            services.private_inputs(held)['readiness'] != readiness
+            or private_json(
+                held.attempt.directory / INHERITED_PROVIDER_CHECKPOINT,
+            ) != {
+                **receipt,
+                'manifestSha256': held.attempt.manifest_hash,
+            }
+        ):
+            raise ValueError('held-provider-checkpoint-changed')
     operations.lock.validate()
     path = operations.attempt.directory / INHERITED_PROVIDER_CHECKPOINT
     if (path.exists() or path.is_symlink()) and private_json(path) != receipt:

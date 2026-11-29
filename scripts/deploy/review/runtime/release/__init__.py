@@ -256,8 +256,15 @@ def retention_context(
     original = record(topology['services'], 'original services')
     if 'predecessor' in operations.manifest:
         from scripts.deploy.review.runtime.inventory.predecessor import bind_predecessor
+        from scripts.deploy.review.runtime.recovery.supersession import (
+            admit_supersession, verify_held_image_protection,
+        )
 
-        predecessor = bind_predecessor(operations).manifest
+        completed = bind_predecessor(operations)
+        held = admit_supersession(operations)
+        if held is not None:
+            verify_held_image_protection(completed, held, RETENTION)
+        predecessor = (held or completed).manifest
         retained = [original['postgres'], original['redis'],
                     predecessor['finalWeb'], predecessor['finalWorker']]
     else:
@@ -280,12 +287,13 @@ def verify_retention_begin(
     """Check the canonical discovery against every admitted rollback image."""
     from scripts.deploy.review.runtime import services
     from scripts.deploy.review.runtime.inventory.predecessor import bind_predecessor
+    from scripts.deploy.review.runtime.recovery.supersession import admit_supersession
 
     operations.lock.validate()
     environment, identities = retention_context(operations)
     writers: tuple[str, ...] = ()
     if 'predecessor' in operations.manifest:
-        previous = bind_predecessor(operations)
+        previous = admit_supersession(operations) or bind_predecessor(operations)
         writers = tuple(services.verify_candidate(previous, role)
                         for role in ('web', 'workers'))
     retention = import_module('scripts.deploy.production-retention')
@@ -412,6 +420,8 @@ def finalize(
         'workloads': private_json(operations.attempt.directory
                                  / 'workloads-verified.json'),
         'browserVerification': 'required',
+        **({'supersedes': operations.manifest['supersedes']}
+           if 'supersedes' in operations.manifest else {}),
     })
     if continue_check is not None:
         continue_check()
@@ -717,6 +727,8 @@ def read_retained_record(
         'workloads': private_json(operations.attempt.directory
                                  / 'workloads-verified.json'),
         'browserVerification': 'required',
+        **({'supersedes': operations.manifest['supersedes']}
+           if 'supersedes' in operations.manifest else {}),
     }
 
 

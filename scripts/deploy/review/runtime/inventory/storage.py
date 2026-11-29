@@ -130,7 +130,11 @@ def verify_stopped_generation(
 
     directory = successor.attempt.directory
     baseline = private_json(directory / 'predecessor-running.json')
-    release = private_json(previous.attempt.directory / 'release-record.json')
+    release = private_json(
+        directory / 'supersession-writers.json'
+        if 'supersedes' in successor.manifest
+        else previous.attempt.directory / 'release-record.json'
+    )
     binding_fields = _identity(previous, successor, release)
     if (set(baseline) != {*binding_fields, 'writers'}
             or any(baseline.get(key) != value for key, value in binding_fields.items())):
@@ -169,12 +173,13 @@ def verify_stopped_generation(
 
 def archived_mounts(
     completed: HostOperations, indexed: Mapping[object, Mapping[str, object]],
-    original: Mapping[str, object],
+    original: Mapping[str, object], *, held: bool = False,
 ) -> dict[str, object]:
     """Bind historical mounts to stopped writers from the exact completed lineage."""
     from scripts.deploy.review.runtime.inventory.predecessor import bind_predecessor
+    from scripts.deploy.review.runtime.recovery.supersession import admit_supersession
 
-    if completed.attempt.state()['status'] != 'complete':
+    if not held and completed.attempt.state()['status'] != 'complete':
         raise ValueError('completed-review-lineage-required')
     topology = record(completed.manifest['topology'], 'completed topology')
     retained: dict[str, object] = {}
@@ -183,7 +188,7 @@ def archived_mounts(
     for _ in range(32):
         if 'predecessor' not in generation.manifest:
             return retained
-        previous = bind_predecessor(generation)
+        previous = admit_supersession(generation) or bind_predecessor(generation)
         if previous.manifest['topology'] != topology:
             raise ValueError('successor-physical-topology-changed')
         old = previous.attempt.directory
@@ -285,6 +290,7 @@ def verify_running_completed_storage(
 
 def verify_completed_storage(
     previous: HostOperations, successor: HostOperations,
+    *, held: bool = False,
 ) -> None:
     """Verify actual prior mounts and durably record their live inspection."""
     from scripts.deploy.review.runtime.operations import HostOperations
@@ -292,13 +298,23 @@ def verify_completed_storage(
     if previous.lock is not successor.lock:
         raise ValueError('shared-review-storage-lock-required')
     successor.verify_fence()
-    if previous.attempt.state()['status'] != 'complete':
+    if held:
+        from scripts.deploy.review.runtime.recovery.supersession import (
+            admit_supersession,
+        )
+
+        admitted = admit_supersession(successor)
+        if (admitted is None or admitted.attempt.directory != previous.attempt.directory
+                or admitted.root != previous.root):
+            raise ValueError('exact-held-review-storage-required')
+    elif previous.attempt.state()['status'] != 'complete':
         raise ValueError('completed-review-release-required')
     previous.verify_tools()
     previous.verify_images(require_imports=False, final_only=True)
     previous.verify_egress()
-    verify_completed_records(previous, fenced=True, successor=successor)
-    verify_startup_unit(previous)
+    if not held:
+        verify_completed_records(previous, fenced=True, successor=successor)
+        verify_startup_unit(previous)
     directory = previous.attempt.directory
     topology = record(previous.attempt.manifest()['topology'], 'topology')
     original = original_mount_objects(previous)
@@ -336,7 +352,7 @@ def verify_completed_storage(
     if len(protected_ids) != 4:
         raise ValueError('distinct-review-storage-writers-required')
     protected = cast(set[str], protected_ids)
-    archived = archived_mounts(previous, by_id, original)
+    archived = archived_mounts(previous, by_id, original, held=held)
     extend_archived_mounts(protected, {}, archived)
     before = container_inventory(containers, protected)
     binding = {
@@ -360,7 +376,10 @@ def verify_completed_storage(
         refreshed = previous.inspect(*current_ids)
         if container_inventory(refreshed, protected) != before:
             raise ValueError('review-storage-mount-inventory-changed')
-        if archived_mounts(previous, {item['Id']: item for item in refreshed}, original) != archived:
+        if archived_mounts(
+            previous, {item['Id']: item for item in refreshed}, original,
+            held=held,
+        ) != archived:
             raise ValueError('archived-review-storage-changed')
         successor.verify_fence()
 
@@ -376,8 +395,10 @@ def verify_completed_storage(
 def verify_successor_storage(operations: HostOperations) -> None:
     """Recheck both the stopped generation and the admitted successor mounts."""
     from scripts.deploy.review.runtime.inventory.predecessor import bind_predecessor
+    from scripts.deploy.review.runtime.recovery.supersession import admit_supersession
 
-    previous = bind_predecessor(operations)
+    held = admit_supersession(operations)
+    previous = held or bind_predecessor(operations)
     attempt = operations.attempt
     directory = attempt.directory
     old = previous.attempt.directory
@@ -416,7 +437,7 @@ def verify_successor_storage(operations: HostOperations) -> None:
                 or state.get('OOMKilled') is not False):
             raise ValueError('retained-storage-service-unavailable')
     verify_stopped_generation(previous, operations, indexed, candidates)
-    archived = archived_mounts(previous, indexed, original)
+    archived = archived_mounts(previous, indexed, original, held=held is not None)
     extend_archived_mounts(protected, expected, archived)
     extensions = operations.admitted_writers(containers)
     if extensions & protected:
@@ -441,7 +462,10 @@ def verify_successor_storage(operations: HostOperations) -> None:
     refreshed = operations.inspect(*current)
     if container_inventory(refreshed, protected) != before:
         raise ValueError('review-storage-mount-inventory-changed')
-    if archived_mounts(previous, {item['Id']: item for item in refreshed}, original) != archived:
+    if archived_mounts(
+        previous, {item['Id']: item for item in refreshed}, original,
+        held=held is not None,
+    ) != archived:
         raise ValueError('archived-review-storage-changed')
     verify_successor_network_members(
         operations, {item['Id']: item for item in refreshed}, backing, extensions,

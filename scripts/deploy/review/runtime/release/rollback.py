@@ -54,6 +54,8 @@ ROLES = ('workers', 'web')
 
 def require_pre_sql(attempt: Attempt) -> dict[str, object]:
     state = attempt.state()
+    if 'supersedes' in attempt.manifest():
+        raise ValueError('review-runtime-replacement-requires-forward-recovery')
     if (state['status'] != 'unresolved'
             or state['phase'] not in {'FENCED', 'QUIESCENT', 'BACKED_UP'}
             or state['sqlMayHaveStarted'] is not False):

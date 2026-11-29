@@ -414,6 +414,35 @@ class ReleaseRecoveryTests(unittest.TestCase):
             extra.append('8' * 64)
             with self.assertRaisesRegex(ValueError, 'protection-plan'):
                 release.verify_retention_begin(successor)
+            extra.clear()
+            completed = HostOperations(Attempt.create(self.host, 'older', {
+                **base,
+                'finalWeb': {**base['finalWeb'], 'imageId': 'sha256:' + '8' * 64},
+                'finalWorker': {**base['finalWorker'], 'imageId': 'sha256:' + '9' * 64},
+            }, 'c' * 64), self.lock)
+            held = self.operations.attempt.directory
+            protected = {
+                'protected_images': ['sha256:' + key * 64 for key in '1289'],
+            }
+            held_record = self.retention / f'{PROJECT}-attempt-{held.name}.json'
+            atomic_json(held / 'retention-begin.json', {'record': protected})
+            atomic_json(held_record, protected)
+            with (
+                patch(
+                    'scripts.deploy.review.runtime.recovery.supersession.'
+                    'admit_supersession', return_value=self.operations,
+                ),
+                patch(boundary, return_value=completed),
+            ):
+                _, writers, planned = release.verify_retention_begin(successor)
+                atomic_json(held_record, {'protected_images': []})
+                with self.assertRaisesRegex(ValueError, 'image-protection-changed'):
+                    release.verify_retention_begin(successor)
+            self.assertEqual(set(writers), set(identities))
+            self.assertEqual(
+                set(planned['successful_images']),
+                {'sha256:' + key * 64 for key in '124567'},
+            )
 
     def test_foreign_drop_in_refuses_completion_without_a_receipt(
         self,

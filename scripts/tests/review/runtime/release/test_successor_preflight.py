@@ -123,6 +123,30 @@ class SuccessorPreflightTests(unittest.TestCase):
             preflight_successor(self.operations)
         self.assertEqual(self.operations.attempt.state()['phase'], 'PRECHECK')
 
+    def test_replacement_preflight_keeps_the_exact_held_fence(self) -> None:
+        root = self.operations.attempt.directory.parent
+        held_attempt = Attempt.create(root, 'held', {'source': 'f' * 40}, 'e' * 64)
+        saved_routing = held_attempt.directory / 'original-caddy.conf'
+        saved_routing.write_bytes(self.routing.read_bytes())
+        saved_routing.chmod(0o600)
+        self.routing.write_text('maintenance route')
+        marker = root / 'unresolved.json'
+        held_attempt.install_marker(marker)
+        held = HostOperations(held_attempt, self.operations.lock)
+        prefix = 'scripts.deploy.review.runtime.release.successor.'
+        with (patch(prefix + 'admit_supersession', return_value=held),
+              patch(prefix + 'inspect_held_writers') as inspect,
+              patch(prefix + 'verify_successor_workload') as workload,
+              patch(prefix + 'successor_compose_document')):
+            previous, initial, final = preflight_successor(self.operations)
+        self.assertIs(previous, self.previous)
+        self.assertEqual((initial, final), (self.initial, self.final))
+        inspect.assert_called_once_with(held)
+        workload.assert_called_once_with(held, self.operations)
+        held_attempt.verify_marker(marker)
+        self.assertEqual(self.routing.read_text(), 'maintenance route')
+        self.assertEqual(self.operations.attempt.state()['phase'], 'PRECHECK')
+
     def test_preflight_refuses_an_incomplete_retention_plan_without_fencing(self) -> None:
         self.retention_plan.side_effect = ValueError('canonical-review-protection-plan-differs-from-admission')
         with patch('scripts.deploy.review.runtime.release.successor.successor_compose_document'):
@@ -244,6 +268,31 @@ class SuccessorPreflightTests(unittest.TestCase):
             )
         self.assertEqual(attempt.state()['phase'], 'BACKED_UP')
         self.assertEqual(actions[-5:], ['drain', 'inventory', 'backup', 'inventory', 'verify'])
+
+    def test_replacement_drains_and_backs_up_the_held_runtime(self) -> None:
+        attempt = self.operations.attempt
+        for phase in ('ADMITTED', 'PREPARED', 'FENCED'):
+            attempt.advance(phase)
+        held_attempt = Attempt.create(
+            attempt.directory.parent, 'held-runtime', {}, 'c' * 64,
+        )
+        held = HostOperations(held_attempt, self.operations.lock)
+        self.assertIsNot(held, self.previous)
+        runtime = 'scripts.deploy.review.runtime.release.successor.'
+        with (patch(runtime + 'admit_supersession', return_value=held),
+              patch.object(self.operations, 'verify_fence'),
+              patch(runtime + 'quiesce_predecessor') as drain,
+              patch(runtime + 'observe_retained_inventory') as observe,
+              patch(runtime + 'services.backup_review') as backup,
+              patch(runtime + 'services.verify_backups')):
+            prepare_successor_data(
+                self.previous, self.operations, recover=False,
+                continue_check=lambda: None,
+            )
+        self.assertIs(drain.call_args.args[0], held)
+        observe.assert_called_with(held, self.operations)
+        backup.assert_called_once_with(self.operations, predecessor=held)
+        self.assertEqual(attempt.state()['phase'], 'BACKED_UP')
 
     def test_migration_holds_and_reconciles_only_the_admitted_stage(self) -> None:
         attempt = self.operations.attempt

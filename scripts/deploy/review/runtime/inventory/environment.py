@@ -184,6 +184,12 @@ def exact_successor_sql_stages(
     from scripts.deploy.review.topology import rows
 
     manifest = operations.attempt.manifest()
+    if 'supersedes' in manifest:
+        from scripts.deploy.review.runtime.inventory.predecessor import (
+            bind_predecessor,
+        )
+
+        previous = bind_predecessor(operations)
     initial = record(manifest['initialStage'], 'successor initial stage')
     stages = rows(manifest['stages'], 'successor migration stage')
     if (len(stages) != 1 or stages[0]['receipt'] != manifest['finalWorker']

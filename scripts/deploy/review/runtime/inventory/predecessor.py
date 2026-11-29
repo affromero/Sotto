@@ -116,6 +116,8 @@ def capture_predecessor(
     workers = cast(dict[str, object], writers['workers'])
     if web['id'] == workers['id']:
         raise ValueError('distinct-predecessor-writers-required')
+    if 'supersedes' in successor.manifest and release.get('writers') != writers:
+        raise ValueError('held-predecessor-changed-since-fence-transfer')
     value = {
         **_identity(previous, successor, release),
         'writers': writers,
@@ -135,16 +137,39 @@ def _verify_release(
     allow_unresolved: bool,
     phase: RetainedPhase = 'FENCED',
 ) -> dict[str, object]:
+    from scripts.deploy.review.runtime.recovery.supersession import (
+        admit_supersession,
+    )
+
     if previous.lock is not successor.lock:
         raise ValueError('shared-predecessor-lock-required')
     successor.verify_fence()
     state = successor.attempt.state()
     if (previous.attempt.directory == successor.attempt.directory
-            or previous.attempt.state()['status'] != 'complete'
             or state['phase'] != phase
             or state['status'] not in (
                 {'active', 'unresolved'} if allow_unresolved else {'active'}
             )):
+        raise ValueError('completed-predecessor-and-fenced-successor-required')
+    held = admit_supersession(successor)
+    if held is not None:
+        if (held.attempt.directory != previous.attempt.directory
+                or held.root != previous.root):
+            raise ValueError('exact-held-predecessor-required')
+        previous.verify_tools()
+        previous.verify_egress()
+        receipt = private_json(
+            successor.attempt.directory / 'supersession-writers.json',
+        )
+        if (receipt.get('held') != successor.attempt.manifest()['supersedes']
+                or receipt.get('replacementManifestSha256')
+                != successor.attempt.manifest_hash
+                or receipt.get('replacementEvidenceSha256')
+                != successor.attempt.evidence_hash):
+            raise ValueError('held-predecessor-fence-receipt-changed')
+        verify_completed_storage(previous, successor, held=True)
+        return receipt
+    if previous.attempt.state()['status'] != 'complete':
         raise ValueError('completed-predecessor-and-fenced-successor-required')
     binding = successor.attempt.manifest().get('predecessor')
     if binding is None:
