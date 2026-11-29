@@ -70,6 +70,34 @@ class WorkloadForwardRecoveryTests(unittest.TestCase):
         self.assertEqual(workload.recovery_workload_input(self.source, self.attempt, self.checkpoint),
                          self.checkpoint)
 
+    def test_failed_class_retry_binds_the_archived_operation_and_one_window(self) -> None:
+        operation_id = '8e37dd93-5395-40e0-8f39-1b4330579f04'
+        row = {'profileId': 'synthetic', 'courseId': 'course', 'operationId': operation_id,
+               'classId': None}
+        self.checkpoint['profiles'] = [row, {'profileId': 'passive'}]
+        atomic_json(self.directory / workload.CHECKPOINT, self.checkpoint)
+        path = self.directory / workload.FAILED_CLASS
+        admission = {**row, 'classId': 'failed-draft', 'failure': 'generation_failed'}
+        atomic_json(path, admission)
+        authorization = dict(self.authorization)
+        authorization.pop('storageRecoverySha256')
+        authorization.pop('stitchRetrySha256')
+        authorization['checkpointSha256'] = workload.file_sha(self.directory / workload.CHECKPOINT)
+        authorization['failedClassRetrySha256'] = workload.file_sha(path)
+        with patch.object(workload, 'reviewed_source', return_value=authorization), \
+             patch.object(workload.time, 'time', return_value=10_000):
+            first = workload.recovery_workload_input(self.source, self.attempt, self.checkpoint)
+            self.assertEqual(first['recovery'], {
+                'prior': self.checkpoint, 'readbackOnly': False, 'failedClassId': 'failed-draft',
+                'failedOperationId': operation_id,
+                'startedAt': 10_000_000, 'expiresAt': 12_100_000,
+            })
+            self.assertEqual(workload.recovery_workload_input(
+                self.source, self.attempt, self.checkpoint), first)
+            atomic_json(path, {**admission, 'classId': 'new-draft'})
+            with self.assertRaisesRegex(ValueError, 'review-recovery-history-changed'):
+                workload.recovery_workload_input(self.source, self.attempt, self.checkpoint)
+
     def test_recovery_tools_cannot_replace_privileged_code_or_drop_a_sealed_hash(self) -> None:
         manifest = self.attempt.manifest()
         with patch.object(workload, 'reviewed_source', return_value=self.authorization):
