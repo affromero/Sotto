@@ -38,8 +38,10 @@ from scripts.deploy.review.runtime.recovery.web_memory import (
     recover_web_memory,
 )
 from scripts.deploy.review.runtime.recovery.workload import (
+    REJECTED_DELIVERY_INTENT,
     effective_tool_manifest,
     recovery_workload_input,
+    rejected_delivery_recovery,
 )
 from scripts.deploy.review.runtime.release.migrations import validate_review_stage_change
 from scripts.deploy.review.runtime.release.successor import (
@@ -63,6 +65,7 @@ from scripts.deploy.review.state import (
     Attempt,
     DeploymentLock,
     atomic_json,
+    private_file,
     private_json,
     runtime_only_successor,
 )
@@ -414,10 +417,35 @@ def activate(
                            if checkpoint_path.exists() else None)
     if continue_check is not None:
         continue_check()
+    workload_input = recovery_workload_input(
+        operations.root, operations.attempt, workload_checkpoint,
+    )
+    rejected = rejected_delivery_recovery(operations.root, operations.attempt)
+    if rejected is not None:
+        directory = operations.attempt.directory
+        intent = directory / REJECTED_DELIVERY_INTENT
+        had_intent = intent.exists() or intent.is_symlink()
+        if not had_intent:
+            private_file(intent, json.dumps(rejected, sort_keys=True).encode() + b'\n')
+        if private_json(intent) != rejected:
+            raise ValueError('settled-rejected-delivery-intent-changed')
+        completed = record(
+            operations.runtime_exchange('settled-rejected-delivery', {
+                'reference': rejected, 'allowCompleted': had_intent,
+            }),
+            'settled rejected delivery',
+        )
+        if (completed.get('completed') is not True
+                or completed.get('id') != rejected['id']
+                or completed.get('fingerprint') != rejected['fingerprint']):
+            raise ValueError('settled-rejected-delivery-result-changed')
+        receipt = directory / 'settled-rejected-delivery-result.json'
+        if not receipt.exists() and not receipt.is_symlink():
+            private_file(receipt, json.dumps(completed, sort_keys=True).encode() + b'\n')
+        if private_json(receipt) != completed:
+            raise ValueError('settled-rejected-delivery-receipt-changed')
     result = record(operations.runtime_exchange(
-        'workloads', workloads, checkpoint=recovery_workload_input(
-            operations.root, operations.attempt, workload_checkpoint,
-        ),
+        'workloads', workloads, checkpoint=workload_input,
         candidate_id=web,
     ), 'actual learning and speech workload')
     if (any(type(result.get(name)) is not int for name in (

@@ -45,7 +45,7 @@ def exchange(
         'inspect', 'prepare', 'providers', 'queues', 'capture',
         'continuation', 'consumers', 'workloads', 'paused-admission',
         'queue-policy', 'retained-inventory', 'retained-single-client',
-        'prepare-successor-queue-policy', 'assessment-cleanup',
+        'prepare-successor-queue-policy', 'assessment-cleanup', 'settled-rejected-delivery',
     }:
         raise ValueError('bounded-runtime-exchange-required')
     if timeout is None:

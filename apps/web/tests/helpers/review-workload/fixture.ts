@@ -105,6 +105,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
     abortOnCourseIntent: false,
     loseCourseReply: false,
     losePreparationReply: false,
+    rejectRetryBeforeAdmission: false,
     providerRequestInFlight: false,
     loseUploadReply: false,
     loseCancelReply: false,
@@ -264,6 +265,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
       if (retry) assert.equal(state.status, 'FAILED');
       else assert.equal(state.operation, null);
       mutations.push({ path, profile: selected, body });
+      if (retry && control.rejectRetryBeforeAdmission) return reply({}, 500);
       state.operation = randomUUID();
       if (retry) state.status = 'COMPLETED';
       if (control.losePreparationReply) throw new Error('system boundary lost response');

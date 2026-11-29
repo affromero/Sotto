@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { isSerializationConflict } from 'thesidedoor-core/storage/sql';
 import { Prisma } from '@/generated/prisma/client';
 import { createSkillRequirements } from '@sotto/shared';
+import { completeRetainedRejectedAssessment } from '../../../../../../../scripts/deploy/review/first-worker';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { readPrerequisiteSource } from '@/lib/classes/help/content/prerequisite-source';
 import { snapshotFailedSottoDelivery, sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
@@ -171,6 +172,7 @@ export function registerAssessmentAuthoringCases(getContext: () => AssessmentAut
     'terminal_yield',
     'terminal_missing',
     'terminal_cleanup',
+    'terminal_retire',
   ] as const)(
     'retains a stopped failed assessment for recovery without completing its work (%s)',
     async (mode) => {
@@ -224,7 +226,8 @@ export function registerAssessmentAuthoringCases(getContext: () => AssessmentAut
         mode === 'terminal_retry' ||
         mode === 'terminal_yield' ||
         mode === 'terminal_missing' ||
-        mode === 'terminal_cleanup'
+        mode === 'terminal_cleanup' ||
+        mode === 'terminal_retire'
       ) {
         const { Queue, Worker, UnrecoverableError } = await import('bullmq');
         const { observeExecutionGate, reconcileFailedAssessmentDelivery } =
@@ -243,7 +246,11 @@ export function registerAssessmentAuthoringCases(getContext: () => AssessmentAut
         const worker = new Worker(
           queue.name,
           async () => {
-            throw new UnrecoverableError('Synthetic terminal delivery');
+            throw new UnrecoverableError(
+              mode === 'terminal_retire'
+                ? 'Assessment did not pass independent review.'
+                : 'Synthetic terminal delivery'
+            );
           },
           { connection, prefix, autorun: false }
         );
@@ -546,6 +553,62 @@ export function registerAssessmentAuthoringCases(getContext: () => AssessmentAut
             ).toMatchObject({ status: 'active' });
             return;
           } else expect(await reconcile()).toBe('UNRESOLVED');
+          if (mode === 'terminal_retire') {
+            const reviewBytes = Buffer.from('{"taught":false}');
+            const reviewSha256 = createHash('sha256').update(reviewBytes).digest('hex');
+            await sottoTransaction(instance.database, async (tx) => {
+              await tx.classAssessmentProviderCall.create({
+                data: {
+                  assessmentId: fence.assessmentId,
+                  stage: 'REVIEW',
+                  ordinal: 0,
+                  role: 'MODEL',
+                  inputDigest: 'c'.repeat(64),
+                  status: 'SUCCEEDED',
+                  attemptId: randomUUID(),
+                  attemptFingerprint: 'd'.repeat(64),
+                  responseMetadata: { status: 200, statusText: 'OK', headers: [] },
+                  responseBytes: reviewBytes,
+                  responseSha256: reviewSha256,
+                },
+              });
+              await sottoJobOutbox(tx).acknowledgeDelivery(operation.id, operation.fingerprint);
+            });
+            const admission = { ...operation, assessmentId: fence.assessmentId, reviewSha256 };
+            const retire = (reference: typeof admission, allowCompleted = false) =>
+              completeRetainedRejectedAssessment(
+                instance.database,
+                queue,
+                reference,
+                new AbortController().signal,
+                async () => {},
+                allowCompleted
+              );
+            await expect(retire({ ...admission, reviewSha256: '0'.repeat(64) })).rejects.toThrow();
+            const snapshot = await instance.database.classAssessment.findUnique({
+              where: { id: fence.assessmentId },
+              include: { providerCalls: true },
+            });
+            const prior = await sottoJobOutbox(instance.database).read(operation.id);
+            const result = await retire(admission);
+            expect(result).toMatchObject({ ...operation, completed: true });
+            await expect(retire(admission)).rejects.toThrow(
+              'Rejected delivery has no recovery intent'
+            );
+            expect(await retire(admission, true)).toEqual(result);
+            expect(await sottoJobOutbox(instance.database).read(operation.id)).toEqual({
+              ...prior,
+              complete: true,
+            });
+            expect(await queued.getState()).toBe('failed');
+            expect(
+              await instance.database.classAssessment.findUnique({
+                where: { id: fence.assessmentId },
+                include: { providerCalls: true },
+              })
+            ).toEqual(snapshot);
+            return;
+          }
           if (mode === 'terminal_retry') {
             expect(retriedAfterSnapshot).toBe(true);
             expect(await queued.getState()).not.toBe('failed');

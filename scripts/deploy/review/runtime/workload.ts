@@ -136,7 +136,13 @@ const recoveryCheckpointSchema = z.strictObject({
   checkpoint: reviewWorkloadCheckpointSchema,
   recovery: z.union([
     recoveryContext.extend({ episodeId: id }).strict(),
-    recoveryContext.extend({ failedClassId: id, failedOperationId: z.uuid() }).strict(),
+    recoveryContext
+      .extend({
+        failedClassId: id,
+        failedOperationId: z.uuid(),
+        failedRetryIntentAt: z.number().int().positive().optional(),
+      })
+      .strict(),
   ]),
 });
 type Profile = ReviewWorkloadInput['profiles'][number];
@@ -334,7 +340,21 @@ export async function runReviewWorkloads(
           before.uploadIntent
         )
           fail();
-        if (active.operationId === before.operationId) {
+        if (
+          !recovery.readbackOnly &&
+          failedClass.failedRetryIntentAt !== undefined &&
+          failedClass.failedRetryIntentAt < recovery.startedAt &&
+          isDeepStrictEqual(active, {
+            ...before,
+            operationId: null,
+            preparationStartedAt: failedClass.failedRetryIntentAt,
+          })
+        ) {
+          retryPrior = before;
+        } else if (
+          failedClass.failedRetryIntentAt === undefined &&
+          active.operationId === before.operationId
+        ) {
           if (recovery.readbackOnly || !isDeepStrictEqual(active, before)) fail();
           retryPrior = before;
         } else if (
@@ -488,7 +508,7 @@ export async function runReviewWorkloads(
     for (const row of checkpoint.profiles) {
       if (
         (row.courseIntent && !row.courseId) ||
-        (row.preparationIntent && !row.operationId) ||
+        (row.preparationIntent && !row.operationId && row.profileId !== retryPrior?.profileId) ||
         (row.uploadIntent && !row.recordingId) ||
         row.cancelIntent
       )
@@ -543,7 +563,7 @@ export async function runReviewWorkloads(
       admit(activityPath);
       admit(generationPath, ['GET', 'DELETE']);
       admit(admissionPath, ['POST']);
-      if (!row.operationId) {
+      if (!row.operationId && row.profileId !== retryPrior?.profileId) {
         phase = 'preparation_admission';
         await newMutation(profile, row);
         row.preparationIntent = true;
@@ -555,10 +575,10 @@ export async function runReviewWorkloads(
         row.operationId = result.operationId;
         await persist();
       }
-      const activity = async () => {
+      const activity = async (expectedOperationId = row.operationId) => {
         const result = activitySchema.parse(await request(activityPath));
         if (
-          result.operationId !== row.operationId ||
+          result.operationId !== expectedOperationId ||
           result.aiProvider !== 'codex' ||
           result.aiModel !== profile.selection.aiModel ||
           result.audioRequiresReview ||
@@ -571,7 +591,7 @@ export async function runReviewWorkloads(
         phase = 'failed_class_retry';
         if (row.profileId !== retryPrior.profileId) fail();
         await newMutation(profile, row);
-        const previous = await activity();
+        const previous = await activity(failedClass.failedOperationId);
         if (
           previous.operationId !== failedClass.failedOperationId ||
           previous.status !== 'FAILED' ||
@@ -584,9 +604,11 @@ export async function runReviewWorkloads(
           `&expectedOperationId=${failedClass.failedOperationId}` +
           `&expectedClassId=${failedClass.failedClassId}`;
         admit(retryPath, ['POST']);
+        const retryStartedAt = Date.now();
+        if (retryStartedAt < failedClass.startedAt) fail();
         // An interruption after this write leaves a detectable unresolved intent.
         row.operationId = null;
-        row.preparationStartedAt = Date.now();
+        row.preparationStartedAt = retryStartedAt;
         await persist();
         const result = z
           .object({
