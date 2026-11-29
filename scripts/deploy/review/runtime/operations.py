@@ -161,8 +161,8 @@ class HostOperations:
             raise ValueError('review-command-output-bound')
         return value
 
-    def docker(self, *arguments: str) -> bytes:
-        return self.command(['docker', *arguments])
+    def docker(self, *arguments: str, timeout: float | None = 60) -> bytes:
+        return self.command(['docker', *arguments], timeout=timeout)
 
     def verify_tools(self) -> None:
         self.verify_tool_inventory(self.root, effective_tool_manifest(self.root, self.attempt, self.manifest))
@@ -347,27 +347,28 @@ class HostOperations:
             if {image['reference'] for image in images} != references:
                 raise ValueError('final-runtime-image-receipts-required')
         for receipt in images:
-            reference = cast(str, receipt['reference'])
-            actual = rows(json.loads(self.docker(
-                'image', 'inspect', reference,
-            )), 'image')
-            if len(actual) != 1:
-                raise ValueError('unique-prestaged-image-required')
-            image = actual[0]
-            config = record(image.get('Config'), 'image configuration')
-            labels = record(config.get('Labels'), 'image labels')
-            if (
-                image.get('Id') != receipt['imageId']
-                or image.get('Os') != 'linux'
-                or image.get('Architecture') != 'amd64'
-                or labels.get('org.opencontainers.image.revision')
-                != receipt['sha']
-                or reference not in cast(list[str], image.get('RepoDigests'))
-                or config.get('User') != '1000'
-            ):
-                raise ValueError('prestaged-image-identity-changed')
-            if not require_imports:
-                continue
+            self.verify_image(receipt, require_import=require_imports)
+
+    def verify_image(self, receipt: dict[str, object], *, require_import: bool = True) -> None:
+        reference = cast(str, receipt['reference'])
+        actual = rows(json.loads(self.docker(
+            'image', 'inspect', reference,
+        )), 'image')
+        if len(actual) != 1:
+            raise ValueError('unique-prestaged-image-required')
+        image = actual[0]
+        config = record(image.get('Config'), 'image configuration')
+        labels = record(config.get('Labels'), 'image labels')
+        if (
+            image.get('Id') != receipt['imageId']
+            or image.get('Os') != 'linux'
+            or image.get('Architecture') != 'amd64'
+            or labels.get('org.opencontainers.image.revision') != receipt['sha']
+            or reference not in cast(list[str], image.get('RepoDigests'))
+            or config.get('User') != '1000'
+        ):
+            raise ValueError('prestaged-image-identity-changed')
+        if require_import:
             name = ('sotto-review-import-' + cast(str, receipt['sha']) + '-'
                     + reference.rsplit(':', 1)[1] + '.json')
             protection = private_json(RETENTION / name)

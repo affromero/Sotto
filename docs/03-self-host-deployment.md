@@ -502,6 +502,20 @@ without changing the maintenance route. The controller captures the queue and
 storage state, stops those writers, and verifies a new backup before activation.
 Both new images must share a verified source and preserve the migration hashes
 and queue names. Retain the older image protection record and release evidence.
+After the verified idle supervisor exits, import the missing images from the
+replacement controller's verified source:
+
+```bash
+python3 -m scripts.deploy.review.runtime.recovery.image_import \
+  --attempt "$REVIEW_ATTEMPT_DIR"
+```
+
+It acquires the shared lock and checks the root authorization, the held marker,
+the held containers, and the exact image receipts. Each missing image must
+pass disk and inode admission before its pull. An interrupted pull leaves a
+pending protection record that the same authorized attempt can resume. The
+import does not transfer the maintenance marker or start either replacement
+container.
 The new workload cleans up only the exact unsubmitted synthetic draft through
 its scoped API, then verifies a fresh class and speaking result before cutover.
 
