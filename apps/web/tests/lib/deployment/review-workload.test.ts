@@ -20,7 +20,106 @@ function passiveFixture(passiveId: 'owner' | 'member' = 'member') {
   return { ...f, passiveId, activeId: active.id };
 }
 
+function cancelledFixture() {
+  const f = passiveFixture();
+  const baseline = {
+    profileId: f.activeId,
+    courseId: 'cancelled-course',
+    classId: 'cancelled-draft',
+    operationId: randomUUID(),
+    retiredClassId: 'failed-draft',
+    retiredOperationId: randomUUID(),
+  };
+  f.input.cancelledBaseline = baseline;
+  Object.assign(f.remote.get(f.activeId)!, {
+    course: baseline.courseId,
+    status: 'CANCELLED',
+    operation: baseline.operationId,
+  });
+  return { ...f, baseline };
+}
+
 describe('fenced review workloads', () => {
+  it('generates and scores on the admitted course after cleaning the exact cancelled draft', async () => {
+    const f = cancelledFixture();
+    await expect(f.run()).resolves.toMatchObject({
+      generatedClasses: 1,
+      syntheticAssessments: 1,
+    });
+    const { operationId, classId, courseId } = f.baseline;
+    expect(f.mutations.map((row) => row.path)).toEqual([
+      `/api/v1/courses/${courseId}/generation?operationId=${operationId}&classId=${classId}`,
+      `/api/v1/courses/${courseId}/next-class?background=1&expectedOperationId=${operationId}&expectedClassId=${classId}`,
+      '/api/v1/classes/class-owner/speaking/prompt-owner-0',
+    ]);
+    expect(f.checkpoint()?.profiles[0].operationId).not.toBe(operationId);
+  });
+
+  it('does not replay a cancelled-course admission after a lost response', async () => {
+    const f = cancelledFixture();
+    f.control.losePreparationReply = true;
+    await expect(f.run()).rejects.toMatchObject({ phase: 'cancelled_class_replacement' });
+    const original = structuredClone(f.mutations);
+    f.control.losePreparationReply = false;
+    await expect(f.run()).rejects.toMatchObject({ phase: 'retained_intent' });
+    expect(f.mutations).toEqual(original);
+  });
+
+  it('uses the verified retry for a new failed operation on the cancelled course', async () => {
+    const f = cancelledFixture();
+    f.control.generationClassId = f.baseline.classId;
+    await expect(f.run()).rejects.toMatchObject({ phase: 'generation' });
+    f.control.generationClassId = null;
+    const prior = f.checkpoint()!;
+    prior.startedAt = Date.now() - REVIEW_WORKLOAD_TIMEOUT_MS - 1;
+    const active = prior.profiles.find((row) => row.profileId === f.activeId)!;
+    active.preparationStartedAt = prior.startedAt + 1_000;
+    f.remote.get(f.activeId)!.status = 'FAILED';
+    f.control.failedRetryClassId = 'replacement-failed-draft';
+    const startedAt = Date.now() - 1_000;
+    await expect(
+      runReviewWorkloads(
+        f.input,
+        {
+          checkpoint: structuredClone(prior),
+          recovery: {
+            prior,
+            startedAt,
+            expiresAt: startedAt + 2_100_000,
+            readbackOnly: false,
+            failedClassId: f.control.failedRetryClassId,
+            failedOperationId: active.operationId,
+          },
+        },
+        f.boundary
+      )
+    ).resolves.toMatchObject({ generatedClasses: 1, syntheticAssessments: 1 });
+    expect(f.mutations.filter((row) => row.path.includes('/generation?'))).toHaveLength(1);
+  });
+
+  it('retries only the exact idempotent draft cleanup after a lost response', async () => {
+    const f = cancelledFixture();
+    f.control.loseCleanupReply = true;
+    await expect(f.run()).rejects.toMatchObject({ phase: 'cancelled_class_replacement' });
+    const first = f.mutations[0];
+    expect(f.mutations).toHaveLength(1);
+    expect(f.checkpoint()?.profiles[0].preparationIntent).toBe(false);
+    f.control.loseCleanupReply = false;
+    await expect(f.run()).resolves.toMatchObject({ generatedClasses: 1 });
+    expect(f.mutations[1]).toEqual(first);
+    expect(f.mutations.filter((row) => row.path.includes('/next-class'))).toHaveLength(1);
+  });
+
+  it.each(['classId', 'retiredClassId'] as const)(
+    'never sends speech for the earlier %s',
+    async (key) => {
+      const f = cancelledFixture();
+      f.control.generationClassId = f.baseline[key];
+      await expect(f.run()).rejects.toMatchObject({ phase: 'generation' });
+      expect(f.mutations.every((row) => !row.path.includes('/speaking/'))).toBe(true);
+    }
+  );
+
   it('generates for both original profiles and assesses the exact newly generated synthetic audio', async () => {
     const f = fixture();
     const result = await f.run();

@@ -109,6 +109,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
     providerRequestInFlight: false,
     loseUploadReply: false,
     loseCancelReply: false,
+    loseCleanupReply: false,
     failActivity: false,
     wrongActor: false,
     changedPreferences: false,
@@ -116,6 +117,8 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
     occupiedPair: false,
     wrongCurriculum: false,
     wrongOperation: false,
+    failedRetryClassId: 'failed-draft',
+    generationClassId: null as string | null,
     wrongAiModel: false,
     wrongTtsModel: false,
     missingOwnedEpisode: false,
@@ -256,18 +259,43 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
     const reference = referenceFor(prompt);
     const preparation = `${course}/next-class?background=1`;
     const retry =
-      path === `${preparation}&expectedOperationId=${state.operation}&expectedClassId=failed-draft`;
-    if (path === preparation || retry) {
+      path ===
+      `${preparation}&expectedOperationId=${state.operation}&expectedClassId=${control.failedRetryClassId}`;
+    const baseline =
+      input.cancelledBaseline?.profileId === selected ? input.cancelledBaseline : null;
+    const replacesCancelled =
+      baseline &&
+      path ===
+        `${preparation}&expectedOperationId=${baseline.operationId}&expectedClassId=${baseline.classId}`;
+    const cleanup =
+      baseline &&
+      `${course}/generation?operationId=${baseline.operationId}&classId=${baseline.classId}`;
+    if (baseline && cleanup && path === cleanup && method === 'DELETE') {
+      assert.equal(state.status, 'CANCELLED');
+      assert.equal(state.operation, baseline.operationId);
+      mutations.push({ path, profile: selected, body });
+      if (control.loseCleanupReply) throw new Error('system boundary lost response');
+      return reply({
+        operationId: baseline.operationId,
+        classId: baseline.classId,
+        cancelled: true,
+        deleted: true,
+      });
+    }
+    if (path === preparation || retry || replacesCancelled) {
       assert.equal(progress?.preparationIntent, true);
       assert.equal(progress?.courseId, state.course);
       assert.deepEqual(body, {});
       assert.equal(progress?.operationId, null);
-      if (retry) assert.equal(state.status, 'FAILED');
+      if (replacesCancelled) {
+        assert.equal(state.status, 'CANCELLED');
+        assert(mutations.some((row) => row.path === cleanup));
+      } else if (retry) assert.equal(state.status, 'FAILED');
       else assert.equal(state.operation, null);
       mutations.push({ path, profile: selected, body });
       if (retry && control.rejectRetryBeforeAdmission) return reply({}, 500);
       state.operation = randomUUID();
-      if (retry) state.status = 'COMPLETED';
+      if (retry || replacesCancelled) state.status = 'COMPLETED';
       if (control.losePreparationReply) throw new Error('system boundary lost response');
       return reply({ started: true, status: 'QUEUED', operationId: state.operation }, 202);
     }
@@ -296,7 +324,7 @@ export function fixture(options: { pendingGenerationPolls?: number } = {}) {
       return reply({ operationId: state.operation, cancelled: true, cancelling: false });
     }
     if (path === `${course}/generation`)
-      return reply({ operationId: state.operation, classId: cls });
+      return reply({ operationId: state.operation, classId: control.generationClassId ?? cls });
     if (path === `/api/v1/classes/${cls}`) {
       const requirements = createSkillRequirements({
         scope: 'CLASS',

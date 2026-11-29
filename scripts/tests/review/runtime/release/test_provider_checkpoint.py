@@ -100,3 +100,21 @@ class RetainedProviderCheckpointTests(unittest.TestCase):
             atomic_json(previous.attempt.directory / successor.INHERITED_PROVIDER_CHECKPOINT, {})
             with self.assertRaisesRegex(ValueError, 'one-completed-predecessor-provider-checkpoint'):
                 successor.inherited_provider_checkpoint(current, readiness)
+
+    def test_replacement_reuses_the_provider_receipt_verified_by_held_writers(self) -> None:
+        current, previous, readiness, checkpoint = self.provider_checkpoint_fixture()
+        held = HostOperations(
+            Attempt.create(self.root, 'held', {}, 'c' * 64), self.lock,
+        )
+        atomic_json(previous.attempt.directory / successor.PROVIDER_CHECKPOINT, checkpoint)
+        with patch.object(successor, 'bind_predecessor', return_value=previous):
+            expected = successor.inherited_provider_checkpoint(current, readiness)
+            path = held.attempt.directory / successor.INHERITED_PROVIDER_CHECKPOINT
+            atomic_json(path, {**expected, 'manifestSha256': held.attempt.manifest_hash})
+            with patch.object(successor, 'admit_supersession', return_value=held):
+                self.assertEqual(
+                    successor.inherited_provider_checkpoint(current, readiness), expected,
+                )
+                atomic_json(path, {**expected, 'manifestSha256': 'd' * 64})
+                with self.assertRaisesRegex(ValueError, 'held-provider-checkpoint-changed'):
+                    successor.inherited_provider_checkpoint(current, readiness)

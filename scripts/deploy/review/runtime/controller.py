@@ -33,6 +33,9 @@ from scripts.deploy.review.runtime.policy import (
     successor_queue_policy_names,
 )
 from scripts.deploy.review.runtime.recovery.startup import recover_startup_source
+from scripts.deploy.review.runtime.recovery.supersession import (
+    admit_supersession, cancelled_workload_baseline, verify_recovery_marker,
+)
 from scripts.deploy.review.runtime.recovery.web_memory import (
     record_recovered_web_memory,
     recover_web_memory,
@@ -47,6 +50,7 @@ from scripts.deploy.review.runtime.release.migrations import validate_review_sta
 from scripts.deploy.review.runtime.release.successor import (
     INHERITED_PROVIDER_CHECKPOINT,
     PROVIDER_CHECKPOINT,
+    fence_successor,
     inherited_provider_checkpoint,
     migrate_successor_data,
     preflight_successor,
@@ -55,7 +59,7 @@ from scripts.deploy.review.runtime.release.successor import (
     reconcile_created_candidates,
     retain_successor_restore_manifest,
     successor_restore_manifest,
-    verify_live_predecessor,
+    verify_successor_preparation,
 )
 from scripts.deploy.review.state import (
     ROLLBACK_COMPLETE,
@@ -143,6 +147,7 @@ def admission(operations: HostOperations) -> dict[str, object]:
     web = record(manifest['finalWeb'], 'final web')
     receipt = record(stages[-1]['receipt'], 'last schema receipt')
     admitted_assessment_recovery(operations)
+    admit_supersession(operations)
     if 'predecessor' in manifest:
         previous_operations = bind_predecessor(operations)
         exact_successor_sql_stages(previous_operations, operations)
@@ -444,6 +449,9 @@ def activate(
             private_file(receipt, json.dumps(completed, sort_keys=True).encode() + b'\n')
         if private_json(receipt) != completed:
             raise ValueError('settled-rejected-delivery-receipt-changed')
+    baseline = cancelled_workload_baseline(operations)
+    if baseline is not None:
+        workloads = {**workloads, 'cancelledBaseline': baseline}
     result = record(operations.runtime_exchange(
         'workloads', workloads, checkpoint=workload_input,
         candidate_id=web,
@@ -482,6 +490,8 @@ def execute(
         continue_check()
     state = attempt.state()
     phase = cast(str, state['phase'])
+    if recover:
+        verify_recovery_marker(attempt, HOST_STATE / 'unresolved.json')
     operations = HostOperations(attempt, lock)
     evidence = admission(operations)
     if state['status'] == 'complete':
@@ -528,19 +538,15 @@ def execute(
                 operations.runtime_environment()
                 operations.capacity()
             else:
-                verify_live_predecessor(predecessor, operations)
-                operations.successor_helper_capacity(previous=predecessor)
+                verify_successor_preparation(predecessor, operations)
             operations.verify_tools()
             services.before_fence(operations)
             attempt.advance('PREPARED')
         elif phase == 'PREPARED':
-            if predecessor is not None and not (
-                (HOST_STATE / 'unresolved.json').exists()
-                or (HOST_STATE / 'unresolved.json').is_symlink()
-            ):
-                verify_live_predecessor(predecessor, operations)
-                operations.successor_helper_capacity(previous=predecessor)
-            operations.fence()
+            if predecessor is None:
+                operations.fence()
+            else:
+                fence_successor(predecessor, operations)
             attempt.advance('FENCED')
         elif predecessor is not None and phase in ('FENCED', 'QUIESCENT'):
             prepare_successor_data(
@@ -740,6 +746,8 @@ def supervise(
     start_completed: bool = False,
 ) -> dict[str, object]:
     """Signals request a held failure or verified forward recovery."""
+    if recover:
+        verify_recovery_marker(attempt, HOST_STATE / 'unresolved.json')
     operations = HostOperations(attempt, lock)
     flags = {'hold': False, 'resume': False, 'holding': False}
 
@@ -828,6 +836,8 @@ def supervise(
 
 def launch(attempt: Attempt, *, recover: bool = False) -> dict[str, object]:
     """Launch one owner without taking the deployment lock in this parent."""
+    if recover:
+        verify_recovery_marker(attempt, HOST_STATE / 'unresolved.json')
     root = Path(__file__).resolve().parents[4]
     HostOperations.verify_tool_inventory(root, effective_tool_manifest(root, attempt, attempt.manifest()))
     retained = attempt.directory / 'supervisor.json'
@@ -913,6 +923,7 @@ def request_recovery(attempt: Attempt) -> None:
     """Bind the recovery signal to the inspected process through a pidfd."""
     if sys.platform != 'linux':
         raise ValueError('linux-supervisor-recovery-required')
+    verify_recovery_marker(attempt, HOST_STATE / 'unresolved.json')
     root = Path(__file__).resolve().parents[4]
     HostOperations.verify_tool_inventory(root, effective_tool_manifest(root, attempt, attempt.manifest()))
     retained = private_json(attempt.directory / 'supervisor.json')

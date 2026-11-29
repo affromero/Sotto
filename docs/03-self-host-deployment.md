@@ -491,6 +491,20 @@ stopped web container. The controller checks the full adjusted capacity,
 preserves the original container binding in its recovery record, and verifies
 the live cgroup through provider discovery and the workload before cutover.
 
+A held runtime-only attempt with an exhausted workload may transfer the
+maintenance fence to one reviewed replacement. The replacement manifest binds
+the held attempt, its retained records, and the exact cancelled synthetic
+course. Install its matching root-owned `image-supersession.json` under
+`/var/lib/sotto-review-recovery/<controller-source-sha>/`. After verifying
+that the held supervisor has exited, the replacement acquires the shared
+deployment lock, verifies both held containers, and transfers the marker
+without changing the maintenance route. The controller captures the queue and
+storage state, stops those writers, and verifies a new backup before activation.
+Both new images must share a verified source and preserve the migration hashes
+and queue names. Retain the older image protection record and release evidence.
+The new workload cleans up only the exact unsubmitted synthetic draft through
+its scoped API, then verifies a fresh class and speaking result before cutover.
+
 Completion installs and enables `sotto-review-start.service` for the captured
 release. It runs after Docker and the review network guard, using this entry
 point from the admitted source directory:

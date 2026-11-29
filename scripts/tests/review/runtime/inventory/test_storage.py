@@ -274,6 +274,31 @@ class CompletedStorageWrapperTests(unittest.TestCase):
         }
         module.verify_completed_storage(self.previous, self.successor)
 
+    def test_held_storage_uses_the_same_mount_proof_through_stop(self) -> None:
+        with patch(
+            'scripts.deploy.review.runtime.recovery.supersession.'
+            'admit_supersession', return_value=self.previous,
+        ):
+            module.verify_completed_storage(
+                self.previous, self.successor, held=True,
+            )
+            path = (
+                self.successor.attempt.directory / 'predecessor-mounted-storage.json'
+            )
+            retained = path.read_bytes()
+            web = self.objects[self.ids['web']]
+            web['State'].update({
+                'Status': 'exited', 'Running': False, 'Pid': 0,
+                'ExitCode': 0, 'FinishedAt': '2026-10-26T01:23:00Z',
+            })
+            web['NetworkSettings']['Networks'][NETWORK]['IPAMConfig'] = {
+                'IPv4Address': '172.30.99.10',
+            }
+            module.verify_completed_storage(
+                self.previous, self.successor, held=True,
+            )
+            self.assertEqual(path.read_bytes(), retained)
+
     def test_missing_receipt_with_stopped_candidate_is_refused(self) -> None:
         web = self.objects[self.ids['web']]
         web['State'].update({'Status': 'exited', 'Running': False, 'Pid': 0,

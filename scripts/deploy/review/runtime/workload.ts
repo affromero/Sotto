@@ -70,6 +70,16 @@ export const reviewWorkloadInputSchema = z
     expectedOwnerId: id,
     expectedAutomaticModels: automaticModelsSchema,
     profiles: z.array(profileSchema).length(2),
+    cancelledBaseline: z
+      .strictObject({
+        profileId: id,
+        courseId: id,
+        classId: id,
+        operationId: z.uuid(),
+        retiredClassId: id,
+        retiredOperationId: z.uuid(),
+      })
+      .optional(),
   })
   .refine(
     (input) =>
@@ -263,6 +273,7 @@ export async function runReviewWorkloads(
           expectedOwnerId: input.expectedOwnerId,
           expectedAutomaticModels: input.expectedAutomaticModels,
           profiles: input.profiles,
+          cancelledBaseline: input.cancelledBaseline,
         })
       )
       .digest('hex');
@@ -270,6 +281,16 @@ export async function runReviewWorkloads(
     const recovery = continuation.success ? continuation.data.recovery : null;
     const failedClass = recovery && 'failedClassId' in recovery ? recovery : null;
     const stitchRecovery = recovery && 'episodeId' in recovery ? recovery : null;
+    const baseline = input.cancelledBaseline;
+    if (
+      baseline &&
+      (baseline.classId === baseline.retiredClassId ||
+        baseline.operationId === baseline.retiredOperationId ||
+        input.profiles.filter((profile) => profile.fixture !== null).length !== 1 ||
+        !input.profiles.some((profile) => profile.id === baseline.profileId && profile.fixture) ||
+        input.profiles.some((profile) => profile.existingCourseIds.includes(baseline.courseId)))
+    )
+      fail();
     let retryPrior: Progress | null = null;
     const checkpoint = continuation.success
       ? continuation.data.checkpoint
@@ -278,7 +299,12 @@ export async function runReviewWorkloads(
             version: 1,
             inputHash,
             startedAt: Date.now(),
-            profiles: input.profiles.map((profile) => initialProgress(profile.id)),
+            profiles: input.profiles.map((profile) => ({
+              ...initialProgress(profile.id),
+              ...(baseline?.profileId === profile.id
+                ? { courseId: baseline.courseId, courseIntent: true }
+                : {}),
+            })),
           }
         );
     if (
@@ -291,6 +317,16 @@ export async function runReviewWorkloads(
     )
       fail();
     for (const [index, profile] of input.profiles.entries()) {
+      const row = checkpoint.profiles[index];
+      if (
+        baseline?.profileId === profile.id &&
+        (row.courseId !== baseline.courseId ||
+          row.operationId === baseline.operationId ||
+          row.operationId === baseline.retiredOperationId ||
+          row.classId === baseline.classId ||
+          row.classId === baseline.retiredClassId)
+      )
+        fail();
       if (
         profile.fixture === null &&
         !isDeepStrictEqual(checkpoint.profiles[index], initialProgress(profile.id))
@@ -312,6 +348,11 @@ export async function runReviewWorkloads(
         !active ||
         !before.courseId ||
         !before.operationId ||
+        (baseline &&
+          (before.courseId !== baseline.courseId ||
+            [baseline.operationId, baseline.retiredOperationId].includes(before.operationId) ||
+            (before.classId !== null &&
+              [baseline.classId, baseline.retiredClassId].includes(before.classId)))) ||
         before.reference ||
         before.uploadIntent ||
         before.recordingId ||
@@ -335,6 +376,8 @@ export async function runReviewWorkloads(
       if (failedClass) {
         if (
           before.operationId !== failedClass.failedOperationId ||
+          (baseline &&
+            [baseline.classId, baseline.retiredClassId].includes(failedClass.failedClassId)) ||
           before.classId !== null ||
           !before.preparationIntent ||
           before.uploadIntent
@@ -563,7 +606,11 @@ export async function runReviewWorkloads(
       admit(activityPath);
       admit(generationPath, ['GET', 'DELETE']);
       admit(admissionPath, ['POST']);
-      if (!row.operationId && row.profileId !== retryPrior?.profileId) {
+      if (
+        !row.operationId &&
+        row.profileId !== retryPrior?.profileId &&
+        row.profileId !== baseline?.profileId
+      ) {
         phase = 'preparation_admission';
         await newMutation(profile, row);
         row.preparationIntent = true;
@@ -587,6 +634,42 @@ export async function runReviewWorkloads(
           fail();
         return result;
       };
+      if (!recovery && baseline?.profileId === row.profileId && !row.operationId) {
+        phase = 'cancelled_class_replacement';
+        await newMutation(profile, row);
+        const previous = await activity(baseline.operationId);
+        if (previous.status !== 'CANCELLED' || previous.providerRequestInFlight) fail();
+        const cleanupPath =
+          generationPath + `?operationId=${baseline.operationId}&classId=${baseline.classId}`;
+        // This exact DELETE can read back the server's durable deletion receipt.
+        admit(cleanupPath, ['DELETE']);
+        const cleaned = z
+          .object({
+            operationId: z.literal(baseline.operationId),
+            classId: z.literal(baseline.classId),
+            cancelled: z.literal(true),
+            deleted: z.literal(true),
+          })
+          .parse(await request(cleanupPath, undefined, 'DELETE'));
+        const retryPath =
+          admissionPath +
+          `&expectedOperationId=${cleaned.operationId}&expectedClassId=${cleaned.classId}`;
+        admit(retryPath, ['POST']);
+        row.preparationIntent = true;
+        row.preparationStartedAt = Date.now();
+        await persist();
+        const admitted = z
+          .object({
+            started: z.literal(true),
+            operationId: z.uuid(),
+            status: z.enum(['QUEUED', 'RUNNING']),
+          })
+          .parse(await mutate(retryPath, {}, 202));
+        if ([baseline.operationId, baseline.retiredOperationId].includes(admitted.operationId))
+          fail();
+        row.operationId = admitted.operationId;
+        await persist();
+      }
       if (failedClass && retryPrior) {
         phase = 'failed_class_retry';
         if (row.profileId !== retryPrior.profileId) fail();
@@ -681,6 +764,8 @@ export async function runReviewWorkloads(
         if (
           generation.operationId !== row.operationId ||
           (failedClass && generation.classId === failedClass.failedClassId) ||
+          (baseline?.profileId === profile.id &&
+            [baseline.classId, baseline.retiredClassId].includes(generation.classId)) ||
           (row.classId && row.classId !== generation.classId)
         )
           fail();

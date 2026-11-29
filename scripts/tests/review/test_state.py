@@ -11,13 +11,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.deploy.review.state import (
     PHASES,
     Attempt,
+    DeploymentLock,
     atomic_json,
     checksum,
     private_json,
+    sync_directory,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -37,7 +40,7 @@ class DurableAttemptTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.root.chmod(0o700)
         self.attempt = Attempt.create(
             self.root, 'upgrade-a', {'source': 'a' * 40}, 'b' * 64,
@@ -94,6 +97,76 @@ class DurableAttemptTests(unittest.TestCase):
         atomic_json(self.attempt.directory / 'state.json', value)
         with self.assertRaisesRegex(ValueError, 'schema marker'):
             self.attempt.state()
+
+    def test_held_marker_transfers_atomically_and_reopens_under_the_same_lock(
+        self,
+    ) -> None:
+        runtime_only = {'predecessor': {}, 'runtimeOnly': True}
+        held = Attempt.create(self.root, 'held', runtime_only, 'a' * 64)
+        for phase in PHASES[1:PHASES.index('EGRESS_GUARDED') + 1]:
+            held.advance(phase)
+        held.unresolved('workload-failed')
+        held.install_marker(self.marker)
+        original_marker = self.marker.read_bytes()
+        original_state = (held.directory / 'state.json').read_bytes()
+        successor = Attempt.create(self.root, 'forward', {
+            **runtime_only,
+            'supersedes': {
+                **private_json(self.marker),
+                'stateSha256': checksum(held.state()),
+            },
+        }, 'b' * 64)
+        for phase in PHASES[1:PHASES.index('PREPARED') + 1]:
+            successor.advance(phase)
+        lock_path = self.root / 'shared.lock'
+        lock_path.touch()
+        lock = DeploymentLock(lock_path)
+        self.addCleanup(lock.close)
+
+        held.unresolved('held-state-changed')
+        with self.assertRaisesRegex(ValueError, 'exact-runtime-only'):
+            successor.transfer_held_marker(self.marker, lock)
+        self.assertEqual(self.marker.read_bytes(), original_marker)
+        atomic_json(held.directory / 'state.json', json.loads(original_state))
+
+        with (patch('scripts.deploy.review.state.atomic_json',
+                    side_effect=OSError('interrupted before rename')),
+              self.assertRaisesRegex(OSError, 'interrupted before rename')):
+            successor.transfer_held_marker(self.marker, lock)
+        self.assertEqual(self.marker.read_bytes(), original_marker)
+        held.verify_marker(self.marker)
+
+        def lose_acknowledgment(path: Path, value: dict[str, object]) -> None:
+            atomic_json(path, value)
+            raise OSError('interrupted after rename')
+
+        with (patch('scripts.deploy.review.state.atomic_json',
+                    side_effect=lose_acknowledgment),
+              self.assertRaisesRegex(OSError, 'interrupted after rename')):
+            successor.transfer_held_marker(self.marker, lock)
+        reopened = Attempt(successor.directory)
+        with patch('scripts.deploy.review.state.sync_directory',
+                   wraps=sync_directory) as sync:
+            reopened.transfer_held_marker(self.marker, lock)
+            sync.assert_called_once_with(self.marker.parent)
+        reopened.verify_marker(self.marker)
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            held.clear_marker(self.marker)
+        competing = Attempt.create(
+            self.root, 'competing', successor.manifest(), 'c' * 64,
+        )
+        for phase in PHASES[1:PHASES.index('PREPARED') + 1]:
+            competing.advance(phase)
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            competing.transfer_held_marker(self.marker, lock)
+        reopened.verify_marker(self.marker)
+        self.assertEqual(
+            (held.directory / 'state.json').read_bytes(), original_state,
+        )
+        for phase in PHASES[PHASES.index('PREPARED') + 1:]:
+            reopened.advance(phase)
+        reopened.clear_marker(self.marker)
+        self.assertFalse(self.marker.exists())
 
     def test_phase_skips_and_secret_failure_text_are_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, 'advance exactly once'):

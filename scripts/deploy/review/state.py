@@ -180,11 +180,7 @@ class Attempt:
     def install_marker(self, marker: Path) -> None:
         private_directory(marker.parent)
         temporary = self.directory / 'marker.json'
-        atomic_json(temporary, {
-            'attemptDirectory': str(self.directory),
-            'manifestSha256': self.manifest_hash,
-            'evidenceSha256': self.evidence_hash,
-        })
+        atomic_json(temporary, self._marker_binding())
         try:
             os.link(temporary, marker, follow_symlinks=False)
         except FileExistsError as error:
@@ -196,12 +192,67 @@ class Attempt:
         sync_directory(marker.parent)
 
     def verify_marker(self, marker: Path) -> None:
-        if private_json(marker) != {
+        if private_json(marker) != self._marker_binding():
+            raise ValueError('Recovery marker does not match this attempt')
+
+    def _marker_binding(self) -> dict[str, str]:
+        return {
             'attemptDirectory': str(self.directory),
             'manifestSha256': self.manifest_hash,
             'evidenceSha256': self.evidence_hash,
-        }:
-            raise ValueError('Recovery marker does not match this attempt')
+        }
+
+    def superseded_attempt(self) -> Attempt:
+        """Bind the immutable earlier attempt named by a recovery manifest."""
+        manifest = self.manifest()
+        binding = record(manifest.get('supersedes'), 'held attempt binding')
+        name = binding.get('attemptDirectory')
+        if not isinstance(name, str):
+            raise ValueError('exact-runtime-only-supersession-required')
+        directory = Path(name)
+        if (
+            not directory.is_absolute()
+            or directory.parent != self.directory.parent
+            or directory == self.directory
+            or directory.resolve() != directory
+        ):
+            raise ValueError('exact-runtime-only-supersession-required')
+        held = Attempt(directory)
+        held_state = held.state()
+        held_manifest = held.manifest()
+        if (
+            held_state['phase'] != 'EGRESS_GUARDED'
+            or held_state['status'] != 'unresolved'
+            or not runtime_only_successor(held_manifest)
+            or 'supersedes' in held_manifest
+            or not runtime_only_successor(manifest)
+            or manifest['predecessor'] != held_manifest['predecessor']
+            or binding != {
+                **held._marker_binding(), 'stateSha256': checksum(held_state),
+            }
+        ):
+            raise ValueError('exact-runtime-only-supersession-required')
+        return held
+
+    def transfer_held_marker(self, marker: Path, lock: DeploymentLock) -> None:
+        """Transfer an authorized fence before the new attempt proceeds."""
+        lock.validate()
+        private_directory(marker.parent)
+        held = self.superseded_attempt()
+        state = self.state()
+        if (
+            self.directory.parent != marker.parent
+            or state['phase'] != 'PREPARED'
+        ):
+            raise ValueError('exact-runtime-only-supersession-required')
+        if private_json(marker) == self._marker_binding():
+            sync_directory(marker.parent)
+            return
+        held.verify_marker(marker)
+        sync_directory(marker.parent)
+        lock.validate()
+        atomic_json(marker, self._marker_binding())
+        self.verify_marker(marker)
 
     def clear_marker(self, marker: Path) -> None:
         self.verify_marker(marker)
