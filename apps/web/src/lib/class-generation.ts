@@ -479,6 +479,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
   let terminalTeachingRejection: TeachingQualityRejectionError | undefined;
   let teachingFailure: TeachingFailure | undefined;
   let terminalBlindFailure: TeachingFailure | undefined;
+  let teachingApproved = false;
   let sectionFeedback: SectionReviewFeedback | undefined;
   let vocabularyFeedback: VocabularyCoverageFeedback | undefined;
   let stage = 'generation';
@@ -490,6 +491,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
   ): Promise<string[]> => {
     teachingRejection = undefined;
     terminalTeachingRejection = undefined;
+    teachingApproved = false;
     sectionFeedback = undefined;
     vocabularyFeedback = undefined;
     blindApprovedQuestionIndices.clear();
@@ -609,6 +611,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
           items: questions,
           readingPassageReview: assessment.readingPassageReview,
         });
+        teachingApproved = true;
       } catch (error) {
         if (error instanceof TeachingQualityRejectionError) {
           teachingRejection = error;
@@ -766,6 +769,16 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
                 p.vocabularyReview ? candidateTargetOrder[item.index] : item.index,
                 structuredClone(candidate[item.index])
               );
+        } else if (
+          sectionSkill === 'GRAMMAR' &&
+          !p.vocabularyReview &&
+          teachingApproved &&
+          blindApprovedQuestionIndices.size < candidate.length &&
+          attempt < MAX_GENERATION_ATTEMPTS
+        ) {
+          retainedApprovedQuestions.clear();
+          for (const index of blindApprovedQuestionIndices)
+            retainedApprovedQuestions.set(index, structuredClone(candidate[index]));
         }
         qualityFailed = true;
         lastError = `educational quality: ${[...issues, ...(duplicateTargets.length ? ['duplicate_choices'] : [])].join(', ')}`;

@@ -225,7 +225,7 @@ class SourceValidationTests(unittest.TestCase):
                 self.assertNotEqual(status, 0)
                 self.assertEqual(records[-1]['command'], command)
 
-    def test_media_installation_selects_the_official_ubuntu_archive(
+    def test_media_installation_prefers_the_official_ubuntu_archive(
         self,
     ) -> None:
         for name, validation in (
@@ -240,7 +240,8 @@ class SourceValidationTests(unittest.TestCase):
                 self.assertEqual(status, 0, self.command_output)
                 self.assertEqual(
                     self.mirrors.read_text(),
-                    'https://archive.ubuntu.com/ubuntu/\n',
+                    'https://archive.ubuntu.com/ubuntu/\tpriority:1\n'
+                    'https://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n',
                 )
                 self.assertIn(validation,
                               [record['command'] for record in records])
