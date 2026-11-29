@@ -616,10 +616,32 @@ export function registerTerminalCleanupTests(context: () => Context) {
   });
 
   it.each(['FAILED', 'CANCELLED'] as const)(
-    'retries an exact %s initial preparation without retaining its unpublished class',
+    'retries an exact %s initial preparation and cleans its failed listening episode',
     async (status) => {
       const { instance, courseId, execution } = context();
       const { cls, target } = await fixture();
+      const episode = await instance.database.episode.create({
+        data: {
+          userId: execution.userId,
+          title: 'Listening',
+          topic: 'Practice',
+          source: 'CLASS',
+        },
+      });
+      await instance.database.classSection.create({
+        data: {
+          classId: cls.id,
+          skill: 'LISTENING',
+          status: 'READY',
+          seed: 'listening',
+          spec: {},
+          episodeId: episode.id,
+        },
+      });
+      await instance.database.episode.update({
+        where: { id: episode.id },
+        data: { status: 'FAILED' },
+      });
       await sottoTransaction(instance.database, (database) =>
         classPreparationStore(database, courseId).transact((state) => {
           if (!state) throw new Error('Missing preparation fixture');
@@ -632,6 +654,7 @@ export function registerTerminalCleanupTests(context: () => Context) {
       expect(next.id).not.toBe(target.operationId);
       expect(next.status).toBe('QUEUED');
       expect(await instance.database.courseClass.findUnique({ where: { id: cls.id } })).toBeNull();
+      expect(await instance.database.episode.findUnique({ where: { id: episode.id } })).toBeNull();
     }
   );
 
