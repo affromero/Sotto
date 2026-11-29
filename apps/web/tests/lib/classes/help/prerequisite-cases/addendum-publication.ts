@@ -84,6 +84,7 @@ export function registerAddendumPublicationCases(
     const authorFormat = provider.generate.mock.calls[0][2].jsonSchema;
     expect(authorFormat.name).toBe('class_prerequisite_addendum');
     expect(JSON.stringify(authorFormat.schema)).not.toContain('"pattern"');
+    expect(JSON.stringify(authorFormat.schema)).not.toContain('"maxLength"');
     const messages = JSON.stringify(provider.generate.mock.calls);
     for (const secret of [
       'PRIVATE_GUIDED_ANSWER',
@@ -558,17 +559,37 @@ export function registerAddendumPublicationCases(
     expect(saved.adaptiveSeed).toMatchObject({ prerequisiteAddendum: { content: reviewed } });
   });
 
-  it('rejects control characters in authored teaching before it can publish', async () => {
+  const validTeaching = {
+    title: 'Greetings',
+    explanation: 'A complete explanation.',
+    examples: [{ target: 'Hi', meaning: 'A greeting', explanation: 'Use it informally.' }],
+  };
+  it.each([
+    {
+      name: 'a control character',
+      teaching: {
+        ...validTeaching,
+        examples: [{ ...validTeaching.examples[0]!, target: 'H\u0000i' }],
+      },
+    },
+    {
+      name: 'an oversized explanation',
+      teaching: { ...validTeaching, explanation: 'A complete explanation. '.repeat(117).trim() },
+    },
+    {
+      name: 'an oversized example',
+      teaching: {
+        ...validTeaching,
+        examples: [
+          { ...validTeaching.examples[0]!, explanation: 'Use it informally. '.repeat(27).trim() },
+        ],
+      },
+    },
+  ])('rejects authored teaching with $name before publication', async ({ teaching }) => {
     const { instance, identity, classId, provider } = getContext();
     provider.generate.mockResolvedValueOnce({
       model: 'fixture',
-      content: JSON.stringify({
-        title: 'Greetings',
-        explanation: 'A complete explanation.',
-        examples: [
-          { target: 'H\u0000i', meaning: 'A greeting', explanation: 'Use it informally.' },
-        ],
-      }),
+      content: JSON.stringify(teaching),
     });
     const captured = await sottoTransaction(instance.database, (database) =>
       readPrerequisiteSource(database, classId, identity.ownerId)
