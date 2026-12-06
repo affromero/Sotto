@@ -507,6 +507,9 @@ describe('class teaching', () => {
       expect(system).toContain(
         'In guided practice, ask the learner to give directions to the same destination on foot and by public transport.'
       );
+      expect(system).toContain(
+        'Keep the target forms and complete sentences the learner is asked to produce out of the prompt and hint.'
+      );
       expect(system).not.toContain(JSON.stringify(options.jsonSchema.schema));
       expect(options.jsonSchema.name).toBe('class_teaching_generation');
     } finally {
