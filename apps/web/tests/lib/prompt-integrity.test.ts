@@ -569,6 +569,30 @@ describe('shared fragment content', () => {
 });
 
 describe('generation templates', () => {
+  it('keeps counterfactual reasoning inside the review JSON', () => {
+    const prompt = readFileSync(
+      join(PROMPTS_DIR, 'class/review-reading-vocabulary-counterfactual.md'),
+      'utf-8'
+    );
+    expect(prompt).toContain("Put all reasoning in each decision's reasoning field");
+    expect(prompt).toContain('aim for 150 characters, with 300 as the hard limit');
+    expect(prompt).toContain('Return the JSON object directly, with no preface or Markdown fence.');
+  });
+
+  it('keeps translation hints optional and withholds the answer forms', () => {
+    const prompt = readFileSync(
+      join(PROMPTS_DIR, 'writing/generate-translation-prompts.md'),
+      'utf-8'
+    );
+    expect(prompt).toContain(
+      'Never tell the learner to begin with an answer phrase or supply its inflected or contracted form in the task or hint.'
+    );
+    expect(prompt).toContain(
+      'If the only useful hint would reveal that form, set guidance to null.'
+    );
+    expect(prompt).toContain('Apply this check to replacements as well as first drafts.');
+  });
+
   it('renders required bounded passage evidence beside the listening review task', () => {
     const prompt = loadAndRender('class/review-section-quiz.md', {
       LEVEL: 'A2',

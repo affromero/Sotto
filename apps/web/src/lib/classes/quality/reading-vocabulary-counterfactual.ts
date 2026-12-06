@@ -43,7 +43,11 @@ function knownFormMask(lemma: string, sourceForm: string) {
 
 function counterfactualSchema(maxQuestions: number, maxOptions: number) {
   const base = {
-    questionIndex: z.number().int().nonnegative(),
+    questionIndex: z
+      .number()
+      .int()
+      .min(0)
+      .max(maxQuestions - 1),
     reasoning: z.string().trim().min(1).max(300),
   };
   return z
@@ -93,7 +97,8 @@ export async function reviewReadingVocabularyCounterfactual(options: {
   const mask = knownFormMask(options.lemma, options.sourceForm);
   const passageText = mask(options.passageText);
   if (!passageText.includes(marker)) throw new ReviewerProtocolError();
-  const questions = options.questions.map(({ questionIndex, question }) => {
+  // The isolated reviewer only sees this subset. Bind its local indices back to the class below.
+  const questions = options.questions.map(({ question }, questionIndex) => {
     assertReadingReviewQuestion(question);
     return {
       questionIndex,
@@ -135,9 +140,7 @@ export async function reviewReadingVocabularyCounterfactual(options: {
     parsed.decisions.length !== questions.length ||
     new Set(parsed.decisions.map((decision) => decision.questionIndex)).size !== questions.length ||
     parsed.decisions.some((decision) => {
-      const question = questions.find(
-        (candidate) => candidate.questionIndex === decision.questionIndex
-      );
+      const question = questions[decision.questionIndex];
       return (
         !question ||
         (decision.decision === 'ANSWERABLE_WITHOUT_WORD' &&
@@ -147,10 +150,10 @@ export async function reviewReadingVocabularyCounterfactual(options: {
   )
     throw new ReviewerProtocolError();
   return options.questions
-    .filter(({ questionIndex }) =>
+    .filter((_, localIndex) =>
       parsed.decisions.some(
         (decision) =>
-          decision.questionIndex === questionIndex && decision.decision === 'WORD_MEANING_REQUIRED'
+          decision.questionIndex === localIndex && decision.decision === 'WORD_MEANING_REQUIRED'
       )
     )
     .map(({ questionIndex }) => questionIndex);

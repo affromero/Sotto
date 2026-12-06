@@ -180,6 +180,9 @@ describe('independent reading vocabulary admission', () => {
     expect(system).toContain('native language at every CEFR level');
     expect(system).toContain('select the supported answer through another fact');
     expect(system).toContain('do not infer mastery of every part');
+    expect(
+      JSON.parse(boundary.generate.mock.calls[1]![1][0].content).items[0].content.questions
+    ).toMatchObject([{ questionIndex: 0 }]);
     expect(boundary.info.mock.calls[0]![1]).toEqual({
       deniedCount: 1,
       denied: [{ batchWordIndex: 0, questionIndex: 3, supported: false }],
@@ -395,7 +398,7 @@ describe('independent reading vocabulary admission', () => {
           content: JSON.stringify({
             decisions: [
               {
-                questionIndex: 1,
+                questionIndex: 0,
                 decision,
                 answerIndex: decision === 'ANSWERABLE_WITHOUT_WORD' ? 2 : null,
                 reasoning: 'No reliable necessity proof.',
@@ -448,25 +451,25 @@ describe('independent reading vocabulary admission', () => {
     reasoning: 'The opaque word meaning is necessary.',
   });
   it.each([
-    { label: 'missing one of two pairs', decisions: [requiredPair(1)] },
+    { label: 'missing one of two pairs', decisions: [requiredPair(0)] },
     {
       label: 'duplicate within the expected pair count',
-      decisions: [requiredPair(1), requiredPair(1)],
+      decisions: [requiredPair(0), requiredPair(0)],
     },
     {
       label: 'unknown pair replacing an expected pair',
-      decisions: [requiredPair(0), requiredPair(3)],
+      decisions: [requiredPair(0), requiredPair(2)],
     },
     {
       label: 'answer valid for another question only',
       decisions: [
         {
-          questionIndex: 1,
+          questionIndex: 0,
           decision: 'ANSWERABLE_WITHOUT_WORD',
           answerIndex: 2,
           reasoning: 'An option was selected.',
         },
-        requiredPair(3),
+        requiredPair(1),
       ],
     },
   ])('rejects masked $label with per-question bounds', async ({ decisions }) => {
@@ -485,7 +488,7 @@ describe('independent reading vocabulary admission', () => {
     boundary.generate
       .mockResolvedValueOnce({ content: JSON.stringify(twoPairVerdict) })
       .mockResolvedValueOnce({
-        content: JSON.stringify({ decisions: [requiredPair(3), requiredPair(1)] }),
+        content: JSON.stringify({ decisions: [requiredPair(1), requiredPair(0)] }),
       });
     expect(await reviewReadingVocabularyContent(options())).toEqual([[1, 3]]);
   });
@@ -505,7 +508,7 @@ describe('independent reading vocabulary admission', () => {
   );
 
   const maskedDecision = {
-    questionIndex: 1,
+    questionIndex: 0,
     decision: 'WORD_MEANING_REQUIRED',
     answerIndex: null,
     reasoning: 'The hidden word meaning is necessary.',
@@ -525,7 +528,7 @@ describe('independent reading vocabulary admission', () => {
     },
     {
       label: 'invented pair',
-      content: JSON.stringify({ decisions: [{ ...maskedDecision, questionIndex: 0 }] }),
+      content: JSON.stringify({ decisions: [{ ...maskedDecision, questionIndex: 1 }] }),
     },
     {
       label: 'answer outside options',

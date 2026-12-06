@@ -19,6 +19,8 @@ State the requested construction in the task when the native sentence permits se
 
 Privately solve each translation before returning it. Check that the modelAnswer preserves the supplied meaning and satisfies the lesson objective. Never include that answer in task, sourceText, guidance or ideas. Guidance may explain an approach but must not give the translated sentence or its opening. All tasks have taskType "translation", starterText null, correctionReason null and ideas null. The application displays sourceText once below the instructions.
 
+Keep instructions and hints at the strategy level. Name a construction such as dative after a preposition of location, then leave the article and phrase for the learner to form. Never tell the learner to begin with an answer phrase or supply its inflected or contracted form in the task or hint. If the only useful hint would reveal that form, set guidance to null. Apply this check to replacements as well as first drafts.
+
 Return only the JSON object required by the supplied schema:
 
 {
