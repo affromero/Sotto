@@ -219,7 +219,12 @@ suite(
       }
       await expect(speech('drama-3')).rejects.toMatchObject({ code: 'PROVIDER_CREDITS_EXHAUSTED' });
       await expect(speech('s2-pro')).rejects.toMatchObject({ code: 'PROVIDER_CREDITS_EXHAUSTED' });
-      expect(await speech('s2.1-pro-free')).toEqual(wav());
+      vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+      try {
+        expect(await speech('s2.1-pro-free')).toEqual(wav());
+      } finally {
+        vi.useRealTimers();
+      }
       await expect(speech('s2.1-pro')).rejects.toMatchObject({
         code: 'PROVIDER_CREDITS_EXHAUSTED',
       });
