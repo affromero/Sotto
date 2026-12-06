@@ -229,6 +229,23 @@ CODEX_MODEL_REASONING_EFFORT="xhigh"
 CODEX_MODEL_REASONING_EFFORTS="low,medium,high,xhigh,max"
 ```
 
+#### Subscription usage during class generation
+
+A class makes several model requests to write exercises and check their
+answers. A section that needs repair can make additional requests. Usage
+depends on the class, model, reasoning effort, and other work on the same
+subscription.
+
+In **Admin → Providers**, open the learning AI model settings and try a lower
+**Reasoning effort** if your selected model offers one. Prepare one class and
+compare your provider's usage meter before and after. Check every window the
+provider shows for your plan and model. Preparing multiple classes together
+still draws from those limits.
+
+Sotto reads Claude Code's usage without generating a model response. The meter
+shows the account and model limits Claude reports, including Fable when it has
+its own allowance.
+
 ### 5.4 Totally Local Models
 
 Use the no-code local contracts when running your own models. Save the local AI URL and model, local STT URL and model, and local TTS URL, model, and voice IDs in `/welcome` or Admin.

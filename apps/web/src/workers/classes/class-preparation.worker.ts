@@ -5,6 +5,13 @@ import { prismaUnfiltered as prisma } from '@/lib/prisma';
 import { createNextClass, regenerateCurrentClass } from '@/lib/class-service';
 import { ClassSourceError } from '@/lib/class-source';
 import { logger } from '@/lib/logger';
+import { withClassPreparationUsage } from '@/lib/classes/preparation/usage';
+import { withSubscriptionReserve } from '@/lib/classes/preparation/subscription-reserve';
+import {
+  clearPreparationAgentCalls,
+  createPreparationAgentJournal,
+} from '@/lib/classes/preparation/agent-call-receipts';
+import type { AgentProviderId } from '@/lib/agent-models/id';
 import { generationDiagnostic } from '@/lib/classes/quality/failure/diagnostic';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { readSottoWorkerJob, sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
@@ -127,10 +134,41 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
       const authorize = async (database: Parameters<typeof validateClassPreparation>[0]) => {
         signal.throwIfAborted();
         const current = await validateClassPreparation(database, courseId, operationId);
-        if (!isDeepStrictEqual(current.intent, operation.intent))
+        if (
+          !isDeepStrictEqual(current.intent, operation.intent) ||
+          current.subscriptionReservePercent !== operation.subscriptionReservePercent ||
+          current.subscriptionReplayRoot !== operation.subscriptionReplayRoot ||
+          !isDeepStrictEqual(current.selection, operation.selection)
+        )
           throw new PreparationConflictError('The admitted class repair changed.');
         return { userId: current.userId };
       };
+      const reserve = operation.subscriptionReservePercent;
+      const providerExecution = {
+        userId: operation.userId,
+        authorize,
+        signal,
+        onCleanupError: markCleanupUnconfirmed,
+        learningSelection: operation.selection,
+      };
+      const admission =
+        reserve === undefined
+          ? undefined
+          : <Result>(
+              provider: AgentProviderId,
+              dispatch: () => Promise<Result>,
+              model?: string
+            ) => {
+              if (provider !== operation.selection.provider)
+                throw new PreparationConflictError('The admitted subscription provider changed.');
+              return withSubscriptionReserve(
+                provider,
+                model ?? operation.selection.model,
+                reserve,
+                providerExecution,
+                dispatch
+              );
+            };
       const verifyTeachingPolicy = async (
         database: Prisma.TransactionClient,
         classId: string,
@@ -158,6 +196,8 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
           throw new PreparationConflictError('The admitted class teaching policy changed.');
       };
       try {
+        const replay = await createPreparationAgentJournal(operation, providerExecution);
+        const usageScope = { id: operationId, admission, replay };
         if (operation.intent) {
           const target = operation.intent;
           if (target.kind === 'REPAIR' && !target.retainedQuiz)
@@ -188,7 +228,9 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
               (retrySkill !== 'GRAMMAR' && retrySkill !== 'READING' && retrySkill !== 'LISTENING'))
           )
             throw new PreparationConflictError('The admitted quiz retry target changed.');
-          await regenerateCurrentClass(
+          await withClassPreparationUsage(
+            usageScope,
+            regenerateCurrentClass,
             target.classId,
             operation.userId,
             {
@@ -329,7 +371,9 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
           );
           return;
         }
-        const result = await createNextClass(
+        const result = await withClassPreparationUsage(
+          usageScope,
+          createNextClass,
           courseId,
           operation.userId,
           {
@@ -352,6 +396,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
           {
             deferAudio: operation.deferAudio,
             requirements: operation.requirements,
+            generationKey: operation.subscriptionReplayRoot ?? operationId,
             create: (data) =>
               sottoTransaction(
                 prisma,
@@ -388,6 +433,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
                     data: { adaptiveSeed },
                   });
                   await classPreparationGrant(database, operation).complete(operation.grant);
+                  if (replay) await clearPreparationAgentCalls(database, operation);
                   await classPreparationStore(database, courseId).transact((current) => {
                     if (!current || current.id !== operationId)
                       throw new PreparationConflictError();
@@ -406,6 +452,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
         if (result.kind !== 'created') {
           await sottoTransaction(prisma, async (database) => {
             await authorize(database);
+            if (replay) await clearPreparationAgentCalls(database, operation);
             await classPreparationGrant(database, operation).complete(operation.grant);
             await classPreparationStore(database, courseId).transact((current) => {
               if (!current || current.id !== operationId) throw new PreparationConflictError();

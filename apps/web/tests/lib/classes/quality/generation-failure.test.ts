@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '@/generated/prisma/client';
+import { AgentSubscriptionLimitError } from '@/lib/providers/agents/subscription-limit';
 import { SectionQualityError, captureBlindSectionFailure } from '@/lib/classes/section-quality';
 import {
   ReviewerProtocolError,
@@ -27,6 +28,14 @@ import { authenticReviewerProtocolEvidence } from '@/lib/classes/quality/private
 import { lessonFailureFixture } from './wire/failure-fixture';
 
 describe('terminal generation failure classification', () => {
+  it('keeps a wrapped subscription limit category without retaining provider text', () => {
+    const cause = new AgentSubscriptionLimitError('Private CLI diagnostic');
+    const error = new Error('Wrapped provider failure', { cause });
+    expect(captureGenerationFailure(error)).toEqual({ category: 'subscription_limit' });
+    expect(captureGenerationFailure(new Error('429 Too many requests'))).toEqual({
+      category: 'generation_failed',
+    });
+  });
   it('stores lesson explanations in the existing wire category without changing private review evidence', () => {
     const { failure, protocol } = lessonFailureFixture();
     const original = structuredClone(failure);

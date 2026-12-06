@@ -21,19 +21,23 @@ try {
         import {StartNextClass} from './apps/web/src/components/learn/StartNextClass';
         import styles from './apps/web/src/app/(dashboard)/learn/page.module.css';
         import './apps/web/src/styles/globals.css';
-        window.fetch=async(url,init)=>({
+        let scheduled=false;
+        window.fetch=async(url,init)=>{
+          if(init?.method==='POST') scheduled=true;
+          return {
           ok:true,status:init?.method==='POST'?202:200,
           json:async()=>init?.method==='POST'?{operationId:'layout-test'}:
-            url.includes('/generation')?{
+            url.includes('/generation')?(scheduled?{
               status:'GENERATING',operationId:'layout-test',lessonTitle:null,
               detail:'Scheduled for tomorrow',progress:0,currentStep:1,totalSteps:5,elapsedSeconds:null
-            }:{
+            }:{status:'IDLE'}):{
               operationId:'layout-test',aiProvider:'claude-code',aiModel:'claude-code:claude-sonnet-4-6#effort=high',
               availableAt:'2026-09-28T15:00:00.000Z',timeZone:'America/Bogota',
               maxProviderRequests:128,providerRequestsAdmitted:7,
               events:[{sequence:1,at:1790593200000,type:'provider_request_admitted'}]
             }
-        });
+          };
+        };
         createRoot(document.getElementById('root')).render(
           <main className={styles.root}>
             <div className={styles.courseCard}>
@@ -50,6 +54,7 @@ try {
       resolveDir: process.cwd(),
     },
     bundle: true,
+    define: { 'process.env.NODE_ENV': '"test"', 'process.env': '{}' },
     format: 'iife',
     platform: 'browser',
     jsx: 'automatic',
@@ -77,6 +82,8 @@ try {
     reducedMotion: 'reduce',
     timezoneId: 'Pacific/Auckland',
   });
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.route('**/*', (route) => route.abort());
   await page.setContent('<html><head></head><body><div id="root"></div></body></html>');
   await page.addStyleTag({ path: join(directory, 'bundle.css') });
@@ -100,6 +107,16 @@ try {
         );
     }
   };
+  const reserve = page.locator('summary').filter({ hasText: 'Subscription reserve' });
+  await reserve.waitFor({ timeout: 5_000 }).catch(async (error) => {
+    throw new Error(
+      `${error.message}\n${pageErrors.join('\n')}\n${await page.locator('body').innerText()}`
+    );
+  });
+  await reserve.click();
+  await page.getByLabel('Percent to leave available').fill('30');
+  await assertVisibleBounds('input, button, summary', true);
+  await reserve.click();
   await page.getByText('Prepare a class later', { exact: true }).click();
   await page.screenshot({ path: join(artifacts, 'schedule-375.png'), fullPage: true });
   await assertVisibleBounds('input, button, summary', true);

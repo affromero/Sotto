@@ -154,7 +154,7 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'OBJECTIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TITLE',
   ],
@@ -168,16 +168,20 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LEVEL',
     'NATIVE',
     'OBJECTIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TITLE',
   ],
-  'class/review-reading-vocabulary-counterfactual.md': ['LEVEL', 'REVIEW_SCHEMA', 'TARGET'],
+  'class/review-reading-vocabulary-counterfactual.md': [
+    'LEVEL',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
+    'TARGET',
+  ],
   'class/review-reading-vocabulary.md': [
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
   ],
   'class/review-teaching-content.md': [
@@ -185,7 +189,7 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TEACHING_REVIEW_ROLE',
   ],
@@ -193,16 +197,21 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TEACHING_REVIEW_ROLE',
   ],
-  'class/review-listening-passage.md': ['LANGUAGE_POLICY', 'LEVEL', 'REVIEW_SCHEMA', 'TARGET'],
+  'class/review-listening-passage.md': [
+    'LANGUAGE_POLICY',
+    'LEVEL',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
+    'TARGET',
+  ],
   'class/review-listening-teaching-content.md': [
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TEACHING_REVIEW_ROLE',
   ],
@@ -227,7 +236,7 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'SKILL',
     'TARGET',
   ],
@@ -567,7 +576,7 @@ describe('generation templates', () => {
       NATIVE: 'en',
       SKILL: 'LISTENING',
       LANGUAGE_POLICY: 'Use the target language for learner-visible content.',
-      REVIEW_SCHEMA: JSON.stringify(
+      OUTPUT_SCHEMA_INSTRUCTIONS: `\`\`\`json\n${JSON.stringify(
         sectionReviewSchema([
           {
             question: 'Was hat sie gemacht?',
@@ -577,7 +586,7 @@ describe('generation templates', () => {
             passageText: 'Sie hat gelesen.',
           },
         ]).schema
-      ),
+      )}\n\`\`\``,
     });
     const schema = JSON.parse(/```json\s*([\s\S]*?)\s*```/.exec(prompt)![1]);
     expect(schema.required).toContain('passageFindings');

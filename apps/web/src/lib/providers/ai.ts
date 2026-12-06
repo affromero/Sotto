@@ -2,6 +2,7 @@ import { abortable, interruptibleStream } from 'thesidedoor-core/runtime/stream'
 import { providerCompatibleConnection } from 'thesidedoor-core/providers/catalog';
 import { captureCompatibleModel } from 'thesidedoor-core/ai/providers';
 import { captureApiEndpoint, selectedApi } from '@/lib/providers/shared/api-selection';
+import { dispatchClassPreparationResponse } from '@/lib/classes/preparation/usage';
 import { moderateOrThrow, type ModerationPort } from '../moderation';
 import type { TokenUsage, ContentPart as SharedContentPart } from 'thesidedoor-core/ai';
 import { ProviderCleanupError } from 'thesidedoor-core/ai';
@@ -487,7 +488,10 @@ class ClaudeCodeLazyProvider implements AIProvider {
     opts?: AIOptions
   ): Promise<AIResponse> {
     const provider = await this.createProvider();
-    return provider.generateResponse(system, messages, opts);
+    return dispatchClassPreparationResponse(
+      { provider: 'claude-code', system, messages, options: opts },
+      () => provider.generateResponse(system, messages, opts)
+    );
   }
 
   streamResponse(
@@ -520,7 +524,10 @@ class CodexLazyProvider implements AIProvider {
     opts?: AIOptions
   ): Promise<AIResponse> {
     const provider = await this.createProvider();
-    return provider.generateResponse(system, messages, opts);
+    return dispatchClassPreparationResponse(
+      { provider: 'codex', system, messages, options: opts },
+      () => provider.generateResponse(system, messages, opts)
+    );
   }
 
   streamResponse(

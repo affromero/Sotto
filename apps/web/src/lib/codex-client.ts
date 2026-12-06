@@ -8,6 +8,10 @@ import {
   type CliOutputEvent,
 } from 'thesidedoor-core/runtime/cli';
 import { GenerationUsageError } from 'thesidedoor-core/ai/usage';
+import {
+  AgentSubscriptionLimitError,
+  reportsAgentSubscriptionLimit,
+} from './providers/agents/subscription-limit';
 import type { TokenUsage } from 'thesidedoor-core/ai';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -159,20 +163,25 @@ async function documentTransportArgs(opts: CodexOptions, host?: string): Promise
  * auth problems must say what to do (switch model / re-auth), not just dump
  * stderr.
  */
-function classifyCodexFailure(code: number | null, stderr: string): string {
+function classifyCodexFailure(code: number | null, stderr: string, cause?: unknown): Error {
   if (/rate.?limit|usage.?limit|too many requests|quota|429/i.test(stderr)) {
     const reset = stderr.match(/try again (?:at|in) ([^.\n]+)/i)?.[1];
-    return (
+    const message =
       'The Codex AI provider has hit its usage limit' +
       (reset ? ` (available again ${reset.trim()})` : '') +
-      '. Switch to another AI model in Settings, or try again later.'
-    );
+      '. Switch to another AI model in Settings, or try again later.';
+    return reportsAgentSubscriptionLimit(stderr)
+      ? new AgentSubscriptionLimitError(message, { cause })
+      : new Error(message, { cause });
   }
   if (/unauthorized|authentication|not logged in|401/i.test(stderr)) {
-    return 'The Codex AI provider is not authenticated. Re-connect Codex or switch to another AI model in Settings.';
+    return new Error(
+      'The Codex AI provider is not authenticated. Re-connect Codex or switch to another AI model in Settings.',
+      { cause }
+    );
   }
   // Real errors come last in stderr — the head is a version/session banner.
-  return `codex: exited with code ${code}: ${stderr.slice(-500)}`;
+  return new Error(`codex: exited with code ${code}: ${stderr.slice(-500)}`, { cause });
 }
 
 type Selection = ReturnType<typeof resolveSelection>;
@@ -499,7 +508,7 @@ async function* runCodexProcess(
     yield* observe(decoder.finish());
     if (!cleanupConfirmed())
       throw new CodexCleanupError('Remote Codex output schema cleanup could not be confirmed');
-    if (terminalFailure) throw new Error(classifyCodexFailure(1, diagnostic()));
+    if (terminalFailure) throw classifyCodexFailure(1, diagnostic());
     if (!produced && !output) throw new Error('codex: no output produced (empty response)');
   } catch (error) {
     if (!finished) {
@@ -520,13 +529,13 @@ async function* runCodexProcess(
     }
     let reported = error;
     if (error instanceof ProcessExecutionError && error.code === 'exit_failed')
-      reported = new Error(classifyCodexFailure(error.exitCode, diagnostic()), { cause: error });
+      reported = classifyCodexFailure(error.exitCode, diagnostic(), error);
     if (error instanceof ProcessExecutionError && error.code === 'start_failed')
       reported = new Error("codex: failed to spawn. Is the 'codex' CLI installed?", {
         cause: error,
       });
     if (error instanceof CliProtocolError && diagnostic() !== '(no output)')
-      reported = new Error(classifyCodexFailure(1, diagnostic()), { cause: error });
+      reported = classifyCodexFailure(1, diagnostic(), error);
     const neverStarted =
       error instanceof ProcessExecutionError &&
       (error.code === 'start_failed' || error.code === 'busy');

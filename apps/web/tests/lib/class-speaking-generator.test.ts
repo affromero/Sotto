@@ -122,7 +122,8 @@ vi.mock('@/lib/learning-ai', () => ({
   }),
 }));
 
-vi.mock('@/lib/providers/ai-registry', () => ({
+vi.mock('@/lib/providers/ai-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/providers/ai-registry')>()),
   getAiProviderMeta: (...args: unknown[]) => mockGetAiProviderMeta(...args),
 }));
 

@@ -212,9 +212,16 @@ suite('owner model testing with canonical credentials and actual provider transp
       code: 'PROVIDER_CREDITS_EXHAUSTED',
       error: expect.stringContaining('Insufficient API credit'),
     });
-    const free = await route.POST(
-      request({ type: 'tts', provider: 'fish', model: 's2.1-pro-free' })
-    );
+    const currentTime = new Date();
+    const free = await (async () => {
+      vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+      try {
+        return await route.POST(request({ type: 'tts', provider: 'fish', model: 's2.1-pro-free' }));
+      } finally {
+        vi.setSystemTime(currentTime);
+        vi.useRealTimers();
+      }
+    })();
     expect(await free.json()).toMatchObject({
       success: true,
       audioData: expect.stringContaining('data:audio/mpeg;base64,'),

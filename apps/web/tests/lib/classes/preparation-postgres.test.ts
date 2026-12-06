@@ -37,6 +37,7 @@ import {
 import { classPreparationGrant } from '@/lib/classes/preparation-grant';
 import { registerPreparationFailureTests } from './quality/preparation-failure-cases';
 import { registerLearningFailureWireTests } from './quality/wire/preparation-failure-cases';
+import { registerSubscriptionReplayTests } from './preparation/subscription-replay-cases';
 import { registerQuizRetryAdmissionTests } from './quiz-retry/admission-cases';
 import { registerDocumentRequestTests } from './preparation/document-request-cases';
 import { registerTerminalCleanupTests } from './preparation/terminal-cleanup-cases';
@@ -172,6 +173,7 @@ suite('durable preparation admission and provider accounting', () => {
   registerPreparationFailureTests(() => ({ instance, courseId, execution, running, lesson }));
   registerPreparationDiagnosticTests(() => ({ instance, courseId, execution, lesson }));
   registerLearningFailureWireTests(() => ({ instance, courseId, execution, running, lesson }));
+  registerSubscriptionReplayTests(() => ({ instance, courseId, execution, lesson }));
   registerQuizRetryAdmissionTests(() => ({ instance, courseId, execution, lesson, queuedJob }));
   registerDocumentRequestTests(() => ({ instance, courseId, execution, running }));
   registerTerminalCleanupTests(() => ({ instance, courseId, execution, running, lesson }));

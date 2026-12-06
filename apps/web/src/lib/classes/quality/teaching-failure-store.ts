@@ -163,7 +163,22 @@ export async function readLearningFailure(
 }
 
 /** Only static text crosses the learner API. Private evidence never participates in serialization. */
+export function isLearningSubscriptionFailure(failure: LearningFailure) {
+  return (
+    failure.category === 'subscription_limit' ||
+    failure.stages?.some((stage) => stage.category === 'subscription_limit') === true
+  );
+}
+
 export function learningFailureReason(failure: LearningFailure) {
+  const pause =
+    failure.subscriptionPause ??
+    failure.stages?.find((stage) => stage.subscriptionPause)?.subscriptionPause;
+  if (pause?.reason === 'unavailable')
+    return 'Sotto could not verify your subscription usage. Check your provider’s usage and sign-in status.';
+  if (pause?.reason === 'reserve') return 'Class preparation reached your subscription reserve.';
+  if (isLearningSubscriptionFailure(failure))
+    return 'Your AI subscription reached a usage limit. Check your provider’s usage page for the reset time.';
   if (['teaching_rejected', 'review_protocol', 'section_quality'].includes(failure.category))
     return 'The generated lesson did not pass teaching review. You can start a new attempt.';
   if (failure.category === 'database_conflict')

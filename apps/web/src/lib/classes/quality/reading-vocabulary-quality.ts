@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { structuredOutputInstructions } from '../../providers/ai-registry';
 import type { CapturedLearningAi } from '../../learning-ai';
 import type { AIProvider } from '../../providers/ai';
 import { classLanguagePolicy } from '../class-language-policy';
@@ -87,12 +88,15 @@ export async function reviewReadingVocabularyContent(options: {
     jsonSchema,
     variables: {
       LEVEL: options.level,
+      OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+        options.ai.provider,
+        jsonSchema.schema
+      ),
       NATIVE: options.nativeLang,
       TARGET: options.targetLang,
       LANGUAGE_POLICY: options.sourceVocabulary
         ? 'Imported excerpts and their source labels retain their original languages. Review only the target-language lexical unit and its native-language dictionary meaning; these source quotations are not newly authored learner-visible class explanations.'
         : classLanguagePolicy(options),
-      REVIEW_SCHEMA: JSON.stringify(jsonSchema.schema),
     },
   });
   let parsed: z.infer<typeof verdictSchema>;

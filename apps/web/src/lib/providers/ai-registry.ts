@@ -81,7 +81,7 @@ export interface AiProviderMeta {
   getApiKeyUrl: string;
   models: AiModelOption[];
   /** Provider features that Sotto's current transport can actually deliver. */
-  capabilities?: { web: boolean; vision: boolean };
+  capabilities?: { web: boolean; vision: boolean; nativeJsonSchema?: boolean };
   auth: {
     fields: AiProviderAuthField[];
   };
@@ -135,7 +135,7 @@ const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     defaultModel: 'codex',
     getApiKeyUrl: aiCredentialForm('codex').getApiKeyUrl,
     models: modelPresets('codex'),
-    capabilities: { web: true, vision: true },
+    capabilities: { web: true, vision: true, nativeJsonSchema: true },
     auth: {
       fields: aiCredentialForm('codex').fields,
     },
@@ -358,6 +358,12 @@ export function getAiProviderIdsWithPricing(): AiProviderId[] {
 
 export function isValidAiProviderId(id: string): id is AiProviderId {
   return Object.hasOwn(AI_PROVIDERS, id);
+}
+
+export function structuredOutputInstructions(provider: string, schema: Record<string, unknown>) {
+  if (isValidAiProviderId(provider) && AI_PROVIDERS[provider].capabilities?.nativeJsonSchema)
+    return 'Use the supplied structured output schema.';
+  return `Required output JSON Schema:\n\n\`\`\`json\n${JSON.stringify(schema)}\n\`\`\``;
 }
 
 /**

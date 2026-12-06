@@ -1231,11 +1231,26 @@ model Course {
   levelCompletions LearningLevelCompletion[]
   objectiveStates  LearnerObjectiveState[]
   observations     LearningObservation[]
+  preparationAgentCalls ClassPreparationAgentCall[]
 
   @@unique([userId, nativeLang, targetLang]) // one course per user per language pair
   @@unique([id, userId])
   @@index([userId])
   @@index([curriculumId])
+}
+
+model ClassPreparationAgentCall {
+  courseId   String
+  rootId     String
+  requestKey String
+  operationId String
+  accountBinding String
+  response   Json?
+  createdAt  DateTime @default(now())
+  course     Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, rootId, requestKey])
+  @@index([courseId, createdAt])
 }
 
 // Snapshot of the adaptive placement test that assigned a course's start level.

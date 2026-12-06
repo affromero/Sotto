@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defaultAutoModelConfig, getAutoModelConfig } from '@/lib/auto-model-config';
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
@@ -9,7 +12,7 @@ import {
   formatUsageDuration,
   getAgentUsageStatus,
   parseCartesiaCreditUsagePayload,
-  parseClaudeUsageHeaders,
+  parseClaudeUsagePayload,
   parseCodexUsagePayload,
   parseElevenLabsSubscriptionPayload,
   resolveCartesiaBillingWindow,
@@ -155,22 +158,111 @@ describe('agent-usage helpers', () => {
     expect(formatUsageDuration(190_800)).toBe('2d05h');
   });
 
-  it('parses Claude OAuth rate-limit headers into 5h and weekly windows', () => {
+  it('reads the reported Claude account and model-specific windows', () => {
     const now = new Date('2026-06-27T10:00:00.000Z');
-    const headers = new Headers({
-      'anthropic-ratelimit-unified-5h-utilization': '0.42',
-      'anthropic-ratelimit-unified-5h-reset': String(now.getTime() / 1000 + 7_200),
-      'anthropic-ratelimit-unified-7d-utilization': '0.77',
-      'anthropic-ratelimit-unified-7d-reset': String(now.getTime() / 1000 + 190_800),
-    });
-
-    const windows = parseClaudeUsageHeaders(headers, now);
+    const weeklyReset = '2026-06-29T15:00:00.000Z';
+    const { windows } = parseClaudeUsagePayload(
+      {
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 42, resets_at: '2026-06-27T12:00:00.000Z' },
+          seven_day: { utilization: 77, resets_at: weeklyReset },
+          model_scoped: [{ display_name: 'Fable', utilization: 51, resets_at: weeklyReset }],
+          extra_usage: { utilization: 100 },
+        },
+      },
+      now
+    );
 
     expect(windows).toMatchObject([
       { label: '5h', usedPercent: 42, remainingPercent: 58, resetIn: '2h00m' },
       { label: 'Wk', usedPercent: 77, remainingPercent: 23 },
+      { label: 'Fable Wk', usedPercent: 51, remainingPercent: 49 },
     ]);
     expect(windows[1].resetIn).toBe('Jun 29');
+  });
+
+  it('checks Claude allowance without a model turn or a refresh credential', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'sotto-claude-usage-test-'));
+    const marker = join(directory, 'workspace');
+    const credentials = join(directory, '.credentials.json');
+    const { resetClaudeRuntimeForTests } = await import('@/lib/agent-credentials/claude-shared');
+    const { getClaudeUsageProvider: lookup, resetClaudeUsageCacheForTests } = await vi.importActual<
+      typeof import('@/lib/agent-usage/providers/claude-code')
+    >('@/lib/agent-usage/providers/claude-code');
+    try {
+      resetClaudeRuntimeForTests();
+      vi.stubEnv('PATH', directory);
+      vi.stubEnv('CLAUDE_HOME', directory);
+      vi.stubEnv('ANTHROPIC_API_KEY', 'synthetic-platform-key');
+      vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'synthetic-other-account');
+      vi.stubEnv(
+        'CLAUDE_CODE_CREDENTIALS_JSON',
+        JSON.stringify({ claudeAiOauth: { accessToken: 'stale-seed', refreshTokenExpiresAt: 1 } })
+      );
+      await writeFile(
+        credentials,
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: 'synthetic-access',
+            refreshToken: 'synthetic-refresh',
+            refreshTokenExpiresAt: 2,
+          },
+        })
+      );
+      await writeFile(
+        join(directory, 'claude'),
+        `#!${process.execPath}
+const fs = require('node:fs');
+const state = process.env.CLAUDE_CONFIG_DIR;
+if (process.env.HOME !== state || process.env.ANTHROPIC_API_KEY ||
+    process.env.CLAUDE_CODE_OAUTH_TOKEN) process.exit(1);
+fs.writeFileSync(${JSON.stringify(marker)}, state);
+const oauth = JSON.parse(fs.readFileSync(state + '/.credentials.json', 'utf8')).claudeAiOauth;
+if (oauth.accessToken !== 'synthetic-access' || 'refreshToken' in oauth) process.exit(1);
+let input = '';
+process.stdin.on('data', (part) => input += part);
+process.stdin.on('end', () => {
+  const event = JSON.parse(input);
+  if (event.type !== 'control_request' || event.request.subtype !== 'get_usage' ||
+      event.request.skip_behaviors !== true) process.exit(1);
+  console.log('fixture startup notice');
+  console.log(JSON.stringify({ type: 'control_response', response: {
+    subtype: 'success', request_id: event.request_id,
+    response: { rate_limits_available: true, rate_limits: { seven_day: { utilization: 23 } } }
+  }}));
+});
+`,
+        { mode: 0o700 }
+      );
+      const provider = await lookup({
+        userId: 'fixture-recipient',
+        authorize: async () => ({ userId: 'fixture-recipient' }),
+      });
+      expect(provider).toMatchObject({
+        status: 'ready',
+        windows: [{ label: 'Wk', usedPercent: 23 }],
+      });
+      const workspace = await readFile(marker, 'utf8');
+      await expect(readFile(join(workspace, '.credentials.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await writeFile(
+        credentials,
+        JSON.stringify({ claudeAiOauth: { accessToken: 'expired', expiresAt: 1 } })
+      );
+      expect(
+        await lookup({
+          userId: 'fixture-recipient',
+          authorize: async () => ({ userId: 'fixture-recipient' }),
+        })
+      ).toMatchObject({ status: 'action_required', windows: [] });
+    } finally {
+      vi.unstubAllEnvs();
+      resetClaudeRuntimeForTests();
+      resetClaudeUsageCacheForTests();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('parses Codex usage windows and unlimited credits', () => {
@@ -203,6 +295,41 @@ describe('agent-usage helpers', () => {
       { label: '5h', usedPercent: 84, remainingPercent: 16, resetIn: '1h00m' },
       { label: 'Wk', usedPercent: 17, remainingPercent: 83 },
     ]);
+  });
+
+  it('keeps a reported zero and omits missing or expired subscription meters', () => {
+    const now = new Date('2026-06-27T10:00:00.000Z');
+    const payload = {
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: null,
+        seven_day: { utilization: 0, resets_at: '2026-06-26T10:00:00.000Z' },
+      },
+    };
+    expect(parseClaudeUsagePayload(payload, now)).toEqual({ windows: [], incomplete: true });
+    payload.rate_limits.seven_day.resets_at = '2026-06-28T10:00:00.000Z';
+    expect(parseClaudeUsagePayload(payload, now)).toMatchObject({
+      windows: [{ label: 'Wk', usedPercent: 0 }],
+      incomplete: false,
+    });
+    expect(parseClaudeUsagePayload({ ...payload, rate_limits_available: false }, now)).toEqual({
+      windows: [],
+      incomplete: true,
+    });
+
+    const result = parseCodexUsagePayload(
+      {
+        rate_limit: {
+          primary_window: { limit_window_seconds: 18_000 },
+          secondary_window: { limit_window_seconds: 604_800, used_percent: 0 },
+        },
+        additional_rate_limits: [
+          { limit_name: 'Spark', rate_limit: { primary_window: { limit_window_seconds: 18_000 } } },
+        ],
+      },
+      now
+    );
+    expect(result.windows).toMatchObject([{ label: 'Wk', usedPercent: 0 }]);
   });
 
   it('parses Codex model-specific additional rate limits', () => {

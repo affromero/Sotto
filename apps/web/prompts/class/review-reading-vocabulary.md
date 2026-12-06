@@ -11,8 +11,6 @@ Options that contrast several facts may allow a learner to select the supported 
 Apply the class language policy only to the embedded passage, questions, options and explanations, never to dictionary metadata:
 {{LANGUAGE_POLICY}}
 
-Metadata feedback entries have at most 300 characters, with at most six entries per word. Association reasoning is a nonempty evidence summary of at most 300 characters. Required JSON Schema:
+Metadata feedback entries have at most 300 characters, with at most six entries per word. Association reasoning is a nonempty evidence summary of at most 300 characters.
 
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

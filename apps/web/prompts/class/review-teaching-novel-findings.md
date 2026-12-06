@@ -30,8 +30,4 @@ Trusted lesson title: {{TITLE}}
 Trusted lesson objective: {{OBJECTIVE}}
 Trusted grammar focus: {{GRAMMAR_POINTS}}
 
-Required JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

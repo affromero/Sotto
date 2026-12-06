@@ -57,8 +57,4 @@ The server's criticAssignment is [0]: the critic reviewed only the passage. Ques
 
 Return criticDecisions and newFindings for every item, and passageWitness for item 0. Supporting a criticism retains its complete finding unchanged; do not duplicate it in newFindings. Discover missed defects independently and report up to three newFindings. Each new finding contains sourcePartIndex, issue, rule, defect and remedy. Select that item's exact string-leaf sourcePartIndex; source parts are anchors, while full content remains authoritative. Issue is incorrect, unnatural, unsupported, infeasible, level or uncertain. Rule is at most 80 characters; defect at most 120. Remedy contains kind correction or counterexample and concrete text of at most 120 characters. Unresolved uncertainty about actual content requires an uncertain finding with a concrete remedy. An acceptable item dismisses all criticisms, has newFindings=[] and no contradicted or uncertain assessment. The application derives rejection and feedback from retained findings and final negative assessments. Any retained defect blocks publication. Do not return separate acceptable, issues or feedback fields. Only adjudicated findings and the independently validated final witness control publication or bounded repair.
 
-Required JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

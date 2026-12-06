@@ -37,6 +37,9 @@ export function preparationProgress(
     sections: [],
     timeZone: operation.timeZone,
     maxProviderRequests: operation.maxProviderRequests,
+    ...(operation.subscriptionReservePercent === undefined
+      ? {}
+      : { subscriptionReservePercent: operation.subscriptionReservePercent }),
     requestBudgetScope: operation.maxProviderRequests === null ? null : 'parent-preparation',
     aiProvider: operation.selection.provider,
     aiModel: operation.selection.model,

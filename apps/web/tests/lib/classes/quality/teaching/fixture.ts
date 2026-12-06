@@ -24,3 +24,18 @@ export const intro = {
   ],
   tips: ['Name the transport.'],
 };
+
+export function quotedExample(example: (typeof intro.examples)[number]) {
+  return { ...example, note: `„${example.target}“: ${example.note}` };
+}
+
+export const rejected = {
+  items: [
+    {
+      index: 0,
+      acceptable: false,
+      issues: ['unnatural'],
+      feedback: ['The example uses the wrong auxiliary for movement.'],
+    },
+  ],
+};
