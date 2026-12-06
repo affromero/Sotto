@@ -7,6 +7,7 @@ import type { Job } from 'bullmq';
 import { expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@/generated/prisma/client';
 import { readPreparationActivity, requestClassPreparation } from '@/lib/classes/preparation';
+import { subscriptionReserveStop } from '@/lib/classes/preparation/subscription-reserve';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
 import { getAgentProviderForModelId } from '@/lib/agent-models/id';
@@ -25,6 +26,8 @@ vi.mock('@/lib/prisma', async () => {
 });
 
 const benchmarkModel = process.env.SOTTO_SUBSCRIPTION_BENCHMARK_MODEL;
+const reservePercent = 30;
+const maxResumeChecks = 12;
 
 it.runIf(Boolean(benchmarkModel))(
   'measures two consecutive German classes with subscription speech disabled',
@@ -86,15 +89,19 @@ it.runIf(Boolean(benchmarkModel))(
       for (const [index, lesson] of benchmarkLessons.entries()) {
         const before = await meter();
         const initial = await requestClassPreparation(course.id, execution, {
-          subscriptionReservePercent: 30,
+          subscriptionReservePercent: reservePercent,
         });
         const operationIds = [initial.id];
         const started = performance.now();
         let activity = await run(initial.id);
-        if (activity?.canResume) {
+        for (let check = 0; activity?.canResume && check < maxResumeChecks; check += 1) {
           await setTimeout(5_000);
+          const status = await lookup(execution, { fresh: true });
+          const stop = subscriptionReserveStop(status, benchmarkModel, reservePercent);
+          if (stop?.reason === 'reserve') break;
+          if (stop) continue;
           const resumed = await requestClassPreparation(course.id, execution, {
-            resumeOperationId: initial.id,
+            resumeOperationId: activity.operationId,
           });
           operationIds.push(resumed.id);
           activity = await run(resumed.id);
