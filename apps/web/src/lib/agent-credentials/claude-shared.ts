@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { logger } from '../logger';
 import { supersedesCredentials } from './index';
@@ -49,10 +50,9 @@ export function getClaudeSharedCredentialsPath(): string | null {
     return null;
   }
 
-  const credsPath = join(
-    /* turbopackIgnore: true */ claudeHome || '/tmp/claude-runtime/.claude',
-    '.credentials.json'
-  );
+  const credentialsDirectory =
+    claudeHome || mkdtempSync(/* turbopackIgnore: true */ join(tmpdir(), 'sotto-claude-runtime-'));
+  const credsPath = join(/* turbopackIgnore: true */ credentialsDirectory, '.credentials.json');
   if (credsJson) {
     try {
       seedSharedCredentials(credsPath, credsJson);

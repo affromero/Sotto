@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultAutoModelConfig, getAutoModelConfig } from '@/lib/auto-model-config';
@@ -180,6 +180,28 @@ describe('agent-usage helpers', () => {
       { label: 'Fable Wk', usedPercent: 51, remainingPercent: 49 },
     ]);
     expect(windows[1].resetIn).toBe('Jun 29');
+  });
+
+  it('keeps a Claude credential seed in a private directory without a configured home', async () => {
+    const { getClaudeSharedCredentialsPath, resetClaudeRuntimeForTests } =
+      await import('@/lib/agent-credentials/claude-shared');
+    const seed = JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-access' } });
+    let directory: string | undefined;
+    try {
+      resetClaudeRuntimeForTests();
+      vi.stubEnv('CLAUDE_HOME', undefined);
+      vi.stubEnv('CLAUDE_CODE_CREDENTIALS_JSON', seed);
+      const path = getClaudeSharedCredentialsPath();
+      if (!path) throw new Error('Expected a credentials file');
+      directory = join(path, '..');
+      expect((await stat(directory)).mode & 0o777).toBe(0o700);
+      expect(await readFile(path, 'utf8')).toBe(seed);
+      expect(getClaudeSharedCredentialsPath()).toBe(path);
+    } finally {
+      if (directory) await rm(directory, { recursive: true, force: true });
+      resetClaudeRuntimeForTests();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('checks Claude allowance without a model turn or a refresh credential', async () => {
