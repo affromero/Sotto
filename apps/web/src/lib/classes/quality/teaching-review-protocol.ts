@@ -76,7 +76,27 @@ const unitAccountLimitSchemaIssue = z
     maxChars: z.number().int().positive(),
   })
   .strict();
-const schemaIssueSchema = z.union([meaningDifferenceSchemaIssue, unitAccountLimitSchemaIssue]);
+const findingPrefix = [
+  z.literal('items'),
+  z.number().int().nonnegative(),
+  z.enum(['findings', 'newFindings']),
+  z.number().int().nonnegative(),
+] as const;
+const findingTextLimitSchemaIssue = z
+  .object({
+    path: z.union([
+      z.tuple([...findingPrefix, z.enum(['rule', 'defect'])]),
+      z.tuple([...findingPrefix, z.literal('remedy'), z.literal('text')]),
+    ]),
+    rule: z.literal('Shorten this finding field to its schema limit.'),
+    maxChars: z.union([z.literal(80), z.literal(120)]),
+  })
+  .strict();
+const schemaIssueSchema = z.union([
+  meaningDifferenceSchemaIssue,
+  unitAccountLimitSchemaIssue,
+  findingTextLimitSchemaIssue,
+]);
 
 export const reviewerProtocolDiagnosticSchema = z
   .object({
@@ -258,7 +278,8 @@ export type TeachingReviewPacket = {
 function parseReview<T>(content: string, schema: z.ZodType<T>): T {
   let value: unknown;
   try {
-    value = JSON.parse(content);
+    const envelope = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(content.trim());
+    value = JSON.parse(envelope?.[1] ?? content);
   } catch {
     throw invalidResponse('invalid_json', 'response');
   }
@@ -288,6 +309,12 @@ function parseReview<T>(content: string, schema: z.ZodType<T>): T {
           candidate = {
             path: [...issue.path.slice(0, 4), Number(issue.path[4])],
             rule: listeningUnitAccountLimitRule,
+            maxChars: issue.maximum,
+          };
+        } else if (issue.code === 'too_big' && issue.origin === 'string') {
+          candidate = {
+            path: issue.path,
+            rule: 'Shorten this finding field to its schema limit.',
             maxChars: issue.maximum,
           };
         } else continue;
