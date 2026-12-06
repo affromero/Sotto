@@ -504,6 +504,14 @@ describe('class teaching', () => {
       );
       const [system, , options] = boundary.author.mock.calls[0];
       expect(system).toContain('Explain each clause using its own verb.');
+      expect(system).toContain('label the options separately from the command sentences');
+      expect(system).toContain(
+        'Limit that rule to two-way prepositions: „zu“ takes the dative even for a destination.'
+      );
+      expect(system).toContain(
+        'Never claim that routes or destinations take the accusative in general.'
+      );
+      expect(system).toContain('Quote standalone word forms when explaining a transformation');
       expect(system).toContain(
         'In guided practice, ask the learner to give directions to the same destination on foot and by public transport.'
       );
