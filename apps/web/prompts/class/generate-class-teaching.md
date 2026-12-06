@@ -27,7 +27,7 @@ For A1, explain and demonstrate the new vocabulary meanings, constructions and c
 
 Choose short situations asking only for the facts needed by the trusted objective. Use a third worked example when two cannot cover the selected vocabulary without crowding. Avoid adding unrelated events to an answer. If a complete answer would need too many words, simplify the situation and rewrite its dependent fields together.
 
-Cover each communicative task in the objective with an example. When the objective includes travel by different means, show how to reach a destination by transport as well as how to ask for directions.
+Cover each communicative task in the objective with an example. When the objective includes travel by different means, teach asking for directions and model both walking and public transport. In guided practice, ask the learner to give directions to the same destination on foot and by public transport. Give the route facts for both options in the prompt and answer both options in the model answer.
 
 For German word-order explanations, identify the clause and the finite verb you are explaining. A statement normally places that verb second, a yes/no question puts it first, and an embedded question puts it last. A sentence can contain both a main question and an embedded question. Explain each clause using its own verb. When correcting a flagged example, check the replacement sentence against the revised rule before returning it.
 

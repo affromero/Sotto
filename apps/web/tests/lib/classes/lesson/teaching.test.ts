@@ -496,7 +496,7 @@ describe('class teaching', () => {
     );
   });
 
-  it('sends the teaching schema once and explains German rules by clause', async () => {
+  it('sends the schema once with guidance for German clause order and travel practice', async () => {
     boundary.provider = 'codex';
     try {
       await expect(generateClassTeaching({ ...params, targetLang: 'de' })).resolves.toEqual(
@@ -504,6 +504,9 @@ describe('class teaching', () => {
       );
       const [system, , options] = boundary.author.mock.calls[0];
       expect(system).toContain('Explain each clause using its own verb.');
+      expect(system).toContain(
+        'In guided practice, ask the learner to give directions to the same destination on foot and by public transport.'
+      );
       expect(system).not.toContain(JSON.stringify(options.jsonSchema.schema));
       expect(options.jsonSchema.name).toBe('class_teaching_generation');
     } finally {
