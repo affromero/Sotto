@@ -275,11 +275,15 @@ export type TeachingReviewPacket = {
   novelFindingCorroboration?: z.infer<typeof teachingNovelFindingProofSchema>;
 };
 
+export function unwrapTeachingReviewJson(content: string): string {
+  const envelope = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(content.trim());
+  return envelope?.[1] ?? content;
+}
+
 function parseReview<T>(content: string, schema: z.ZodType<T>): T {
   let value: unknown;
   try {
-    const envelope = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(content.trim());
-    value = JSON.parse(envelope?.[1] ?? content);
+    value = JSON.parse(unwrapTeachingReviewJson(content));
   } catch {
     throw invalidResponse('invalid_json', 'response');
   }

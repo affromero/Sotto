@@ -113,7 +113,7 @@ import {
   listeningNarrativeWitnessFixture,
 } from '../../../listening/witness-fixture';
 
-it('settles the usage write before returning a completed teaching review', async () => {
+it('settles usage and unwraps a completed review before handing it to the caller', async () => {
   const started = Promise.withResolvers<void>();
   const write = Promise.withResolvers<void>();
   vi.mocked(logUsage).mockImplementationOnce(async () => {
@@ -128,9 +128,12 @@ it('settles the usage write before returning a completed teaching review', async
     },
     userId: 'fixture',
     provider: {
-      async generateResponse() {
+      async generateResponse(system) {
+        expect(system).toContain(
+          'Aim for 60 characters for a rule and 90 characters for a defect, remedy or reason.'
+        );
         return {
-          content: 'completed review',
+          content: '\`\`\`json\n{"items":[]}\n\`\`\`',
           model: 'captured-luna',
           inputTokens: 0,
           outputTokens: 0,
@@ -155,7 +158,7 @@ it('settles the usage write before returning a completed teaching review', async
     expect(completed).toBe(false);
   } finally {
     write.resolve();
-    await expect(review).resolves.toBe('completed review');
+    await expect(review).resolves.toBe('{"items":[]}');
   }
 });
 
