@@ -148,6 +148,8 @@ All endpoints require the current learner's authority. Preparation uses the exis
 
 ### German A2 teaching benchmark
 
+See the [benchmark README](../apps/web/tests/lib/classes/preparation/benchmark/README.md) for setup, model IDs, and scoring instructions.
+
 The `de-a2-teaching-v1` dataset uses two shipped German lessons for English speakers. The review criteria stay outside the model prompt. They use CEFR A2 travel and directions descriptors and German grammar references from the Leibniz Institute for the German Language. The case criteria are original Sotto text. [CEFR descriptors](https://www.coe.int/en/web/common-european-framework-reference-languages/cefr-descriptors-search) · [German sentence types](https://grammis.ids-mannheim.de/progr%40mm/6861) · [Indirect questions](https://grammis.ids-mannheim.de/systematische-grammatik/2019) · [Two-way prepositions](https://grammis.ids-mannheim.de/progr%40mm/6858)
 
 | Case                      | What to review                                                                                                                                                      |
@@ -168,16 +170,20 @@ Save the JSON output and commit SHA. Each case records requests, available token
 
 ### Internal results
 
-These observations were recorded on December 6, 2026. The early runs used the shipped lessons before the versioned dataset was added. Models and efforts absent from the table are untested for this benchmark.
+Dates are UTC. The early runs used the shipped lessons before the versioned dataset was added. An entry with a rolling model alias names the requested selection. Models and efforts absent from the table are untested for this benchmark. [Current Claude model names](https://platform.claude.com/docs/en/models/overview)
 
-| Model                  | Run                    | Result                                                                     | Requests | Reported input / output tokens |
-| ---------------------- | ---------------------- | -------------------------------------------------------------------------- | -------: | -----------------------------: |
-| Codex Luna             | Full class, home       | Completed                                                                  |       28 |               689,745 / 10,556 |
-| Codex Luna             | Full class, directions | Teaching rejected                                                          |       13 |                319,485 / 4,114 |
-| Codex Terra 6.1 medium | Teaching, directions   | Draft and repair rejected                                                  |        6 |                161,803 / 2,821 |
-| Codex Terra 6.1 high   | Teaching, directions   | Production gate passed after repair. Guided practice covered walking only. |        6 |                162,898 / 2,834 |
-| Claude Opus medium     | Live admission         | Usage meter unavailable                                                    |        0 |                          0 / 0 |
-| Claude Fable high      | Live admission         | Usage meter unavailable                                                    |        0 |                          0 / 0 |
+The Haiku and Sonnet directions runs used commit `f95e0be9d` and a 30% reserve. The Terra directions runs used a 15% test reserve. The figures are provider-reported token counts. Compare each model's counts within the same benchmark and settings.
+
+| Tested     | Requested model                               | Run                    | Result                                                                           | Requests | Reported input / output tokens |
+| ---------- | --------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------- | -------: | -----------------------------: |
+| 2026-12-06 | `codex:gpt-6-luna`                            | Full class, home       | Completed                                                                        |       28 |               689,745 / 10,556 |
+| 2026-12-06 | `codex:gpt-6-luna`                            | Full class, directions | Teaching rejected                                                                |       13 |                319,485 / 4,114 |
+| 2026-12-06 | `codex:gpt-6.1-terra#effort=medium`           | Teaching, directions   | Draft and repair rejected                                                        |        6 |                161,803 / 2,821 |
+| 2026-12-06 | `codex:gpt-6.1-terra#effort=high`             | Teaching, directions   | Production gate passed after repair. Guided practice covered walking only.       |        6 |                162,898 / 2,834 |
+| 2026-12-06 | `claude-code:claude-haiku-5-5#effort=medium`  | Teaching, directions   | Adjudicator response failed validation                                           |        4 |                53,043 / 27,370 |
+| 2026-12-06 | `claude-code:claude-sonnet-5-5#effort=medium` | Teaching, directions   | Production gate passed on the first draft. Guided practice covered walking only. |        3 |                 31,842 / 5,217 |
+| 2026-12-06 | `claude-code:opus#effort=medium`              | Live admission         | Usage meter unavailable                                                          |        0 |                          0 / 0 |
+| 2026-12-06 | `claude-code:fable#effort=high`               | Live admission         | Usage meter unavailable                                                          |        0 |                          0 / 0 |
 
 ### Full-class benchmark
 
