@@ -13,4 +13,6 @@ Apply the class language policy only to the embedded passage, questions, options
 
 Metadata feedback entries have at most 300 characters, with at most six entries per word. Association reasoning is a nonempty evidence summary of at most 300 characters.
 
+Finish reviewing and checking every item before producing the response. Verify that each metadata verdict agrees with its issues and feedback. Return exactly one final JSON object, from the opening brace to the closing brace. Keep draft verdicts, corrections and explanatory prose out of the response.
+
 {{OUTPUT_SCHEMA_INSTRUCTIONS}}

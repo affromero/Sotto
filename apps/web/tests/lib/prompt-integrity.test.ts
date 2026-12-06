@@ -569,6 +569,20 @@ describe('shared fragment content', () => {
 });
 
 describe('generation templates', () => {
+  it('teaches separable command forms before guided practice asks for them', () => {
+    const prompt = readFileSync(join(PROMPTS_DIR, 'class/generate-class-teaching.md'), 'utf-8');
+    expect(prompt).toContain('explain where its prefix goes in a different worked example first');
+    expect(prompt).toContain('use a simpler command in the guided task');
+  });
+
+  it('requests one finalized reading vocabulary verdict', () => {
+    const prompt = readFileSync(join(PROMPTS_DIR, 'class/review-reading-vocabulary.md'), 'utf-8');
+    expect(prompt).toContain(
+      'Verify that each metadata verdict agrees with its issues and feedback.'
+    );
+    expect(prompt).toContain('Return exactly one final JSON object');
+  });
+
   it('keeps counterfactual reasoning inside the review JSON', () => {
     const prompt = readFileSync(
       join(PROMPTS_DIR, 'class/review-reading-vocabulary-counterfactual.md'),
@@ -591,6 +605,8 @@ describe('generation templates', () => {
       'If the only useful hint would reveal that form, set guidance to null.'
     );
     expect(prompt).toContain('Apply this check to replacements as well as first drafts.');
+    expect(prompt).toContain('only if the reviewed lesson teaches the ending needed');
+    expect(prompt).toContain('simplify the native-language sentence');
   });
 
   it('renders required bounded passage evidence beside the listening review task', () => {

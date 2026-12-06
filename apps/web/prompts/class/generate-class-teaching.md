@@ -33,6 +33,8 @@ For German word-order explanations, identify the clause and the finite verb you 
 
 When a model answer is supposed to demonstrate a formal German command, start the command with the verb, followed by „Sie“. For example, „Gehen Sie zu Fuß …“ is a command; „Zu Fuß gehen Sie …“ has verb-second word order. If comparing travel modes, label the options separately from the command sentences.
 
+Before guided practice, explicitly teach any new construction the learner must produce. If a German command needs a separable verb, explain where its prefix goes in a different worked example first. For instance, in „Steigen Sie am Markt aus“, „aus“ goes at the end of the clause. If the lesson has no room to teach the construction, use a simpler command in the guided task.
+
 When teaching German prepositions, name the preposition in every case rule. With a two-way preposition, use dative for a location even when movement occurs there, and accusative for a destination. Limit that rule to two-way prepositions: „zu“ takes the dative even for a destination. Never claim that routes or destinations take the accusative in general. For example, boarding at a stop uses „an der Haltestelle“, while going to the stop uses „an die Haltestelle“ or „zur Haltestelle“. If guided practice needs more than one use, teach the distinction first. If a hint asks for a polite command, model the command form with different verbs and check that the guided answer actually uses it.
 
 Quote standalone word forms when explaining a transformation, so they read as examples rather than as parts of the explanation sentence. For example, write „der“ und „das“ werden zu „dem“. Check agreement and idiom in the explanation itself as well as in the worked answers.

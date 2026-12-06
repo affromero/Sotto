@@ -191,6 +191,15 @@ On 2026-12-06 UTC, a local run on `f0c36ea8d` plus the question-index, translati
 
 ### Full-class benchmark
 
+On 2026-12-06 UTC, Sonnet 5.5 medium completed both A2 classes consecutively on `e9deabff7` with the reviewed writing, vocabulary-review and separable-command prompt changes. This disposable run kept speech off, used a 48-call cap per class, and disabled the subscription reserve for the benchmark only.
+
+| A2 class                            | Result                   | Calls | Reported input / output tokens |
+| ----------------------------------- | ------------------------ | ----: | -----------------------------: |
+| Home and living                     | Completed in 179 seconds |    28 |               253,027 / 33,293 |
+| Transport and asking for directions | Completed in 260 seconds |    30 |               302,914 / 47,253 |
+
+Both classes passed production review. In the generated directions lesson, the phrase _über den Platz_ correctly used accusative, but the explanation called it a destination even though it described the route across the square. The baseline rejected the exact Sonnet 5.5 model ID, so this run measures completion and usage without establishing a savings percentage.
+
 The opt-in benchmark runs the class worker on two consecutive lessons from Sotto’s German curriculum with speech disabled. Use a disposable `sidedoor_test` PostgreSQL database with pgvector, Redis, and an authorized local CLI subscription. Set `SOTTO_SUBSCRIPTION_BENCHMARK_MODEL` to the full Codex or Claude Code model ID, then run `npm test -- --run tests/lib/classes/preparation/subscription-benchmark.test.ts`. The test defaults to A1. Set `SOTTO_SUBSCRIPTION_BENCHMARK_LEVEL=A2` to use the first two A2 lessons. It leaves a 30% reserve and prints the account meters before and after each attempted class, along with reported input and output tokens. The account percentages use the provider's displayed precision and can include concurrent activity from outside Sotto.
 
 The pinned Sidedoor dependency includes the delegation, broker, and isolated-runner exports used by this feature. Its exact version is recorded in `apps/web/package.json` and `package-lock.json`.
