@@ -89,8 +89,4 @@ For vocabulary_recall, supporting an unnatural criticism or adding an unnatural 
 
 Return criticDecisions and newFindings for every item. A supported decision retains that critic's complete finding unchanged; do not copy it into newFindings. Independently discover defects the critic missed and report up to three newFindings using the same sourcePartIndex, issue, rule, defect and remedy format. Unresolved uncertainty about the actual content requires an uncertain finding with a concrete remedy. An acceptable item dismisses every criticism and has newFindings=[]. The application derives rejection and feedback from all supported criticisms and new findings. Any retained defect blocks publication. Do not return separate acceptable, issues or feedback fields. Only the adjudicator's independently supported findings control publication or bounded repair.
 
-Required JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

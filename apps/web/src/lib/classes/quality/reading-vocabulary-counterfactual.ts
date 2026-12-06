@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { structuredOutputInstructions } from '../../providers/ai-registry';
 import type { CapturedLearningAi } from '../../learning-ai';
 import type { AIProvider } from '../../providers/ai';
 import { requestTeachingReview, ReviewerProtocolError } from './teaching-quality';
@@ -115,8 +116,11 @@ export async function reviewReadingVocabularyCounterfactual(options: {
     prompt: 'class/review-reading-vocabulary-counterfactual.md',
     variables: {
       LEVEL: options.level,
+      OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+        options.ai.provider,
+        jsonSchema.schema
+      ),
       TARGET: options.targetLang,
-      REVIEW_SCHEMA: JSON.stringify(jsonSchema.schema),
     },
     items: [{ passageText, questions }],
     jsonSchema,

@@ -8,5 +8,4 @@ Only known lemma and source forms are masked. Do not infer the hidden meaning fr
 
 This is a vocabulary assessment counterfactual for a {{LEVEL}} learner of {{TARGET}}. Do not audit the artificial marker's language or grammar. Return only the strict JSON verdict, with nonempty evidence summaries of at most 300 characters.
 
-Required JSON Schema:
-{{REVIEW_SCHEMA}}
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

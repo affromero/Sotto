@@ -76,74 +76,75 @@ suite('section review through the Codex provider', () => {
     execute.mockReset();
   });
 
-  it('delivers the canonical verdict schema in the CLI prompt and validates its response', async () => {
+  it('delivers the canonical verdict schema once and validates its response', async () => {
     const question = {
       question: 'Al llegar, Ana dice _____ a sus amigos.',
       options: ['hola', 'mesa', 'libro', 'agua'],
       correctIndex: 0,
       explanation: 'Hola is a greeting.',
     };
-    execute.mockImplementation(async (system: string, user: string) => {
-      if (system.includes('teaching content for')) {
-        const input = JSON.parse(user);
-        const fields = input.items.map((item: { content: unknown }) => item.content);
-        expect(JSON.parse(/```json\s*([\s\S]*?)\s*```/.exec(system)![1])).toEqual(
-          (system.includes('Teaching review role: critic.')
-            ? buildTeachingCriticJsonSchema(fields)
-            : buildTeachingAdjudicatorJsonSchema(
-                fields,
-                input.criticisms,
-                false,
-                0,
-                false,
-                undefined,
-                undefined,
-                undefined,
-                input.exerciseMode === 'vocabulary_recall'
-              )
-          ).schema
-        );
-        expect(input.exerciseMode).toBe('vocabulary_recall');
-        expect(user).toContain(question.explanation);
+    execute.mockImplementation(
+      async (system: string, user: string, options: { jsonSchema: { schema: unknown } }) => {
+        if (system.includes('teaching content for')) {
+          const input = JSON.parse(user);
+          const fields = input.items.map((item: { content: unknown }) => item.content);
+          expect(options.jsonSchema.schema).toEqual(
+            (system.includes('Teaching review role: critic.')
+              ? buildTeachingCriticJsonSchema(fields)
+              : buildTeachingAdjudicatorJsonSchema(
+                  fields,
+                  input.criticisms,
+                  false,
+                  0,
+                  false,
+                  undefined,
+                  undefined,
+                  undefined,
+                  input.exerciseMode === 'vocabulary_recall'
+                )
+            ).schema
+          );
+          expect(input.exerciseMode).toBe('vocabulary_recall');
+          expect(user).toContain(question.explanation);
+          return {
+            content: JSON.stringify({
+              items: [
+                {
+                  index: 0,
+                  ...(system.includes('Teaching review role: critic.')
+                    ? { findings: [] }
+                    : { newFindings: [], criticDecisions: [] }),
+                },
+              ],
+            }),
+            model: 'fixture-model',
+          };
+        }
+        if (!system.includes('independently evaluate')) {
+          return {
+            content: JSON.stringify({ passage: '', questions: [vocabularyWireFixture(question)] }),
+            inputTokens: 1,
+            outputTokens: 1,
+            model: 'fixture-model',
+          };
+        }
+        expect(options.jsonSchema.schema).toEqual(sectionReviewSchema([question]).schema);
+        expect(system).toContain('Use the supplied structured output schema.');
+        expect(user).toContain(question.question);
+        expect(user).not.toContain('correctIndex');
+        expect(user).not.toContain(question.explanation);
         return {
           content: JSON.stringify({
-            items: [
-              {
-                index: 0,
-                ...(system.includes('Teaching review role: critic.')
-                  ? { findings: [] }
-                  : { newFindings: [], criticDecisions: [] }),
-              },
-            ],
+            passageFindings: [],
+            issues: [],
+            questions: [{ index: 0, acceptableOptionIndices: [0], issues: [] }],
           }),
-          model: 'fixture-model',
-        };
-      }
-      if (!system.includes('independently evaluate')) {
-        return {
-          content: JSON.stringify({ passage: '', questions: [vocabularyWireFixture(question)] }),
           inputTokens: 1,
           outputTokens: 1,
           model: 'fixture-model',
         };
       }
-      const schemaBlock = /```json\s*([\s\S]*?)\s*```/.exec(system);
-      expect(schemaBlock).not.toBeNull();
-      expect(JSON.parse(schemaBlock![1])).toEqual(sectionReviewSchema([question]).schema);
-      expect(user).toContain(question.question);
-      expect(user).not.toContain('correctIndex');
-      expect(user).not.toContain(question.explanation);
-      return {
-        content: JSON.stringify({
-          passageFindings: [],
-          issues: [],
-          questions: [{ index: 0, acceptableOptionIndices: [0], issues: [] }],
-        }),
-        inputTokens: 1,
-        outputTokens: 1,
-        model: 'fixture-model',
-      };
-    });
+    );
     const result = await generateSectionQuestions({
       userId,
       execution,
@@ -165,7 +166,7 @@ suite('section review through the Codex provider', () => {
     ]);
     expect(
       execute.mock.calls.some(([system]) => String(system).includes('Required output JSON Schema:'))
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('uses blind review findings to replace an ambiguous vocabulary distractor through Codex', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { structuredOutputInstructions } from '../../providers/ai-registry';
 import { buildListeningAudit, type NormalizedListeningTurn } from './listening-audit/projection';
 import { teachingReviewCandidate } from './teaching-source/request-candidate';
 import { isDeepStrictEqual } from 'node:util';
@@ -44,7 +45,10 @@ import {
 } from './teaching-review-protocol';
 import {
   buildIntroAuditItems,
+  formatIntroAuditAddress,
+  introAuditAddressKey,
   introAuditEvidence,
+  introReviewContext,
   type IntroAuditAddress,
   type IntroAuditItem,
 } from './teaching-source/intro-audit';
@@ -523,7 +527,10 @@ export async function reviewTeachingContent(options: {
             variables: {
               ...reviewVariables,
               INTRO_REVIEW_ROLE: 'critic',
-              REVIEW_SCHEMA: JSON.stringify(criticSchema.schema),
+              OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+                options.ai.provider,
+                criticSchema.schema
+              ),
             },
             maxTokens: 4096,
           },
@@ -545,7 +552,10 @@ export async function reviewTeachingContent(options: {
             variables: {
               ...reviewVariables,
               INTRO_REVIEW_ROLE: 'adjudicator',
-              REVIEW_SCHEMA: JSON.stringify(adjudicatorSchema.schema),
+              OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+                options.ai.provider,
+                adjudicatorSchema.schema
+              ),
             },
             maxTokens: 4096,
           },
@@ -623,7 +633,10 @@ export async function reviewTeachingContent(options: {
             variables: {
               ...reviewVariables,
               TEACHING_REVIEW_ROLE: 'critic',
-              REVIEW_SCHEMA: JSON.stringify(criticSchema.schema),
+              OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+                options.ai.provider,
+                criticSchema.schema
+              ),
             },
             maxTokens: 4096,
           },
@@ -666,7 +679,10 @@ export async function reviewTeachingContent(options: {
             variables: {
               ...reviewVariables,
               TEACHING_REVIEW_ROLE: 'adjudicator',
-              REVIEW_SCHEMA: JSON.stringify(adjudicatorSchema.schema),
+              OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+                options.ai.provider,
+                adjudicatorSchema.schema
+              ),
             },
             maxTokens: 4096,
           },
@@ -879,28 +895,6 @@ function aggregateIntroFeedback(
       feedback: [...grouped].map(([field, entries]) => `${field}: ${entries.join(' ')}`),
     },
   ];
-}
-
-function formatIntroAuditAddress(address: IntroAuditAddress): string {
-  return 'index' in address ? `${address.field}[${address.index}]` : address.field;
-}
-
-function introAuditAddressKey(address: IntroAuditAddress): string {
-  return 'index' in address ? `${address.field}:${address.index}` : address.field;
-}
-
-function introReviewContext(options: {
-  level: string;
-  nativeLang: string;
-  targetLang: string;
-  lessonContext?: { title: string; objective: string; grammarPoints: readonly string[] };
-}): string {
-  return JSON.stringify({
-    level: options.level,
-    nativeLang: options.nativeLang,
-    targetLang: options.targetLang,
-    lessonContext: options.lessonContext,
-  });
 }
 
 function takePriorIntroReview(

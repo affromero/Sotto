@@ -99,6 +99,32 @@ export function generationCases({
         )
       ).json();
     }
+    it('shows the saved learner-facing failure on the matching terminal preparation', async () => {
+      generationState('FAILED', 'current-class', 500, 1, 'FAILED');
+      mockReadPreparation.mockResolvedValue({
+        ...(await mockReadPreparation()),
+        failure: 'generation_failed',
+      });
+      const detail = 'Your AI subscription reached a usage limit.';
+      mockPreparationActivity.mockResolvedValue({
+        operationId: 'operation-1',
+        failureReason: detail,
+      });
+      expect(await progress()).toMatchObject({ status: 'FAILED', detail });
+    });
+
+    it('keeps terminal status readable when the failure has no activity', async () => {
+      generationState('FAILED', 'current-class', 500, 1, 'FAILED');
+      mockReadPreparation.mockResolvedValue({
+        ...(await mockReadPreparation()),
+        failure: 'generation_failed',
+      });
+      mockPreparationActivity.mockResolvedValue(null);
+      expect(await progress()).toMatchObject({
+        status: 'FAILED',
+        detail: 'Preparation failed. You can start a new attempt.',
+      });
+    });
     it.each(['FAILED', 'CANCELLED', 'COMPLETED'])(
       'shows a newer class after terminal preparation %s',
       async (status) => {

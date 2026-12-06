@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { PrismaClient } from '@/generated/prisma/client';
 import { captureLocalUsageAccount, captureUsageAccount } from '@/lib/agent-usage/account';
+import { resetClaudeRuntimeForTests } from '@/lib/agent-credentials/claude-shared';
 import {
   getCartesiaUsageProvider,
   resetCartesiaUsageCacheForTests,
@@ -31,7 +32,9 @@ import { captureSottoProviderAdmission } from '@/lib/sidedoor/credentials/runtim
 import { setSiteConfig } from '@/lib/site-config';
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -678,25 +681,47 @@ suite('speech tooling uses complete canonical credentials', () => {
   });
 
   it('uses admitted Claude OAuth requests and refuses revoked cached results', async () => {
-    vi.stubEnv(
-      'CLAUDE_CODE_CREDENTIALS_JSON',
-      JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-oauth', subscriptionType: 'pro' } })
-    );
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const outgoing = new Request(input, init);
-      expect(outgoing.headers.get('authorization')).toBe('Bearer synthetic-oauth');
-      expect(outgoing.method).toBe('POST');
-      return new Response(null, {
-        headers: { 'anthropic-ratelimit-unified-5h-utilization': '0.25' },
+    const directory = await mkdtemp(join(tmpdir(), 'sotto-claude-admission-'));
+    try {
+      resetClaudeRuntimeForTests();
+      vi.stubEnv('PATH', directory);
+      vi.stubEnv('CLAUDE_HOME', directory);
+      vi.stubEnv('CLAUDE_CODE_CREDENTIALS_JSON', '');
+      await writeFile(
+        join(directory, '.credentials.json'),
+        JSON.stringify({
+          claudeAiOauth: { accessToken: 'synthetic-oauth', subscriptionType: 'pro' },
+        })
+      );
+      await writeFile(
+        join(directory, 'claude'),
+        `#!${process.execPath}
+const fs = require('node:fs');
+const credentials = JSON.parse(fs.readFileSync(process.env.CLAUDE_CONFIG_DIR + '/.credentials.json', 'utf8'));
+if (credentials.claudeAiOauth.accessToken !== 'synthetic-oauth') process.exit(1);
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (input.type !== 'control_request' || input.request.subtype !== 'get_usage') process.exit(1);
+console.log(JSON.stringify({type:'control_response',response:{
+  subtype:'success',request_id:input.request_id,response:{
+    rate_limits_available:true,rate_limits:{five_hour:{utilization:25}}
+  }
+}}));
+`,
+        { mode: 0o700 }
+      );
+      const captured = await execution();
+      expect(await getClaudeUsageProvider(captured)).toMatchObject({
+        status: 'ready',
+        windows: [{ usedPercent: 25 }],
       });
-    });
-    const captured = await execution();
-    expect(await getClaudeUsageProvider(captured)).toMatchObject({
-      status: 'ready',
-      windows: [{ usedPercent: 25 }, { usedPercent: 0 }],
-    });
-    await identity.access.logout(identity.ownerToken);
-    await expect(getClaudeUsageProvider(captured)).rejects.toMatchObject({ code: 'unauthorized' });
+      await identity.access.logout(identity.ownerToken);
+      await expect(getClaudeUsageProvider(captured)).rejects.toMatchObject({
+        code: 'unauthorized',
+      });
+    } finally {
+      resetClaudeRuntimeForTests();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('keeps admission identity detached and transport rules bound to the original destination', async () => {

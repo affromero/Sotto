@@ -61,6 +61,41 @@ describe('StartNextClass', () => {
     global.fetch = vi.fn();
   });
 
+  it('sends the selected reserve when beginning a class', async () => {
+    vi.mocked(fetch).mockImplementation(async (_url, options) => {
+      if (options?.method !== 'POST') return jsonResponse({ status: 'IDLE' });
+      const sent = JSON.parse(String(options.body));
+      return sent.subscriptionReservePercent === 30
+        ? jsonResponse({ done: true })
+        : jsonResponse({ error: 'Expected a 30% reserve' }, 400);
+    });
+    render(<StartNextClass courseId="course-1" activeClassId={null} />);
+    await screen.findByText('No class is being prepared.');
+    fireEvent.click(screen.getByText('Subscription reserve'));
+    fireEvent.change(screen.getByLabelText('Percent to leave available'), {
+      target: { value: '30' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /take a class at this level/i }));
+    expect(await screen.findByText('Course complete')).toBeInTheDocument();
+  });
+
+  it('resumes the exact saved preparation even when its class is still present', async () => {
+    vi.mocked(fetch).mockImplementation(async (_url, options) => {
+      if (options?.method !== 'POST')
+        return jsonResponse({
+          status: 'FAILED',
+          operationId: 'saved',
+          canResume: true,
+          detail: 'Reserve reached.',
+        });
+      return JSON.parse(String(options.body)).resumeOperationId === 'saved'
+        ? jsonResponse({ done: true })
+        : jsonResponse({ error: 'Expected to resume the saved preparation' }, 400);
+    });
+    render(<StartNextClass courseId="course-1" activeClassId="unpublished-class" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume preparation' }));
+    expect(await screen.findByText('Course complete')).toBeInTheDocument();
+  });
   it('shows that no class is scheduled without offering empty preparation details', async () => {
     vi.mocked(global.fetch).mockResolvedValue(
       jsonResponse({ status: 'IDLE', detail: 'Waiting to start.' })

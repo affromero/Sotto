@@ -12,6 +12,7 @@ import { sottoTransaction } from './sidedoor/access/state/transaction';
 import { capturedLearningAiOptions, resolveCapturedLearningAi } from './learning-ai';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { createAIProvider } from './providers/ai';
+import { structuredOutputInstructions } from './providers/ai-registry';
 import { loadAndRender } from './prompt-loader';
 import { formatNotesForPrompt } from './course-notes';
 import type { ClassTeaching } from '@sotto/shared';
@@ -498,7 +499,7 @@ export async function composeListeningContent(
           TARGET: p.targetLang,
           NATIVE: p.nativeLang,
           SKILL: 'LISTENING',
-          REVIEW_SCHEMA: JSON.stringify(blindSchema.schema),
+          OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(ai.provider, blindSchema.schema),
           LANGUAGE_POLICY: classListeningTranscriptPolicy({
             ...p,
             initialA1Class: p.execution.initialA1Class,

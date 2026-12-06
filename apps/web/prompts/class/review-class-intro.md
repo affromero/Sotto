@@ -56,8 +56,4 @@ Return criticDecisions and newFindings for every item. A supported decision reta
 
 An acceptable item dismisses every criticism and has newFindings=[]. The application derives rejection and feedback from all supported criticisms and new findings. Every retained defect blocks publication. Do not return separate acceptable, issues or feedback fields. Decision reasons have at most 120 characters. Include every concrete defect concisely. The application uses only the adjudicator's independently supported findings to decide acceptance or bounded repair.
 
-Required JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

@@ -58,6 +58,21 @@ describe('POST /api/v1/courses/[courseId]/next-class', () => {
     expect((await next()).status).toBe(401);
   });
 
+  it.each([
+    { subscriptionReservePercent: 30 },
+    { resumeOperationId: '2be9f18c-86f1-40a2-a750-947474b4cd01' },
+  ])('accepts the saved model usage option %j', async (body) => {
+    const response = await POSTNextClass(
+      new NextRequest('http://localhost/api/v1/courses/course-1/next-class?background=1', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+      courseParams('course-1')
+    );
+    expect(response.status).toBe(202);
+    expect(mockRequestPreparation.mock.calls[0]?.[2]).toEqual(body);
+  });
+
   it('alerts an exhausted-credit learner before accepting background generation', async () => {
     mockRequestPreparation.mockRejectedValue(new ProviderCreditsExhaustedError('cartesia'));
     const response = await next('?background=1');

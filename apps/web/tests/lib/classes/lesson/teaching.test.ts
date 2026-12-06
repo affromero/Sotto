@@ -11,10 +11,15 @@ import {
   shapeTeachingProviderFixture,
 } from '../quality/intro-provider-fixture';
 
-const boundary = vi.hoisted(() => ({ author: vi.fn(), adjudicator: vi.fn(), requests: vi.fn() }));
+const boundary = vi.hoisted(() => ({
+  author: vi.fn(),
+  adjudicator: vi.fn(),
+  requests: vi.fn(),
+  provider: 'fixture',
+}));
 vi.mock('@/lib/learning-ai', () => ({
   resolveCapturedLearningAi: async (...args: [string, unknown]) => ({
-    provider: 'fixture',
+    provider: boundary.provider,
     model: 'captured-model',
     execution: args[1],
   }),
@@ -489,6 +494,21 @@ describe('class teaching', () => {
     expect(boundary.author.mock.calls[0][0]).toContain(
       'Write the returned learner-visible title in the language required by this policy'
     );
+  });
+
+  it('sends the teaching schema once and explains German rules by clause', async () => {
+    boundary.provider = 'codex';
+    try {
+      await expect(generateClassTeaching({ ...params, targetLang: 'de' })).resolves.toEqual(
+        sampleTeaching
+      );
+      const [system, , options] = boundary.author.mock.calls[0];
+      expect(system).toContain('Explain each clause using its own verb.');
+      expect(system).not.toContain(JSON.stringify(options.jsonSchema.schema));
+      expect(options.jsonSchema.name).toBe('class_teaching_generation');
+    } finally {
+      boundary.provider = 'fixture';
+    }
   });
 
   it('replaces incomplete teaching once and reviews the complete replacement', async () => {

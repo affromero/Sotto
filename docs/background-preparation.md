@@ -19,6 +19,28 @@ On the course card, **Take a class** starts immediate preparation. **Prepare a c
 
 Scheduled preparation uses an API or local HTTP model. It generates the listening script but leaves audio for a subsequent learner action. Ordinary manual preparation retains its existing audio behavior. Subscription CLI requests have no enforceable HTTP request count; bounded CLI preparation requires the optional isolated Claude broker described in [isolated agents](isolated-agents.md).
 
+## Subscription reserve and resume
+
+For **Take a class** with a local Codex or Claude Code subscription, open
+**Subscription reserve** and enter how much allowance to leave free. For
+example, 30% pauses new model requests once a relevant usage meter reaches
+70%. Sotto checks the account and any applicable model meter before dispatch.
+A plan with only a weekly window uses that window. Model-specific allowances
+such as Fable use the separate meter when the provider reports it. An
+unavailable reading pauses generation. Other apps and calls already in
+progress can still move the meter past the threshold.
+
+**Resume preparation** retries the same class and reuses completed model
+responses when the account, model, prompt, and response schema still match.
+The responses pass through the regular validation and teaching reviews.
+Changed inputs require fresh work. An unresolved model call prevents replay
+until it has been reconciled or the preparation is replaced. For Claude
+Code, a replaced local sign-in can invalidate saved responses. Receipt replay
+expires after eight days.
+
+The reserve applies to the local subscription model. Speech, model requests
+outside the current installation, and paid overage have separate accounting.
+
 ## Scope and context
 
 The task captures the selected model, provider, endpoint, credential revision, course, and learner identity. Replacing a credential or changing ownership prevents later effects. It does not silently choose another provider. A request limit counts admitted parent model requests, including retries. It is not a currency limit. Audio operations have separate provider usage and are not part of that parent request count.
@@ -112,6 +134,7 @@ If an isolated container cannot be removed, an operator must reconcile its recor
 ## API
 
 - `POST /api/v1/courses/:courseId/next-class` durably admits immediate work. `Prefer: respond-async` returns 202 with the operation ID. Existing synchronous callers may wait for the worker result, with a 202 response if the wait window expires.
+- For a local subscription, optionally send `subscriptionReservePercent` from 1 through 99 in the next-class body. When generation progress returns `canResume: true`, send its `operationId` as `resumeOperationId` in a new next-class request. Sotto restores the previous source and reserve.
 - `POST /api/v1/courses/:courseId/preparation` schedules one task. Supply `availableAt` as an ISO timestamp, `timeZone`, `maxProviderRequests` from 1 through 256, and `deferAudio: true`.
 - `GET /api/v1/courses/:courseId/generation` returns progress even before a class exists. `DELETE` requests cancellation.
 - `GET /api/v1/courses/:courseId/preparation` returns sanitized activity. `after` and `limit` page through retained events.
@@ -119,6 +142,10 @@ If an isolated container cannot be removed, an operator must reconcile its recor
 
 To replace a generated class that has no learner work, request `GET /api/v1/classes/:classId?pristineSnapshot=1`, then send its opaque `pristineSnapshot` and the current `expectedAttempt` to the existing class POST route with `scope: "class"`. Successful durable admission returns 202 with the operation and course IDs. It rejects stale snapshots or attempts, learner work, or unsettled linked execution with 409. Admission checks ownership and the snapshot in a serializable transaction; the worker rechecks the captured state before rebuilding pristine sections. It does not delete submissions. Existing explicit regeneration without this guard retains its existing behavior.
 
-All endpoints require the current learner's authority. Preparation uses the existing SQL state, durable outbox, worker execution journal, and Redis queue. The preparation subsystem requires no additional schema migration. Deploy the web application and workers together. Next-class callers still receive the existing 200/201 result when generation finishes within the wait window. Class regeneration and newly admitted practice return 202 and require polling their saved operation or session. Native clients do not yet expose the new scheduling, activity, or recovery controls. The TUI treats a next-class 202 after the wait window as an unsuccessful request even though preparation continues; inspect the saved task in the web UI.
+All endpoints require the current learner's authority. Preparation uses the existing SQL state, durable outbox, worker execution journal, and Redis queue. Apply the class preparation agent-call migration before deploying the web application and workers together. Next-class callers still receive the existing 200/201 result when generation finishes within the wait window. Class regeneration and newly admitted practice return 202 and require polling their saved operation or session. Native clients do not yet expose the new scheduling, activity, or recovery controls. The TUI treats a next-class 202 after the wait window as an unsuccessful request even though preparation continues. Inspect the saved task in the web UI.
+
+## Measuring subscription usage
+
+The opt-in benchmark runs the class worker on two consecutive lessons from Sotto’s German curriculum with speech disabled. Use a disposable `sidedoor_test` PostgreSQL database with pgvector, Redis, and an authorized local CLI subscription. Set `SOTTO_SUBSCRIPTION_BENCHMARK_MODEL` to the full Codex or Claude Code model ID, then run `npm test -- --run tests/lib/classes/preparation/subscription-benchmark.test.ts`. The test defaults to A1. Set `SOTTO_SUBSCRIPTION_BENCHMARK_LEVEL=A2` to use the first two A2 lessons. It leaves a 30% reserve and prints the account meters before and after each attempted class, along with reported input and output tokens. The account percentages use the provider's displayed precision and can include concurrent activity from outside Sotto.
 
 The pinned Sidedoor dependency includes the delegation, broker, and isolated-runner exports used by this feature. Its exact version is recorded in `apps/web/package.json` and `package-lock.json`.

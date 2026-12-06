@@ -60,11 +60,6 @@ export function percentFromUsage(used: number | null, limit: number | null): num
   return clampPercent((used / limit) * 100);
 }
 
-export function percentFromFraction(value: number | null): number {
-  if (value === null) return 0;
-  return clampPercent(value * 100);
-}
-
 export function formatWholeNumber(value: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value);
 }

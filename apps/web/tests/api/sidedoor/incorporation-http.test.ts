@@ -197,7 +197,7 @@ suite('incorporation HTTP with canonical access and durable jobs', () => {
     try {
       await writeFile(
         join(directory, 'claude'),
-        `#!${process.execPath}\nconst fs = require('node:fs');\nlet input = '';\nprocess.stdin.on('data', chunk => input += chunk);\nprocess.stdin.on('end', () => { fs.writeFileSync(${JSON.stringify(invocationPath)}, JSON.stringify({args: process.argv.slice(2), input})); console.log(JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'Local CLI explanation.'}]}})); console.log(JSON.stringify({type:'result',subtype:'success',usage:{input_tokens:14,output_tokens:6,cache_read_input_tokens:0,cache_creation_input_tokens:0}})); });\n`,
+        `#!${process.execPath}\nconst fs = require('node:fs');\nlet input = '';\nprocess.stdin.on('data', chunk => input += chunk);\nprocess.stdin.on('end', () => { fs.writeFileSync(${JSON.stringify(invocationPath)}, JSON.stringify({args: process.argv.slice(2), input})); console.log(JSON.stringify({type:'result',subtype:'success',result:'Local CLI explanation.',usage:{input_tokens:14,output_tokens:6,cache_read_input_tokens:0,cache_creation_input_tokens:0}})); });\n`,
         { mode: 0o700 }
       );
       vi.stubEnv('PATH', `${directory}:${originalPath}`);
@@ -211,7 +211,7 @@ suite('incorporation HTTP with canonical access and durable jobs', () => {
       const invocation = JSON.parse(await readFile(invocationPath, 'utf8'));
       expect(invocation.input).toContain('Why?');
       expect(invocation.args).toContain('--model');
-      expect(invocation.args).toContain('stream-json');
+      expect(invocation.args).toContain('json');
       expect(binding.calls).toEqual([]);
       await vi.waitFor(async () =>
         expect(

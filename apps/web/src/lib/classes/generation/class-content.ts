@@ -131,11 +131,12 @@ async function buildSection(
   retry?: import('@/lib/classes/quiz/retry').QuizRetryContext,
   teaching?: ClassTeaching,
   requireReviewProof = false,
-  repairQuiz?: { retry?: { sectionId: string; skill: SkillType }; expectedPassage?: string | null }
+  repairQuiz?: { retry?: { sectionId: string; skill: SkillType }; expectedPassage?: string | null },
+  generationKey = classId
 ): Promise<InitialA1SectionReceipt | undefined> {
   await assertClassStillGenerating(classId, attempt);
   const { grammarPoints, targetVocab } = lessonInputs(lesson);
-  const seed = `${classId}-${skill}-${attempt}`;
+  const seed = `${generationKey}-${skill}-${attempt}`;
   const deferSection = Boolean(repairQuiz) && !requireReviewProof;
   const initial = await withClassGeneration(execution, classId, attempt, async (database) => {
     if (repairQuiz)
@@ -338,6 +339,7 @@ interface ClassBuildCourse {
 
 interface ClassContentBuildParams {
   requirements: SkillRequirements;
+  generationKey?: string;
   skills?: ReadonlySet<SkillType>;
   retry?: import('@/lib/classes/quiz/retry').QuizRetryContext;
   retrySection?: { sectionId: string; skill: SkillType };
@@ -366,6 +368,7 @@ export async function buildClassContent(
   p: ClassContentBuildParams
 ): Promise<Prisma.InputJsonObject> {
   const initialA1Policy = p.execution.initialA1Class;
+  const generationKey = p.generationKey ?? p.classId;
   await assertClassStillGenerating(p.classId, p.attempt);
   p = {
     ...p,
@@ -392,11 +395,11 @@ export async function buildClassContent(
         nativeLang: p.requirements.nativeLang,
         targetLang: p.requirements.targetLang,
         level: p.requirements.level,
-        seed: `${p.classId}:${p.attempt}`,
+        seed: `${generationKey}:${p.attempt}`,
       });
   const capturedContext =
     corpus === undefined
-      ? await getCourseNote(p.courseId, `${p.classId}:${p.attempt}`)
+      ? await getCourseNote(p.courseId, `${generationKey}:${p.attempt}`)
       : corpus.context;
   const note = noteForAttempt(
     [
@@ -410,7 +413,7 @@ export async function buildClassContent(
     ]
       .filter(Boolean)
       .join('\n\n'),
-    p.classId,
+    generationKey,
     p.attempt
   );
   await assertClassStillGenerating(p.classId, p.attempt);
@@ -506,7 +509,8 @@ export async function buildClassContent(
                 retry: p.retrySection,
                 ...(p.sourceUrl ? { expectedPassage: p.override?.sourceContent ?? null } : {}),
               }
-            : undefined
+            : undefined,
+          generationKey
         );
         if (receipt) sectionReceipts.set(skill, receipt);
       },

@@ -31,8 +31,4 @@ Language policy:
 
 Keep the response compact. Source parts are evidence anchors; do not treat their arbitrary boundaries as sentence boundaries. Missing unit accounts, invalid source references and incomplete output cannot establish acceptance.
 
-Required JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

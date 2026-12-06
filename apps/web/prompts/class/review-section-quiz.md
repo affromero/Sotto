@@ -25,8 +25,4 @@ For grammar tasks involving attributed speech, distinguish the reporting clause 
 
 Return only the JSON verdict matching the schema. Include every question index exactly once. For defective passage text, return one to three passageFindings records. Each record selects the supplied sourcePartIndex containing evidence of the defect, names its issue code, and gives a concrete reason of at most 300 characters. The sourceParts are exact bounded excerpts supplied by Sotto. They identify evidence within the complete passage; they are not separate sentences or separate review contexts. Assess the whole passage, including relationships across excerpt boundaries. Select an existing index, without copying or rewriting the excerpt. For an acceptable passage, including an empty grammar or vocabulary passage, return passageFindings=[]. Question-only defects belong in question verdicts. Independent section-wide defects belong in the top-level issues array. Passage findings already carry their own issues and need not repeat them there. Use only the bounded issue codes: ambiguous, incorrect, unnatural, unsupported, level, uncertain. Any doubt must produce an issue or no acceptable option, never an optimistic approval. An acceptable question has exactly one acceptableOptionIndices entry and no issues. An acceptable section has no passage findings or top-level issues.
 
-Required output JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

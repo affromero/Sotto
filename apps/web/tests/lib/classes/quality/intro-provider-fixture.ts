@@ -1,7 +1,25 @@
+import type { Mock } from 'vitest';
+import { parseTeachingAdjudicatorResponse } from '@/lib/classes/quality/teaching-review-protocol';
 import type { SourceDocuments } from '@/lib/providers/ai';
 import { originalPdf } from '../../../helpers/learning/pdf';
 import { withReadingSupportFixture } from './teaching/reading-support-fixture';
 import { withListeningWitnessFixture } from '../listening/witness-fixture';
+
+export async function reviewedIntro(generate: Mock, callIndex: number) {
+  const [system, messages, options] = generate.mock.calls[callIndex]!;
+  const { introContext, items, criticisms } = JSON.parse(messages[0].content);
+  for (const item of criticisms.items) delete item.findingSources;
+  const addresses = items.map(({ content }: { content: { address: unknown } }) => content.address);
+  const response = await generate.mock.results[callIndex]!.value;
+  const adjudicator = parseTeachingAdjudicatorResponse(
+    shapeIntroProviderFixture(system, messages, options, response).content,
+    items.map((item: { content: { fields: unknown } }) => item.content.fields),
+    criticisms
+  );
+  return [
+    { introContext, addresses, reviewPackets: [{ offset: 0, critic: criticisms, adjudicator }] },
+  ];
+}
 
 interface FixtureResponse {
   content: string;

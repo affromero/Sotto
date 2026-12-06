@@ -29,8 +29,4 @@ Adjudicator role:
 
 Independently inspect every item, including those with no critic findings. Supply your own answerSupport. For each critic finding return one criticDecisions entry with findingIndex, supported or dismissed, and reason of at most 120 characters. For a supported wording criticism, use reason to identify the violated constraint or unresolved reading. Do not merely repeat that the proposed replacement sounds more natural. Dismiss absent, already addressed, stylistic or unsupported claims. A supported decision retains the complete critic finding; do not duplicate it in newFindings. Independently report up to three newFindings using the critic finding format. All retained findings block publication independently of answerSupport. Do not return separate acceptable, issues or feedback fields. Do not let an unsupported criticism create a defect, or let its dismissal validate a different unsupported answer.
 
-Required JSON Schema:
-
-```json
-{{REVIEW_SCHEMA}}
-```
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

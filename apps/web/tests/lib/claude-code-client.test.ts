@@ -13,6 +13,7 @@ import {
   getClaudeSshHost,
 } from '@/lib/claude-code-client';
 import { usageFromGenerationError } from 'thesidedoor-core/ai/usage';
+import { isAgentSubscriptionLimit } from '@/lib/providers/agents/subscription-limit';
 import { createAIProvider } from '@/lib/providers/ai';
 import { ClaudeCodeProvider } from '@/lib/providers/claude-code';
 import { streamResponse } from '@/lib/llm';
@@ -147,11 +148,21 @@ describe('Claude CLI execution', () => {
         '--tools',
         '',
         '--output-format',
-        'stream-json',
-        '--include-partial-messages',
+        'json',
       ])
     );
+    expect(request.args).not.toContain('--include-partial-messages');
     expect(request.args).not.toContain('Private prompt');
+  });
+
+  it('reads the complete answer and usage from the terminal JSON record', async () => {
+    emit([{ ...terminal, result: 'Fertig.' }]);
+
+    await expect(executeClaudeCode('', 'Prompt')).resolves.toMatchObject({
+      content: 'Fertig.',
+      inputTokens: 12,
+      outputTokens: 5,
+    });
   });
 
   it('reports missing usage as unknown for assistant-only responses', async () => {
@@ -203,7 +214,7 @@ describe('Claude CLI execution', () => {
     expect((await executeClaudeCode('', 'Prompt')).content).toBe('café 🌱');
   });
 
-  it('retains usage on a failed terminal result', async () => {
+  it('retains the subscription limit and usage on a failed terminal result', async () => {
     emit([
       {
         type: 'result',
@@ -215,7 +226,8 @@ describe('Claude CLI execution', () => {
     ]);
     const failure = await executeClaudeCode('', 'Prompt').catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain('Quota');
+    expect(isAgentSubscriptionLimit(failure)).toBe(true);
+    expect((failure as Error).message).toContain('subscription limit');
     expect(usageFromGenerationError(failure)).toMatchObject({ inputTokens: 0, outputTokens: 1 });
   });
 
@@ -233,7 +245,7 @@ describe('Claude CLI execution', () => {
         ');process.exitCode=1;});'
     );
     const failure = await executeClaudeCode('', 'Prompt').catch((error: unknown) => error);
-    expect((failure as Error).message).toContain('Quota exhausted');
+    expect(isAgentSubscriptionLimit(failure)).toBe(true);
     expect(usageFromGenerationError(failure)).toMatchObject({ inputTokens: 12, outputTokens: 5 });
   });
 

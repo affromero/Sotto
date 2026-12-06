@@ -64,6 +64,8 @@ export const preparationSchema = z
     timeZone: z.string().min(1).max(100),
     deferAudio: z.boolean(),
     maxProviderRequests: z.number().int().min(1).max(256).nullable(),
+    subscriptionReservePercent: z.number().int().min(1).max(99).optional(),
+    subscriptionReplayRoot: z.uuid().optional(),
     requirements: skillRequirementsSchema.optional(),
     initialA1Class: z.boolean().optional(),
     intent: z
@@ -192,6 +194,7 @@ export function admitPreparation(current: ClassPreparation | null, proposed: Cla
     current.inputFingerprint === next.inputFingerprint &&
     current.deferAudio === next.deferAudio &&
     current.maxProviderRequests === next.maxProviderRequests &&
+    current.subscriptionReservePercent === next.subscriptionReservePercent &&
     current.timeZone === next.timeZone &&
     JSON.stringify(current.selection) === JSON.stringify(next.selection) &&
     (next.deferAudio

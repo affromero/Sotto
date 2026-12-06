@@ -101,29 +101,42 @@ function compactLimitName(entry: Record<string, unknown>): string {
 function codexAdditionalWindow(
   label: string,
   snapshot: Record<string, unknown>,
-  now: Date
+  usedPercent: number,
+  now: Date,
+  model: string | null
 ): AgentUsageWindow {
   const windowSeconds = getNumber(snapshot.limit_window_seconds);
-  return usageWindow({
-    label,
-    usedPercent: getNumber(snapshot.used_percent) ?? 0,
-    resetIn: codexWindowResetIn(snapshot, now, 'duration'),
-    resetAt: formatResetAt(getNumber(snapshot.reset_at)),
-    limitWindowSeconds: windowSeconds,
-  });
+  return {
+    ...usageWindow({
+      label,
+      usedPercent,
+      resetIn: codexWindowResetIn(snapshot, now, 'duration'),
+      resetAt: codexWindowResetAt(snapshot, now),
+      limitWindowSeconds: windowSeconds,
+    }),
+    subscriptionScope: model ? 'model' : 'unknown',
+    ...(model ? { subscriptionModel: model } : {}),
+  };
+}
+
+function codexWindowResetAt(window: Record<string, unknown> | null, now: Date) {
+  const at = getNumber(window?.reset_at);
+  const seconds = getNumber(window?.reset_after_seconds);
+  return formatResetAt(at ?? (seconds === null ? null : now.getTime() / 1000 + seconds));
 }
 
 function codexAdditionalWindowKey(
   entry: Record<string, unknown>,
   snapshot: Record<string, unknown>,
-  fallback: string
-): string | null {
+  fallback: string,
+  slot: number
+): string {
   if (isSparkLimit(entry)) {
     const seconds = getNumber(snapshot.limit_window_seconds);
     return seconds && seconds >= 6 * 24 * 60 * 60 ? 'codex-spark-weekly' : 'codex-spark';
   }
   const source = firstNonEmptyString(entry.metered_feature, entry.limit_name);
-  return source ? `codex-${slug(source)}` : fallback;
+  return source ? `codex-${slug(source)}-${slot}` : `${fallback}-${slot}`;
 }
 
 function codexAdditionalWindowLabel(
@@ -137,34 +150,50 @@ function codexAdditionalWindowLabel(
 function parseCodexAdditionalWindows(
   payload: Record<string, unknown>,
   now: Date
-): AgentUsageWindow[] {
+): { windows: AgentUsageWindow[]; incomplete: boolean } {
   const additionalLimits = Array.isArray(payload.additional_rate_limits)
     ? payload.additional_rate_limits
     : [];
-  if (additionalLimits.length === 0) return [];
-
   const windows: AgentUsageWindow[] = [];
-  const seen = new Set<string>();
+  let incomplete = false;
+  const seen = new Map<string, number>();
   for (const [index, rawEntry] of additionalLimits.entries()) {
     if (!isRecord(rawEntry)) continue;
     const rateLimit = getRecord(rawEntry, 'rate_limit');
     if (!rateLimit) continue;
 
-    const candidates = isSparkLimit(rawEntry)
-      ? [getRecord(rateLimit, 'primary_window'), getRecord(rateLimit, 'secondary_window')]
-      : [getRecord(rateLimit, 'primary_window') ?? getRecord(rateLimit, 'secondary_window')];
+    const candidates = [
+      getRecord(rateLimit, 'primary_window'),
+      getRecord(rateLimit, 'secondary_window'),
+    ];
 
-    for (const candidate of candidates) {
+    for (const [slot, candidate] of candidates.entries()) {
       if (!candidate) continue;
-      const key = codexAdditionalWindowKey(rawEntry, candidate, `codex-extra-${index}`);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
+      const usedPercent = getNumber(candidate?.used_percent);
+      if (usedPercent === null || usedPercent < 0) {
+        incomplete = true;
+        continue;
+      }
+      const key = codexAdditionalWindowKey(rawEntry, candidate, `codex-extra-${index}`, slot);
+      if (seen.has(key)) {
+        if (seen.get(key) !== usedPercent) incomplete = true;
+        continue;
+      }
+      seen.set(key, usedPercent);
       windows.push(
-        codexAdditionalWindow(codexAdditionalWindowLabel(rawEntry, candidate), candidate, now)
+        codexAdditionalWindow(
+          codexAdditionalWindowLabel(rawEntry, candidate),
+          candidate,
+          usedPercent,
+          now,
+          isSparkLimit(rawEntry)
+            ? 'spark'
+            : firstNonEmptyString(rawEntry.metered_feature, rawEntry.limit_name)
+        )
       );
     }
   }
-  return windows;
+  return { windows, incomplete };
 }
 
 function parseCodexCredentials(
@@ -218,6 +247,26 @@ async function getCodexCredentials(signal?: AbortSignal): Promise<CodexCredentia
 }
 
 /** Durable account identity intentionally excludes rotating OAuth credentials and cache keys. */
+export async function captureCodexSubscriptionAccount(context: UsageProviderContext) {
+  if (getCodexSshHost() || process.env.CODEX_API_KEY) return null;
+  const { credentials } = await captureLocalUsageAccount(context, 'codex', getCodexCredentials);
+  if (
+    !credentials ||
+    credentials.authMode !== 'chatgpt' ||
+    credentials.apiKeyConfigured ||
+    credentials.accountId.trim().toLowerCase() === 'unknown'
+  )
+    return null;
+  const key = deriveOwnedCredentialKey();
+  try {
+    return createHmac('sha256', key)
+      .update(JSON.stringify(['class-codex-subscription', credentials.accountId, credentials.home]))
+      .digest('hex');
+  } finally {
+    key.fill(0);
+  }
+}
+
 export async function captureCodexMaterialBinding(
   context: UsageProviderContext,
   options: { model: string; effort?: AgentEffortLevel }
@@ -277,6 +326,7 @@ export function parseCodexUsagePayload(
   planLabel: string | null;
   limitReached: boolean;
   errorCode: string | null;
+  subscriptionIncomplete?: true;
 } {
   if (!isRecord(payload)) {
     return {
@@ -307,53 +357,71 @@ export function parseCodexUsagePayload(
   const rateLimit = getRecord(payload, 'rate_limit');
   const primaryWindow = getRecord(rateLimit, 'primary_window');
   const secondaryWindow = getRecord(rateLimit, 'secondary_window');
+  const primaryUsed = getNumber(primaryWindow?.used_percent);
+  const secondaryUsed = getNumber(secondaryWindow?.used_percent);
   const creditsRecord = getRecord(payload, 'credits');
   const primaryWindowSeconds = getNumber(primaryWindow?.limit_window_seconds);
   const secondaryWindowSeconds = getNumber(secondaryWindow?.limit_window_seconds);
-  const secondaryResetAt = getNumber(secondaryWindow?.reset_at);
   const balance = creditsRecord
     ? (getString(creditsRecord.balance) ?? getNumber(creditsRecord.balance)?.toString() ?? null)
     : null;
   const unlimited = getBoolean(creditsRecord?.unlimited);
+  const additional = parseCodexAdditionalWindows(payload, now);
+  const incomplete =
+    additional.incomplete ||
+    (primaryWindow !== null && (primaryUsed === null || primaryUsed < 0)) ||
+    (secondaryWindow !== null && (secondaryUsed === null || secondaryUsed < 0));
 
   return {
     windows: [
-      usageWindow({
-        label: windowLabel(primaryWindowSeconds, 'Pri'),
-        usedPercent: getNumber(primaryWindow?.used_percent) ?? 0,
-        resetIn: codexWindowResetIn(primaryWindow, now, 'duration'),
-        resetAt: formatResetAt(getNumber(primaryWindow?.reset_at)),
-        limitWindowSeconds: primaryWindowSeconds,
-      }),
-      ...(secondaryWindow
+      ...(primaryUsed !== null && primaryUsed >= 0
         ? [
-            usageWindow({
-              label: windowLabel(secondaryWindowSeconds, 'Sec'),
-              usedPercent: getNumber(secondaryWindow.used_percent) ?? 0,
-              resetIn: codexWindowResetIn(secondaryWindow, now, 'friendly'),
-              resetAt: formatResetAt(secondaryResetAt),
-              limitWindowSeconds: secondaryWindowSeconds,
-            }),
+            {
+              ...usageWindow({
+                label: windowLabel(primaryWindowSeconds, 'Pri'),
+                usedPercent: primaryUsed,
+                resetIn: codexWindowResetIn(primaryWindow, now, 'duration'),
+                resetAt: codexWindowResetAt(primaryWindow, now),
+                limitWindowSeconds: primaryWindowSeconds,
+              }),
+              subscriptionScope: 'account' as const,
+            },
           ]
         : []),
-      ...parseCodexAdditionalWindows(payload, now),
+      ...(secondaryUsed !== null && secondaryUsed >= 0
+        ? [
+            {
+              ...usageWindow({
+                label: windowLabel(secondaryWindowSeconds, 'Sec'),
+                usedPercent: secondaryUsed,
+                resetIn: codexWindowResetIn(secondaryWindow, now, 'friendly'),
+                resetAt: codexWindowResetAt(secondaryWindow, now),
+                limitWindowSeconds: secondaryWindowSeconds,
+              }),
+              subscriptionScope: 'account' as const,
+            },
+          ]
+        : []),
+      ...additional.windows,
     ],
     credits: balance || unlimited ? { balance, unlimited } : null,
     planLabel: capitalizePlan(getString(payload.plan_type)),
     limitReached: getBoolean(rateLimit?.limit_reached),
     errorCode: null,
+    ...(incomplete ? { subscriptionIncomplete: true } : {}),
   };
 }
 
 export async function getCodexUsageProvider(
-  context: UsageProviderContext
+  context: UsageProviderContext,
+  options?: { fresh?: boolean }
 ): Promise<AgentUsageProvider> {
   const captured = await captureLocalUsageAccount(context, 'codex', getCodexCredentials);
   let { credentials, admission, fingerprint } = captured;
   const { signal } = captured;
   let cacheKey = fingerprint();
   const now = Date.now();
-  if (codexCache && codexCache.key === cacheKey && codexCache.expiresAt > now) {
+  if (!options?.fresh && codexCache && codexCache.key === cacheKey && codexCache.expiresAt > now) {
     return structuredClone(codexCache.value);
   }
   const publish = async (provider: AgentUsageProvider) => {
@@ -481,11 +549,15 @@ export async function getCodexUsageProvider(
       label: 'Codex',
       shortLabel: 'Codex',
       planLabel: parsed.planLabel,
-      status: 'ready',
-      detail: 'Codex usage windows are current.',
+      status:
+        parsed.windows.length || parsed.credits || parsed.limitReached ? 'ready' : 'unavailable',
+      detail: parsed.windows.length
+        ? 'Codex usage windows are current.'
+        : 'Codex did not report current usage windows.',
       windows: parsed.windows,
       credits: parsed.credits,
       limitReached: parsed.limitReached,
+      ...(parsed.subscriptionIncomplete ? { subscriptionIncomplete: true } : {}),
     });
     return await publish(provider);
   } catch (error) {

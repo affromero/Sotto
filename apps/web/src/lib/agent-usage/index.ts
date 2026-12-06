@@ -4,7 +4,7 @@ import type {
   UsageProviderAdapter,
   UsageProviderContext,
 } from './types';
-import { getClaudeUsageProvider, parseClaudeUsageHeaders } from './providers/claude-code';
+import { getClaudeUsageProvider, parseClaudeUsagePayload } from './providers/claude-code';
 import { getCodexUsageProvider, parseCodexUsagePayload } from './providers/codex';
 import {
   getElevenLabsUsageProvider,
@@ -29,7 +29,7 @@ export type { AgentUsageProvider, AgentUsageStatus, UsageProviderContext } from 
 export {
   formatUsageDuration,
   parseCartesiaCreditUsagePayload,
-  parseClaudeUsageHeaders,
+  parseClaudeUsagePayload,
   parseCodexUsagePayload,
   parseElevenLabsSubscriptionPayload,
   resolveCartesiaBillingWindow,
