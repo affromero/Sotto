@@ -231,6 +231,22 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   }
   if (!terminalOperationSuperseded && operation && operation.status !== 'COMPLETED') {
     const preparation = preparationProgress(operation);
+    if (operation.status === 'FAILED' && operation.failure === 'generation_failed') {
+      const activity = await readPreparationActivity(
+        courseId,
+        sottoRequestExecution(request, authed)
+      );
+      if (activity && activity.operationId !== operation.id)
+        return errorResponse('Preparation changed. Refresh its status.', 409);
+      return NextResponse.json({
+        ...preparation,
+        detail: activity?.failureReason ?? preparation.detail,
+        ...(activity?.canResume ? { canResume: true } : {}),
+        ...(activity?.subscriptionResetAt
+          ? { subscriptionResetAt: activity.subscriptionResetAt }
+          : {}),
+      });
+    }
     if (operation.status !== 'RUNNING') return NextResponse.json(preparation);
     const activity = await readPreparationActivity(
       courseId,

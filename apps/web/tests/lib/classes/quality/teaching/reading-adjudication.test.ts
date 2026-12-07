@@ -157,6 +157,8 @@ beforeEach(() => {
       expect(system).toContain(
         'For a supported wording criticism, use reason to identify the violated constraint or unresolved reading'
       );
+      expect(system).toContain('an array of up to three distinct indices');
+      expect(system).toContain('Satisfied and violated require at least one passage citation');
       if (typeof messages[0].content !== 'string') throw new Error('Expected textual audit input');
       const input = JSON.parse(messages[0].content) as AuditInput;
       observed.push(input);
@@ -388,7 +390,7 @@ describe('reading passage adjudication', () => {
       let invalidReturned = false;
       rejectQuestion = true;
       boundary.respond.mockImplementation(
-        (system: string, messages: ChatMessage[], options: AIOptions) => {
+        async (system: string, messages: ChatMessage[], options: AIOptions) => {
           const input = JSON.parse(messages[0].content as string);
           expect(input.readingPassageReview).toEqual(expected);
           expect(JSON.stringify(input)).not.toContain('acceptableOptionIndices');
@@ -400,6 +402,12 @@ describe('reading passage adjudication', () => {
           roles.add(options.jsonSchema!.name);
           if (input.priorProtocolOutput) {
             corrected = true;
+            expect(input.priorProtocolOutput.schemaIssues).toEqual([
+              {
+                path: ['items', 0, 'answerSupport', 'constraints', 0],
+                rule: 'Use only passagePartIndices for passage citations.',
+              },
+            ]);
             const prior = JSON.parse(input.priorProtocolOutput.payload.json);
             expect(prior.candidate.readingPassageReview).toEqual(expected);
             if (prior.candidate.criticisms)
@@ -409,7 +417,10 @@ describe('reading passage adjudication', () => {
           }
           if (options.jsonSchema?.name === malformedRole && !invalidReturned) {
             invalidReturned = true;
-            return Promise.resolve(response({ items: [] }));
+            const valid = await fallback(system, messages, options);
+            const invalid = JSON.parse(valid.content);
+            invalid.items[0].answerSupport.constraints[0].passagePartIndex = 0;
+            return response(invalid);
           }
           return fallback(system, messages, options);
         }

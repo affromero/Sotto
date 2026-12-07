@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { params, intro } from './teaching/fixture';
+import { params, intro, quotedExample, rejected } from './teaching/fixture';
 import {
   novelFindingCorroborationFixture,
+  reviewedIntro,
   shapeIntroProviderFixture,
 } from './intro-provider-fixture';
 const boundary = vi.hoisted(() => ({ generate: vi.fn(), resolve: vi.fn() }));
@@ -39,7 +40,6 @@ import {
 } from '@/lib/classes/class-language-policy';
 import { logger } from '@/lib/logger';
 import { createAIProvider } from '@/lib/providers/ai';
-import { parseTeachingAdjudicatorResponse } from '@/lib/classes/quality/teaching-review-protocol';
 import {
   ReviewerProtocolError,
   TeachingQualityRejectionError,
@@ -47,9 +47,6 @@ import {
 } from '@/lib/classes/quality/teaching-quality';
 const approved = { items: [{ index: 0, acceptable: true, issues: [], feedback: [] }] };
 const nativeIntroParams = { ...params, level: 'A1' };
-function quotedExample(example: (typeof intro.examples)[number]) {
-  return { ...example, note: `„${example.target}“: ${example.note}` };
-}
 function queueResponses(responses: readonly unknown[]) {
   boundary.generate.mockReset();
   for (const response of responses) {
@@ -62,32 +59,6 @@ function queueResponses(responses: readonly unknown[]) {
       boundary.generate.mockResolvedValueOnce(result);
   }
 }
-async function reviewedIntro(callIndex: number) {
-  const [system, messages, options] = boundary.generate.mock.calls[callIndex]!;
-  const { introContext, items, criticisms } = JSON.parse(messages[0].content);
-  for (const item of criticisms.items) delete item.findingSources;
-  const addresses = items.map(({ content }: { content: { address: unknown } }) => content.address);
-  const response = await boundary.generate.mock.results[callIndex]!.value;
-  const adjudicator = parseTeachingAdjudicatorResponse(
-    shapeIntroProviderFixture(system, messages, options, response).content,
-    items.map((item: { content: { fields: unknown } }) => item.content.fields),
-    criticisms
-  );
-  return [
-    { introContext, addresses, reviewPackets: [{ offset: 0, critic: criticisms, adjudicator }] },
-  ];
-}
-const rejected = {
-  items: [
-    {
-      index: 0,
-      acceptable: false,
-      issues: ['unnatural'],
-      feedback: ['The example uses the wrong auxiliary for movement.'],
-    },
-  ],
-};
-
 beforeEach(() => {
   boundary.generate.mockReset();
   boundary.resolve.mockReset();
@@ -103,6 +74,26 @@ beforeEach(() => {
 });
 
 describe('intro teaching gate', () => {
+  it('keeps independent Codex review roles and sends each output schema once', async () => {
+    boundary.generate
+      .mockReset()
+      .mockResolvedValue({ content: JSON.stringify(approved), model: 'codex' });
+    await reviewTeachingContent({
+      ...params,
+      ai: { ...(await boundary.resolve()), provider: 'codex' },
+      provider: createAIProvider('codex'),
+      kind: 'speaking',
+      items: [{ targetPhrase: 'Wo wohnst du?', translation: 'Where do you live?', ipa: null }],
+    });
+    expect(
+      boundary.generate.mock.calls.map(([system, _messages, options]) => {
+        expect(system).toContain('Use the supplied structured output schema.');
+        expect(system).not.toContain(JSON.stringify(options.jsonSchema.schema));
+        return options.jsonSchema.name;
+      })
+    ).toEqual(['class_teaching_critic', 'class_teaching_adjudicator']);
+  });
+
   it.each(['A1', 'A2'])(
     'preserves the speaking field contract and exact %s source',
     async (level) => {
@@ -644,7 +635,9 @@ describe('intro teaching gate', () => {
         ([, , options]) => options.jsonSchema?.name === 'class_intro_adjudicator'
       );
       const reviewInputs = await Promise.all(
-        reviewCalls.map((call) => reviewedIntro(boundary.generate.mock.calls.indexOf(call)))
+        reviewCalls.map((call) =>
+          reviewedIntro(boundary.generate, boundary.generate.mock.calls.indexOf(call))
+        )
       );
       expect(error.teachingFailure?.reviews.map((review) => JSON.parse(review.candidate!))).toEqual(
         reviewInputs
@@ -867,7 +860,7 @@ describe('intro teaching gate', () => {
     expect(error).toBeInstanceOf(TeachingQualityRejectionError);
     if (!(error instanceof TeachingQualityRejectionError)) throw error;
     expect(JSON.parse(error.teachingFailure!.reviews[0]!.candidate!)).toEqual(
-      await reviewedIntro(3)
+      await reviewedIntro(boundary.generate, 3)
     );
     expect(
       error.teachingFailure?.reviews[0]?.verdict.items.map(({ index, acceptable }) => [

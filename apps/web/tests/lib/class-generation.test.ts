@@ -533,6 +533,25 @@ describe('generateSectionQuestions', () => {
     expect(mockResolveLearningAi).toHaveBeenCalledWith(BASE.userId, BASE.execution);
   });
 
+  it('sends the blind review schema once to Codex without changing the review task', async () => {
+    const original = await generateSectionQuestions(BASE);
+    const [originalPrompt, originalMessages, originalOptions] = mockReviewResponse.mock.calls[0];
+    mockReviewResponse.mockClear();
+    mockResolveLearningAi.mockResolvedValue({
+      provider: 'codex',
+      model: 'codex',
+      execution: BASE.execution,
+    });
+
+    await expect(generateSectionQuestions(BASE)).resolves.toEqual(original);
+    const [prompt, messages, options] = mockReviewResponse.mock.calls[0];
+    expect(options.jsonSchema).toEqual(originalOptions.jsonSchema);
+    expect(messages).toEqual(originalMessages);
+    expect(originalPrompt).toContain(JSON.stringify(options.jsonSchema.schema));
+    expect(prompt).not.toContain(JSON.stringify(options.jsonSchema.schema));
+    expect(prompt).toContain('Independently solve each question.');
+  });
+
   it.each([
     [
       'ambiguous options',

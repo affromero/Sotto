@@ -6,16 +6,12 @@ import {
   type CliOutputEvent,
 } from 'thesidedoor-core/runtime/cli';
 import { GenerationUsageError } from 'thesidedoor-core/ai/usage';
-import type { TokenUsage } from 'thesidedoor-core/ai';
 import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'fs';
+  AgentSubscriptionLimitError,
+  reportsAgentSubscriptionLimit,
+} from './providers/agents/subscription-limit';
+import type { TokenUsage } from 'thesidedoor-core/ai';
+import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { getClaudeSshHost, isClaudeAvailable } from './agent-availability';
@@ -27,6 +23,8 @@ import {
   installCurrentProviderCredentialSnapshot,
   supersedesCredentials,
 } from './agent-credentials';
+import { getClaudeSharedCredentialsPath } from './agent-credentials/claude-shared';
+export { resetClaudeRuntimeForTests } from './agent-credentials/claude-shared';
 import type { ImageContentPart } from './providers/ai';
 import {
   streamIsolatedClaude,
@@ -40,70 +38,6 @@ const CLAUDE_CODE_DEFAULT_MODEL = getAiProviderMeta('claude-code').defaultModel;
 export { buildAgentInvocation, shellQuote } from './agent-invocation';
 export { getClaudeSshHost, isClaudeAvailable };
 export { serializeMessages } from './agent-messages';
-
-/**
- * The shared credentials file that seeds every per-invocation config dir and
- * receives refreshed tokens back. It lives under CLAUDE_HOME when that points
- * at a persistent volume, otherwise in writable /tmp. Cached for the container
- * lifetime.
- */
-let _sharedCredentialsPath: string | null | undefined = undefined;
-
-/**
- * The CLI rotates its refresh token on every OAuth refresh and retires the
- * previous one, so CLAUDE_CODE_CREDENTIALS_JSON is a bootstrap seed, never the
- * running state: overwriting a rotated file with the frozen secret leaves the
- * app holding a token the server has already invalidated. Seed only when the
- * secret is newer than what is on disk, which covers both an empty volume and
- * an operator pasting fresh credentials after the stored ones died.
- */
-function seedSharedCredentials(credsPath: string, credsJson: string): void {
-  if (!supersedesCredentials('claude-code', credsPath, credsJson)) {
-    logger.info('claude-code: keeping the rotated credentials over the configured seed');
-    return;
-  }
-  mkdirSync(/* turbopackIgnore: true */ dirname(credsPath), { recursive: true });
-  // 0660, not 0600: this volume is shared with the other apps on the host that
-  // drive the same login, and they run as a different uid. The directory is
-  // setgid to the group they have in common, so the group bit is what makes one
-  // lineage possible at all. Still unreadable to anyone outside that group.
-  writeFileSync(/* turbopackIgnore: true */ credsPath, credsJson, { mode: 0o660 });
-  logger.info('claude-code: seeded credentials from CLAUDE_CODE_CREDENTIALS_JSON');
-}
-
-export function resetClaudeRuntimeForTests(): void {
-  _sharedCredentialsPath = undefined;
-}
-
-function sharedCredentialsPath(): string | null {
-  if (_sharedCredentialsPath !== undefined) return _sharedCredentialsPath;
-
-  // CLAUDE_HOME is the durable location (a mounted volume); /tmp only holds the
-  // seed for the container's lifetime and loses every refresh on restart.
-  const claudeHome = process.env.CLAUDE_HOME;
-  const credsJson = process.env.CLAUDE_CODE_CREDENTIALS_JSON;
-  if (!claudeHome && !credsJson) {
-    _sharedCredentialsPath = null;
-    return null;
-  }
-
-  const credsPath = join(
-    /* turbopackIgnore: true */ claudeHome || '/tmp/claude-runtime/.claude',
-    '.credentials.json'
-  );
-  if (credsJson) {
-    try {
-      seedSharedCredentials(credsPath, credsJson);
-    } catch (err) {
-      logger.warn('claude-code: failed to seed the shared credentials file', {
-        path: credsPath,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-  _sharedCredentialsPath = credsPath;
-  return credsPath;
-}
 
 interface InvocationConfig {
   env: NodeJS.ProcessEnv;
@@ -125,7 +59,7 @@ function createInvocationConfig(): InvocationConfig {
   const env = minimalAgentEnvironment(CLAUDE_ENV_KEYS);
   delete env.CLAUDECODE;
 
-  const shared = sharedCredentialsPath();
+  const shared = getClaudeSharedCredentialsPath();
   if (!shared) return { env, release: () => {} };
 
   let dir: string;
@@ -234,10 +168,12 @@ const CLAUDE_ENV_KEYS = [
 function buildArgs(
   model: string,
   systemPrompt: string,
-  outputFormat: 'text' | 'stream-json',
+  streaming: boolean,
   opts?: ClaudeCodeOptions
 ): string[] {
   const tools = opts?.useWebSearch ? 'WebSearch,WebFetch' : '';
+  const images = Boolean(opts?.images?.length);
+  const streamOutput = streaming || images;
   const args = [
     '-p',
     '--safe-mode',
@@ -253,17 +189,16 @@ function buildArgs(
     '--model',
     model,
     '--output-format',
-    outputFormat,
+    streamOutput ? 'stream-json' : 'json',
   ];
   if (opts?.effort) args.push('--effort', opts.effort);
   if (systemPrompt) args.push('--system-prompt', systemPrompt);
   if (opts?.useWebSearch) {
     args.push('--allowedTools', 'WebSearch,WebFetch');
   }
-  if (outputFormat === 'stream-json') {
-    args.push('--verbose', '--include-partial-messages');
-  }
-  if (opts?.images?.length) args.push('--input-format', 'stream-json');
+  if (streamOutput) args.push('--verbose');
+  if (streaming) args.push('--include-partial-messages');
+  if (images) args.push('--input-format', 'stream-json');
   return args;
 }
 
@@ -310,7 +245,9 @@ export async function executeClaudeCode(
 ): Promise<ClaudeCodeResponse> {
   let content = '';
   let usage: TokenUsage = { inputTokens: null, outputTokens: null };
-  for await (const text of streamClaudeCode(systemPrompt, prompt, {
+  // Text requests can read a single result record. The CLI can reindex blocks
+  // across assistant records, and image input requires stream JSON.
+  for await (const text of runClaudeCode(systemPrompt, prompt, false, {
     ...opts,
     onUsage(value) {
       usage = { ...value };
@@ -327,8 +264,17 @@ export function streamClaudeCode(
   prompt: string,
   opts?: ClaudeCodeOptions
 ): AsyncGenerator<string> {
+  return runClaudeCode(systemPrompt, prompt, true, opts);
+}
+
+function runClaudeCode(
+  systemPrompt: string,
+  prompt: string,
+  streaming: boolean,
+  opts: ClaudeCodeOptions = {}
+) {
   return interruptibleStream(
-    (signal) => streamClaudeRaw(systemPrompt, prompt, { ...opts, signal }),
+    (signal) => streamClaudeRaw(systemPrompt, prompt, streaming, { ...opts, signal }),
     {
       signal: opts?.signal,
       isCleanupError: isClaudeCleanupError,
@@ -371,6 +317,7 @@ function releaseInvocation(
 async function* streamClaudeRaw(
   systemPrompt: string,
   prompt: string,
+  streaming: boolean,
   opts: ClaudeCodeOptions
 ): AsyncGenerator<string> {
   opts.signal?.throwIfAborted();
@@ -380,7 +327,7 @@ async function* streamClaudeRaw(
     );
   }
   const selection = resolveSelection(opts);
-  const args = buildArgs(selection.model, systemPrompt, 'stream-json', {
+  const args = buildArgs(selection.model, systemPrompt, streaming, {
     ...opts,
     effort: selection.effort,
   });
@@ -456,7 +403,14 @@ async function* streamClaudeRaw(
     finished = true;
     // Supported older CLI versions may finish after assistant messages.
     yield* observe(decoder.finish(false));
-    if (terminalFailure) throw new Error(`claude-code: ${diagnostic()}`);
+    if (terminalFailure) {
+      const detail = diagnostic();
+      if (reportsAgentSubscriptionLimit(failure || detail))
+        throw new AgentSubscriptionLimitError('Claude Code has reached its subscription limit.', {
+          cause: new Error(detail),
+        });
+      throw new Error(`claude-code: ${detail}`);
+    }
     if (!produced)
       throw new Error(`claude-code: no output produced (empty response). ${diagnostic()}`);
   } catch (error) {
@@ -487,6 +441,18 @@ async function* streamClaudeRaw(
       reported = new Error("claude-code: failed to spawn. Is the 'claude' CLI installed?", {
         cause: error,
       });
+    if (
+      (error instanceof CliProtocolError ||
+        (error instanceof ProcessExecutionError && error.code === 'exit_failed')) &&
+      reportsAgentSubscriptionLimit(failure || diagnostic())
+    ) {
+      reported = new AgentSubscriptionLimitError(
+        'Claude Code has reached its subscription limit.',
+        {
+          cause: error,
+        }
+      );
+    }
     if (usage)
       reported = new GenerationUsageError(
         reported instanceof Error ? reported.message : 'Claude execution failed',

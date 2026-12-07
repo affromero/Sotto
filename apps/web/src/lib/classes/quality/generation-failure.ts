@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { Prisma } from '@/generated/prisma/client';
+import {
+  findAgentSubscriptionLimit,
+  isAgentSubscriptionLimit,
+} from '@/lib/providers/agents/subscription-limit';
 import { SectionQualityError } from '../section-quality';
 import { ReviewerProtocolError, TeachingQualityRejectionError } from './teaching-quality';
 import { retainedTeachingFailure, teachingFailureSchema } from './teaching-failure';
@@ -14,6 +18,7 @@ const generationFailureCategorySchema = z.enum([
   'review_protocol',
   'section_quality',
   'database_conflict',
+  'subscription_limit',
   'generation_failed',
 ]);
 
@@ -25,6 +30,13 @@ const failureDetailSchema = z
     teachingFailure: teachingFailureSchema.optional(),
     attemptFailures: generationAttemptFailuresSchema.optional(),
     protocolEvidence: reviewerProtocolEvidenceSchema.optional(),
+    subscriptionPause: z
+      .object({
+        reason: z.enum(['reserve', 'unavailable']),
+        resetAt: z.iso.datetime().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 const stageFailureSchema = failureDetailSchema.extend({
@@ -62,6 +74,7 @@ const parallelFailures = new WeakMap<
 >();
 
 function captureFailureDetail(error: unknown): z.infer<typeof failureDetailSchema> {
+  const subscription = findAgentSubscriptionLimit(error);
   const attemptFailures = generationAttemptFailures(error);
   const protocolEvidence = reviewerProtocolEvidence(error);
   const teachingFailure =
@@ -77,6 +90,9 @@ function captureFailureDetail(error: unknown): z.infer<typeof failureDetailSchem
     ...(teachingFailure ? { teachingFailure } : {}),
     ...(attemptFailures ? { attemptFailures } : {}),
     ...(protocolEvidence ? { protocolEvidence } : {}),
+    ...(subscription && subscription.reason !== 'exhausted'
+      ? { subscriptionPause: { reason: subscription.reason, resetAt: subscription.resetAt } }
+      : {}),
   });
 }
 
@@ -118,6 +134,7 @@ export function captureGenerationFailure(error: unknown): GenerationFailure {
 
 /** Classify trusted terminal errors without retaining provider messages or transport bodies. */
 export function classifyGenerationFailure(error: unknown): GenerationFailureCategory {
+  if (isAgentSubscriptionLimit(error)) return 'subscription_limit';
   if (error instanceof TeachingQualityRejectionError) return 'teaching_rejected';
   if (error instanceof ReviewerProtocolError) return 'review_protocol';
   if (error instanceof SectionQualityError) return 'section_quality';

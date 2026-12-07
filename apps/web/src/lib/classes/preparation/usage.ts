@@ -1,0 +1,112 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { TokenUsage } from 'thesidedoor-core/ai';
+import { reportedUsageFromGenerationError } from 'thesidedoor-core/ai/usage';
+import type { AIResponse } from '@/lib/providers/ai';
+import { logger } from '@/lib/logger';
+import type { PreparationAgentRequest } from './agent-call-receipts';
+import {
+  AgentSubscriptionLimitError,
+  isAgentSubscriptionLimit,
+} from '@/lib/providers/agents/subscription-limit';
+
+type AgentProvider = 'claude-code' | 'codex';
+type SubscriptionAdmission = <Result>(
+  provider: AgentProvider,
+  dispatch: () => Promise<Result>,
+  model?: string
+) => Promise<Result>;
+type Replay = (
+  stage: string,
+  request: PreparationAgentRequest,
+  dispatch: () => Promise<AIResponse>
+) => Promise<AIResponse>;
+
+const usage = new AsyncLocalStorage<{
+  operationId: string;
+  limited: Set<AgentProvider>;
+  admission?: SubscriptionAdmission;
+  replay?: Replay;
+  stage: string;
+}>();
+
+export function withClassPreparationUsage<Args extends unknown[], Result>(
+  operation: string | { id: string; admission?: SubscriptionAdmission; replay?: Replay },
+  run: (...args: Args) => Result,
+  ...args: Args
+): Result {
+  const context =
+    typeof operation === 'string'
+      ? { operationId: operation }
+      : { operationId: operation.id, admission: operation.admission, replay: operation.replay };
+  return usage.run({ ...context, limited: new Set(), stage: 'setup' }, run, ...args);
+}
+
+export function withClassPreparationStage<Result>(stage: string, run: () => Result): Result {
+  const preparation = usage.getStore();
+  return preparation ? usage.run({ ...preparation, stage }, run) : run();
+}
+
+export function dispatchClassPreparationResponse(
+  request: PreparationAgentRequest,
+  dispatch: () => Promise<AIResponse>
+): Promise<AIResponse> {
+  const preparation = usage.getStore();
+  if (!preparation) return dispatch();
+  const observe = async () => {
+    const started = performance.now();
+    let measured: TokenUsage | undefined;
+    let outcome = 'failed';
+    try {
+      const result = await dispatch();
+      measured = result;
+      outcome = 'succeeded';
+      return result;
+    } catch (error) {
+      measured = reportedUsageFromGenerationError(error);
+      throw error;
+    } finally {
+      logger.info('Class preparation model call settled', {
+        operationId: preparation.operationId,
+        stage: preparation.stage,
+        provider: request.provider,
+        model: request.options?.model ?? null,
+        outcome,
+        durationMs: Math.round(performance.now() - started),
+        inputTokens: measured?.inputTokens ?? null,
+        outputTokens: measured?.outputTokens ?? null,
+        cachedInputTokens: measured?.cachedInputTokens ?? null,
+        reasoningTokens: measured?.reasoningTokens ?? null,
+      });
+    }
+  };
+  const admit = () =>
+    dispatchClassPreparationAgent(request.provider, observe, request.options?.model);
+  return preparation.replay ? preparation.replay(preparation.stage, request, admit) : admit();
+}
+
+export function currentClassPreparationId(): string | undefined {
+  return usage.getStore()?.operationId;
+}
+
+/** Let admitted parallel calls settle while blocking new calls after known exhaustion. */
+export async function dispatchClassPreparationAgent<Result>(
+  provider: AgentProvider,
+  dispatch: () => Promise<Result>,
+  model?: string
+): Promise<Result> {
+  const preparation = usage.getStore();
+  if (!preparation) return dispatch();
+  const invoke = () => {
+    if (preparation.limited.has(provider))
+      throw new AgentSubscriptionLimitError('The AI subscription reached a usage limit.');
+    return dispatch();
+  };
+  try {
+    return await (preparation.admission
+      ? preparation.admission(provider, invoke, model)
+      : invoke());
+  } catch (error) {
+    if (isAgentSubscriptionLimit(error)) preparation.limited.add(provider);
+    throw error;
+  }
+}

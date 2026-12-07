@@ -154,7 +154,7 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'OBJECTIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TITLE',
   ],
@@ -168,16 +168,20 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LEVEL',
     'NATIVE',
     'OBJECTIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TITLE',
   ],
-  'class/review-reading-vocabulary-counterfactual.md': ['LEVEL', 'REVIEW_SCHEMA', 'TARGET'],
+  'class/review-reading-vocabulary-counterfactual.md': [
+    'LEVEL',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
+    'TARGET',
+  ],
   'class/review-reading-vocabulary.md': [
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
   ],
   'class/review-teaching-content.md': [
@@ -185,7 +189,7 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TEACHING_REVIEW_ROLE',
   ],
@@ -193,16 +197,21 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TEACHING_REVIEW_ROLE',
   ],
-  'class/review-listening-passage.md': ['LANGUAGE_POLICY', 'LEVEL', 'REVIEW_SCHEMA', 'TARGET'],
+  'class/review-listening-passage.md': [
+    'LANGUAGE_POLICY',
+    'LEVEL',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
+    'TARGET',
+  ],
   'class/review-listening-teaching-content.md': [
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'TARGET',
     'TEACHING_REVIEW_ROLE',
   ],
@@ -227,7 +236,7 @@ const VARIABLE_CONTRACTS: Record<string, string[]> = {
     'LANGUAGE_POLICY',
     'LEVEL',
     'NATIVE',
-    'REVIEW_SCHEMA',
+    'OUTPUT_SCHEMA_INSTRUCTIONS',
     'SKILL',
     'TARGET',
   ],
@@ -560,6 +569,46 @@ describe('shared fragment content', () => {
 });
 
 describe('generation templates', () => {
+  it('teaches separable command forms before guided practice asks for them', () => {
+    const prompt = readFileSync(join(PROMPTS_DIR, 'class/generate-class-teaching.md'), 'utf-8');
+    expect(prompt).toContain('explain where its prefix goes in a different worked example first');
+    expect(prompt).toContain('use a simpler command in the guided task');
+  });
+
+  it('requests one finalized reading vocabulary verdict', () => {
+    const prompt = readFileSync(join(PROMPTS_DIR, 'class/review-reading-vocabulary.md'), 'utf-8');
+    expect(prompt).toContain(
+      'Verify that each metadata verdict agrees with its issues and feedback.'
+    );
+    expect(prompt).toContain('Return exactly one final JSON object');
+  });
+
+  it('keeps counterfactual reasoning inside the review JSON', () => {
+    const prompt = readFileSync(
+      join(PROMPTS_DIR, 'class/review-reading-vocabulary-counterfactual.md'),
+      'utf-8'
+    );
+    expect(prompt).toContain("Put all reasoning in each decision's reasoning field");
+    expect(prompt).toContain('aim for 150 characters, with 300 as the hard limit');
+    expect(prompt).toContain('Return the JSON object directly, with no preface or Markdown fence.');
+  });
+
+  it('keeps translation hints optional and withholds the answer forms', () => {
+    const prompt = readFileSync(
+      join(PROMPTS_DIR, 'writing/generate-translation-prompts.md'),
+      'utf-8'
+    );
+    expect(prompt).toContain(
+      'Never tell the learner to begin with an answer phrase or supply its inflected or contracted form in the task or hint.'
+    );
+    expect(prompt).toContain(
+      'If the only useful hint would reveal that form, set guidance to null.'
+    );
+    expect(prompt).toContain('Apply this check to replacements as well as first drafts.');
+    expect(prompt).toContain('only if the reviewed lesson teaches the ending needed');
+    expect(prompt).toContain('simplify the native-language sentence');
+  });
+
   it('renders required bounded passage evidence beside the listening review task', () => {
     const prompt = loadAndRender('class/review-section-quiz.md', {
       LEVEL: 'A2',
@@ -567,7 +616,7 @@ describe('generation templates', () => {
       NATIVE: 'en',
       SKILL: 'LISTENING',
       LANGUAGE_POLICY: 'Use the target language for learner-visible content.',
-      REVIEW_SCHEMA: JSON.stringify(
+      OUTPUT_SCHEMA_INSTRUCTIONS: `\`\`\`json\n${JSON.stringify(
         sectionReviewSchema([
           {
             question: 'Was hat sie gemacht?',
@@ -577,7 +626,7 @@ describe('generation templates', () => {
             passageText: 'Sie hat gelesen.',
           },
         ]).schema
-      ),
+      )}\n\`\`\``,
     });
     const schema = JSON.parse(/```json\s*([\s\S]*?)\s*```/.exec(prompt)![1]);
     expect(schema.required).toContain('passageFindings');

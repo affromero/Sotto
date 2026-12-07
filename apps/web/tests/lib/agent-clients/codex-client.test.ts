@@ -12,6 +12,8 @@ import {
 } from '@/lib/classes/quality/teaching-source/protocol';
 import { parseTeachingCriticResponse } from '@/lib/classes/quality/teaching-review-protocol';
 import { usageFromGenerationError } from 'thesidedoor-core/ai/usage';
+import { isAgentSubscriptionLimit } from '@/lib/providers/agents/subscription-limit';
+import { withClassPreparationUsage } from '@/lib/classes/preparation/usage';
 import { isolatedFixture } from './isolated-fixture';
 import { isDurableQueueCleanupFailure } from '@/lib/sidedoor/jobs/core/durable-queue';
 
@@ -795,6 +797,40 @@ describe('Codex CLI execution', () => {
     expect(result.content).toBe('Recovered');
     expect(result.inputTokens).toBe(20);
   });
+
+  it('does not launch Codex again inside the preparation that reached its limit', async () => {
+    const marker = join(directory, 'invocations');
+    executable(
+      `fs.appendFileSync(${JSON.stringify(marker)}, 'called\\n');` +
+        event({ type: 'turn.failed', error: { message: 'Usage limit reached' } })
+    );
+    const { createAIProvider } = await import('@/lib/providers/ai');
+    const provider = createAIProvider('codex');
+    const generate = () => provider.generateResponse('', [{ role: 'user', content: 'Prompt' }]);
+
+    await withClassPreparationUsage('first', async () => {
+      await expect(generate()).rejects.toThrow('usage limit');
+      await expect(generate()).rejects.toThrow('usage limit');
+    });
+    expect(readFileSync(marker, 'utf8')).toBe('called\n');
+    await withClassPreparationUsage('second', async () => {
+      await expect(generate()).rejects.toThrow('usage limit');
+    });
+    expect(readFileSync(marker, 'utf8')).toBe('called\ncalled\n');
+  });
+
+  it.each([
+    ['Usage limit reached', true],
+    ['429 Too many requests', false],
+  ])(
+    'distinguishes subscription exhaustion from a transient failure (%s)',
+    async (message, limit) => {
+      executable(event({ type: 'turn.failed', error: { message } }));
+      const failure = await executeCodex('', 'Prompt').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(isAgentSubscriptionLimit(failure)).toBe(limit);
+    }
+  );
 
   it.each([
     [

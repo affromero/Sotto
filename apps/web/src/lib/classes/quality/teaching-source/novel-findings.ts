@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { structuredOutputInstructions } from '../../../providers/ai-registry';
 import { z } from 'zod';
 import type { CapturedLearningAi } from '../../../learning-ai';
 import { learningCredentialFingerprint } from '../../preparation-selection';
@@ -105,7 +106,10 @@ export async function corroborateTeachingAdjudicator(options: {
       ...options.baseRequest.variables,
       INTRO_REVIEW_ROLE: 'corroborator',
       TEACHING_REVIEW_ROLE: 'corroborator',
-      REVIEW_SCHEMA: JSON.stringify(schema.schema),
+      OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+        options.baseRequest.ai.provider,
+        schema.schema
+      ),
     },
   };
   const candidate = teachingReviewCandidate(request);

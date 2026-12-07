@@ -76,7 +76,40 @@ const unitAccountLimitSchemaIssue = z
     maxChars: z.number().int().positive(),
   })
   .strict();
-const schemaIssueSchema = z.union([meaningDifferenceSchemaIssue, unitAccountLimitSchemaIssue]);
+const findingPrefix = [
+  z.literal('items'),
+  z.number().int().nonnegative(),
+  z.enum(['findings', 'newFindings']),
+  z.number().int().nonnegative(),
+] as const;
+const findingTextLimitSchemaIssue = z
+  .object({
+    path: z.union([
+      z.tuple([...findingPrefix, z.enum(['rule', 'defect'])]),
+      z.tuple([...findingPrefix, z.literal('remedy'), z.literal('text')]),
+    ]),
+    rule: z.literal('Shorten this finding field to its schema limit.'),
+    maxChars: z.union([z.literal(80), z.literal(120)]),
+  })
+  .strict();
+const readingPassageCitationKeyIssue = z
+  .object({
+    path: z.tuple([
+      z.literal('items'),
+      z.number().int().min(0).max(4),
+      z.literal('answerSupport'),
+      z.literal('constraints'),
+      z.number().int().min(0).max(5),
+    ]),
+    rule: z.literal('Use only passagePartIndices for passage citations.'),
+  })
+  .strict();
+const schemaIssueSchema = z.union([
+  meaningDifferenceSchemaIssue,
+  unitAccountLimitSchemaIssue,
+  findingTextLimitSchemaIssue,
+  readingPassageCitationKeyIssue,
+]);
 
 export const reviewerProtocolDiagnosticSchema = z
   .object({
@@ -255,10 +288,15 @@ export type TeachingReviewPacket = {
   novelFindingCorroboration?: z.infer<typeof teachingNovelFindingProofSchema>;
 };
 
+export function unwrapTeachingReviewJson(content: string): string {
+  const envelope = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(content.trim());
+  return envelope?.[1] ?? content;
+}
+
 function parseReview<T>(content: string, schema: z.ZodType<T>): T {
   let value: unknown;
   try {
-    value = JSON.parse(content);
+    value = JSON.parse(unwrapTeachingReviewJson(content));
   } catch {
     throw invalidResponse('invalid_json', 'response');
   }
@@ -289,6 +327,17 @@ function parseReview<T>(content: string, schema: z.ZodType<T>): T {
             path: [...issue.path.slice(0, 4), Number(issue.path[4])],
             rule: listeningUnitAccountLimitRule,
             maxChars: issue.maximum,
+          };
+        } else if (issue.code === 'too_big' && issue.origin === 'string') {
+          candidate = {
+            path: issue.path,
+            rule: 'Shorten this finding field to its schema limit.',
+            maxChars: issue.maximum,
+          };
+        } else if (issue.code === 'unrecognized_keys' && issue.keys.includes('passagePartIndex')) {
+          candidate = {
+            path: issue.path,
+            rule: 'Use only passagePartIndices for passage citations.',
           };
         } else continue;
         const detail = schemaIssueSchema.safeParse(candidate);

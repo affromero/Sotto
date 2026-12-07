@@ -13,6 +13,9 @@ export interface AgentUsageWindow {
   limitWindowSeconds: number | null;
   valueLabel?: string | null;
   unbounded?: boolean;
+  /** Provider meter identity used to match a captured agent model. */
+  subscriptionScope?: 'account' | 'model' | 'unknown';
+  subscriptionModel?: string;
 }
 
 export interface AgentUsageCredits {
@@ -33,6 +36,8 @@ export interface AgentUsageProvider {
   credits: AgentUsageCredits | null;
   limitReached: boolean;
   refreshedAt: string;
+  /** The provider advertised a meter without a usable current percentage. */
+  subscriptionIncomplete?: true;
 }
 
 export interface AgentUsageStatus {

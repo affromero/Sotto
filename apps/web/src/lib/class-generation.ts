@@ -1,4 +1,5 @@
 import { capturedLearningAiOptions, resolveCapturedLearningAi } from './learning-ai';
+import { structuredOutputInstructions } from './providers/ai-registry';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { createAIProvider } from './providers/ai';
 import { loadAndRender } from './prompt-loader';
@@ -461,9 +462,9 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
         };
 
   const provider = createAIProvider(ai.provider);
-  const reviewPrompt = (questions: GeneratedQuestion[]) =>
+  const reviewPrompt = (schema: Record<string, unknown>) =>
     loadAndRender('class/review-section-quiz.md', {
-      REVIEW_SCHEMA: JSON.stringify(sectionReviewSchema(questions).schema),
+      OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(ai.provider, schema),
       LEVEL: p.level,
       NATIVE: p.nativeLang,
       TARGET: p.targetLang,
@@ -501,8 +502,9 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
     vocabularyFeedback = coverage.feedback;
     if (coverage.issues.length) return coverage.issues;
     stage = 'blind_review';
+    const jsonSchema = sectionReviewSchema(questions);
     const response = await provider.generateResponse(
-      reviewPrompt(questions) +
+      reviewPrompt(jsonSchema.schema) +
         (p.teaching &&
         isInitialA1ExerciseReview(p.level, p.execution.initialA1Class, 'explanations')
           ? `\n${PRE_DISCLOSURE_REVIEW_CONTEXT}`
@@ -532,7 +534,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
         ...(await capturedLearningAiOptions(ai)),
         maxTokens: 2048,
         temperature: 0,
-        jsonSchema: sectionReviewSchema(questions),
+        jsonSchema,
       }
     );
     logUsage({

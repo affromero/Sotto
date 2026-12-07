@@ -12,6 +12,7 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 import { logUsage } from '@/lib/usage-logger';
+import { withClassPreparationUsage } from '@/lib/classes/preparation/usage';
 import {
   getUsageHeadline,
   getSpendByService,
@@ -107,6 +108,29 @@ suite('usage persistence in PostgreSQL', () => {
       outputTokens: null,
       totalCost: null,
     });
+  });
+
+  it('links usage to the right class preparation when jobs overlap', async () => {
+    await Promise.all(
+      ['first', 'second'].map((id) =>
+        withClassPreparationUsage(id, async () => {
+          await Promise.resolve();
+          await logUsage({ service: 'codex', category: `class-usage-${id}`, inputTokens: 42 });
+        })
+      )
+    );
+    const rows = await database.apiUsageLog.findMany({
+      where: { category: { startsWith: 'class-usage-' } },
+      orderBy: { category: 'asc' },
+    });
+    expect(rows).toMatchObject([
+      { category: 'class-usage-first', metadata: { classPreparationId: 'first' }, inputTokens: 42 },
+      {
+        category: 'class-usage-second',
+        metadata: { classPreparationId: 'second' },
+        inputTokens: 42,
+      },
+    ]);
   });
 
   it.each([

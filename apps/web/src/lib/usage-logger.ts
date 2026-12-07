@@ -10,6 +10,7 @@ import { getAiProviderIdsWithPricing } from './providers/ai-registry';
 import { knownTokenSum } from 'thesidedoor-core/ai/usage';
 import { metricEventSchema } from 'thesidedoor-core/observability';
 import { randomUUID } from 'node:crypto';
+import { currentClassPreparationId } from './classes/preparation/usage';
 import { formatAgentModelId, parseAgentModelId } from './agent-models/id';
 
 const AI_SERVICES: Set<string> = new Set(getAiProviderIdsWithPricing());
@@ -45,6 +46,7 @@ export async function logUsage(params: {
   }
 
   try {
+    const preparationId = currentClassPreparationId();
     const agentSelection =
       params.model && (params.service === 'codex' || params.service === 'claude-code')
         ? parseAgentModelId(params.model, params.service)
@@ -94,6 +96,7 @@ export async function logUsage(params: {
           userId: params.userId ?? null,
           metadata: {
             ...(params.metadata ?? {}),
+            ...(preparationId ? { classPreparationId: preparationId } : {}),
             ...(agentSelection ? { agentModelSelection: { ...agentSelection } } : {}),
             sidedoorMetric: metric,
           } as Prisma.InputJsonValue,

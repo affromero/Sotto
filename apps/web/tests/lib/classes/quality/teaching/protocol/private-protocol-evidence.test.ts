@@ -41,6 +41,63 @@ it('retains malformed whole-teaching review evidence under the teaching kind', (
   expect(reviewerProtocolEvidenceSchema.parse([evidence])[0].kind).toBe('teaching');
   expect(authenticReviewerProtocolEvidence(evidence)).toBe(true);
 });
+
+it('validates review JSON inside a single fence and rejects surrounding prose', () => {
+  const fields = [{ explanation: 'The original teaching.' }];
+  const response = JSON.stringify({ items: [{ index: 0, findings: [] }] });
+  const fenced = `\`\`\`json\n${response}\n\`\`\``;
+  expect(parseTeachingCriticResponse(fenced, fields)).toEqual(
+    parseTeachingCriticResponse(response, fields)
+  );
+  expect(() => parseTeachingCriticResponse(`Here is the review.\n${fenced}`, fields)).toThrow(
+    ReviewerProtocolError
+  );
+});
+
+it('gives the reviewer the exact field and limit for an oversized finding', () => {
+  const fields = [{ explanation: 'The original teaching.' }];
+  const response = JSON.stringify({
+    items: [
+      {
+        index: 0,
+        findings: [
+          {
+            sourcePartIndex: 0,
+            issue: 'incorrect',
+            rule: 'Keep the example accurate.',
+            defect: 'x'.repeat(121),
+            remedy: { kind: 'correction', text: 'Correct the example.' },
+          },
+        ],
+      },
+    ],
+  });
+  let rejection: unknown;
+  try {
+    parseTeachingCriticResponse(response, fields);
+  } catch (error) {
+    rejection = error;
+  }
+  expect(rejection).toBeInstanceOf(ReviewerProtocolError);
+  expect(
+    captureReviewerProtocolEvidence(rejection, {
+      kind: 'teaching',
+      role: 'critic',
+      offset: 0,
+      candidate: fields,
+      response,
+    })
+  ).toMatchObject({
+    reason: 'schema',
+    schemaIssues: [
+      {
+        path: ['items', 0, 'findings', 0, 'defect'],
+        rule: 'Shorten this finding field to its schema limit.',
+        maxChars: 120,
+      },
+    ],
+  });
+});
 import {
   reviewTeachingContent,
   requestTeachingReview,
@@ -56,7 +113,7 @@ import {
   listeningNarrativeWitnessFixture,
 } from '../../../listening/witness-fixture';
 
-it('settles the usage write before returning a completed teaching review', async () => {
+it('settles usage and unwraps a completed review before handing it to the caller', async () => {
   const started = Promise.withResolvers<void>();
   const write = Promise.withResolvers<void>();
   vi.mocked(logUsage).mockImplementationOnce(async () => {
@@ -71,9 +128,12 @@ it('settles the usage write before returning a completed teaching review', async
     },
     userId: 'fixture',
     provider: {
-      async generateResponse() {
+      async generateResponse(system) {
+        expect(system).toContain(
+          'Aim for 60 characters for a rule and 90 characters for a defect, remedy or reason.'
+        );
         return {
-          content: 'completed review',
+          content: '\`\`\`json\n{"items":[]}\n\`\`\`',
           model: 'captured-luna',
           inputTokens: 0,
           outputTokens: 0,
@@ -98,7 +158,7 @@ it('settles the usage write before returning a completed teaching review', async
     expect(completed).toBe(false);
   } finally {
     write.resolve();
-    await expect(review).resolves.toBe('completed review');
+    await expect(review).resolves.toBe('{"items":[]}');
   }
 });
 

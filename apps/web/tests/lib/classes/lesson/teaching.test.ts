@@ -11,10 +11,15 @@ import {
   shapeTeachingProviderFixture,
 } from '../quality/intro-provider-fixture';
 
-const boundary = vi.hoisted(() => ({ author: vi.fn(), adjudicator: vi.fn(), requests: vi.fn() }));
+const boundary = vi.hoisted(() => ({
+  author: vi.fn(),
+  adjudicator: vi.fn(),
+  requests: vi.fn(),
+  provider: 'fixture',
+}));
 vi.mock('@/lib/learning-ai', () => ({
   resolveCapturedLearningAi: async (...args: [string, unknown]) => ({
-    provider: 'fixture',
+    provider: boundary.provider,
     model: 'captured-model',
     execution: args[1],
   }),
@@ -489,6 +494,37 @@ describe('class teaching', () => {
     expect(boundary.author.mock.calls[0][0]).toContain(
       'Write the returned learner-visible title in the language required by this policy'
     );
+  });
+
+  it('sends the schema once with guidance for German clause order and travel practice', async () => {
+    boundary.provider = 'codex';
+    try {
+      await expect(generateClassTeaching({ ...params, targetLang: 'de' })).resolves.toEqual(
+        sampleTeaching
+      );
+      const [system, , options] = boundary.author.mock.calls[0];
+      expect(system).toContain('Explain each clause using its own verb.');
+      expect(system).toContain('label the options separately from the command sentences');
+      expect(system).toContain(
+        'Limit that rule to two-way prepositions: „zu“ takes the dative even for a destination.'
+      );
+      expect(system).toContain(
+        'Never claim that routes or destinations take the accusative in general.'
+      );
+      expect(system).toContain('Distinguish a path from its endpoint.');
+      expect(system).toContain('„Zur Kirche“ names the destination and uses „zu“ with dative.');
+      expect(system).toContain('Quote standalone word forms when explaining a transformation');
+      expect(system).toContain(
+        'In guided practice, ask the learner to give directions to the same destination on foot and by public transport.'
+      );
+      expect(system).toContain(
+        'Keep the target forms and complete sentences the learner is asked to produce out of the prompt and hint.'
+      );
+      expect(system).not.toContain(JSON.stringify(options.jsonSchema.schema));
+      expect(options.jsonSchema.name).toBe('class_teaching_generation');
+    } finally {
+      boundary.provider = 'fixture';
+    }
   });
 
   it('replaces incomplete teaching once and reviews the complete replacement', async () => {

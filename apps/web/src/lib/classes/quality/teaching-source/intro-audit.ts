@@ -12,6 +12,28 @@ export type IntroAuditItem = {
   fields: Record<string, unknown>;
 };
 
+export function formatIntroAuditAddress(address: IntroAuditAddress): string {
+  return 'index' in address ? `${address.field}[${address.index}]` : address.field;
+}
+
+export function introAuditAddressKey(address: IntroAuditAddress): string {
+  return 'index' in address ? `${address.field}:${address.index}` : address.field;
+}
+
+export function introReviewContext(options: {
+  level: string;
+  nativeLang: string;
+  targetLang: string;
+  lessonContext?: { title: string; objective: string; grammarPoints: readonly string[] };
+}): string {
+  return JSON.stringify({
+    level: options.level,
+    nativeLang: options.nativeLang,
+    targetLang: options.targetLang,
+    lessonContext: options.lessonContext,
+  });
+}
+
 export type IntroAudit = {
   introContext: Record<string, unknown>;
   items: readonly IntroAuditItem[];

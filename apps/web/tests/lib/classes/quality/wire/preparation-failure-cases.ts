@@ -26,6 +26,39 @@ interface FailureContext {
 }
 
 export function registerLearningFailureWireTests(context: () => FailureContext) {
+  it.each([false, true])(
+    'shows quota exhaustion in class activity with parallel failure %s',
+    async (parallel) => {
+      const { instance, courseId, execution, running } = context();
+      const operation = await running();
+      await sottoTransaction(instance.database, async (database) => {
+        const parent = await sottoJobOutbox(database).read(operation.id);
+        if (!parent) throw new Error('Missing synthetic outbox');
+        await recordClassPreparationFailure(
+          database,
+          operation,
+          parent.fingerprint,
+          false,
+          'generation_failed',
+          parallel
+            ? {
+                category: 'generation_failed',
+                stages: [
+                  { stage: 'grammar', category: 'generation_failed' },
+                  { stage: 'reading', category: 'subscription_limit' },
+                ],
+              }
+            : { category: 'subscription_limit' }
+        );
+      });
+
+      expect(await readPreparationActivity(courseId, execution)).toMatchObject({
+        status: 'FAILED',
+        failureReason: expect.stringContaining('AI subscription reached a usage limit'),
+      });
+    }
+  );
+
   it('seals the compatible lesson diagnostic once and refuses a changed diagnosis', async () => {
     const { instance, courseId, execution, running, lesson } = context();
     const admitted = await running();

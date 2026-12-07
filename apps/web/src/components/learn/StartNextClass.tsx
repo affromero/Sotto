@@ -32,6 +32,9 @@ interface GenerationProgress {
   result?: string | null;
   availableAt?: string;
   timeZone?: string;
+  canResume?: boolean;
+  subscriptionResetAt?: string;
+  subscriptionReservePercent?: number;
 }
 
 interface PreparationActivity {
@@ -65,13 +68,18 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
   const [isMonitoringExisting, setIsMonitoringExisting] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
   const [requestLimit, setRequestLimit] = useState(128);
+  const [subscriptionReserve, setSubscriptionReserve] = useState('');
   const [activity, setActivity] = useState<PreparationActivity | null>(null);
   const [acknowledgeUnknownOutcome, setAcknowledgeUnknownOutcome] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
   const activeController = useRef<AbortController | null>(null);
   const inspectionController = useRef<AbortController | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
-  const buttonLabel = activeClassId ? 'Resume class' : 'Take a class';
+  const buttonLabel = generation?.canResume
+    ? 'Resume preparation'
+    : activeClassId
+      ? 'Resume class'
+      : 'Take a class';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -117,11 +125,22 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
     return controller;
   }
 
-  async function handleContinue() {
+  async function handleContinue(startOver = false) {
     setError('');
-    setGeneration(null);
+    const resumeOperationId =
+      generation?.canResume && !startOver ? generation.operationId : undefined;
+    const reserve = startOver
+      ? generation?.subscriptionReservePercent
+      : resumeOperationId || subscriptionReserve === ''
+        ? undefined
+        : Number(subscriptionReserve);
+    if (reserve !== undefined && (!Number.isInteger(reserve) || reserve < 1 || reserve > 99)) {
+      setError('Enter a reserve between 1% and 99%.');
+      return;
+    }
+    if (!resumeOperationId) setGeneration(null);
 
-    if (activeClassId) {
+    if (activeClassId && !resumeOperationId && !startOver) {
       startPolling(true);
       return;
     }
@@ -130,9 +149,18 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
     let keepPolling = false;
 
     try {
+      const preferences = resumeOperationId
+        ? { resumeOperationId }
+        : reserve === undefined
+          ? null
+          : { subscriptionReservePercent: reserve };
       const res = await fetch(`/api/v1/courses/${courseId}/next-class`, {
         method: 'POST',
-        headers: { Prefer: 'respond-async' },
+        headers: {
+          Prefer: 'respond-async',
+          ...(preferences ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(preferences ? { body: JSON.stringify(preferences) } : {}),
         signal: controller.signal,
       });
 
@@ -144,6 +172,7 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
 
       if (res.status === 409) {
         const data = (await res.json()) as {
+          error?: string;
           activeClassId?: string;
           status?: string;
           cancelled?: boolean;
@@ -165,7 +194,9 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
           return;
         }
         stopPolling(controller);
-        setError('Sotto is already working on this course. Please try again in a moment.');
+        setError(
+          data.error ?? 'Sotto is already working on this course. Please try again in a moment.'
+        );
         setPhase('idle');
         return;
       }
@@ -535,15 +566,56 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
       )}
       {activityView}
       {recoveryView}
+      {generation?.subscriptionResetAt && (
+        <p className={styles.preparationStatus}>
+          Subscription window resets{' '}
+          <time dateTime={generation.subscriptionResetAt}>
+            {new Date(generation.subscriptionResetAt).toLocaleString()}
+          </time>
+          .
+        </p>
+      )}
+      {!activeClassId && !generation?.canResume && (
+        <details className={styles.schedule}>
+          <summary>Subscription reserve</summary>
+          <label>
+            Percent to leave available
+            <input
+              type="number"
+              min={1}
+              max={99}
+              step={1}
+              value={subscriptionReserve}
+              onChange={(event) => setSubscriptionReserve(event.target.value)}
+            />
+          </label>
+          <p>Optional for Codex and Claude Code. Sotto checks usage before each model request.</p>
+        </details>
+      )}
       <div className={styles.actions}>
         <button
           type="button"
           className={styles.button}
-          onClick={handleContinue}
-          aria-label={activeClassId ? 'Resume active class' : 'Take a class at this level'}
+          onClick={() => void handleContinue()}
+          aria-label={
+            generation?.canResume
+              ? undefined
+              : activeClassId
+                ? 'Resume active class'
+                : 'Take a class at this level'
+          }
         >
           {buttonLabel}
         </button>
+        {generation?.canResume && (
+          <button
+            type="button"
+            className={styles.statusButton}
+            onClick={() => void handleContinue(true)}
+          >
+            Start over
+          </button>
+        )}
         {(statusUnavailable || (generation && generation.status !== 'IDLE')) && (
           <button
             type="button"

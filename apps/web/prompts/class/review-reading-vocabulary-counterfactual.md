@@ -6,7 +6,6 @@ Review each questionIndex exactly once. Solve each question from the visible pas
 
 Only known lemma and source forms are masked. Do not infer the hidden meaning from a related spelling, inflection or likely identity. If a potentially revealing unmasked variant prevents a reliable counterfactual, return UNCERTAIN. This review does not establish general morphological coverage.
 
-This is a vocabulary assessment counterfactual for a {{LEVEL}} learner of {{TARGET}}. Do not audit the artificial marker's language or grammar. Return only the strict JSON verdict, with nonempty evidence summaries of at most 300 characters.
+This is a vocabulary assessment counterfactual for a {{LEVEL}} learner of {{TARGET}}. Do not audit the artificial marker's language or grammar. Use the questionIndex from this request. Put all reasoning in each decision's reasoning field. State only the decisive evidence in one sentence and aim for 150 characters, with 300 as the hard limit. Start the response with { and end it with }. Return the JSON object directly, with no preface or Markdown fence.
 
-Required JSON Schema:
-{{REVIEW_SCHEMA}}
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

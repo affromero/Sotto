@@ -80,6 +80,7 @@ export async function createNextClass(
   lifecycle?: {
     deferAudio?: boolean;
     requirements?: SkillRequirements;
+    generationKey?: string;
     create: (data: Prisma.CourseClassUncheckedCreateInput) => Promise<{ id: string }>;
     publish: (
       classId: string,
@@ -203,6 +204,7 @@ export async function createNextClass(
       deferAudio: lifecycle?.deferAudio,
       execution,
       classId: cls.id,
+      generationKey: lifecycle?.generationKey,
       courseId,
       userId,
       course,

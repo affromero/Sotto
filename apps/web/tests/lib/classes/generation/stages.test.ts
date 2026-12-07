@@ -2,6 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { runClassGenerationStages } from '@/lib/classes/generation/stages';
 import {
+  dispatchClassPreparationAgent,
+  withClassPreparationUsage,
+} from '@/lib/classes/preparation/usage';
+import { AgentSubscriptionLimitError } from '@/lib/providers/agents/subscription-limit';
+import {
   generationCleanupUnconfirmed,
   captureGenerationFailure,
 } from '@/lib/classes/quality/generation-failure';
@@ -9,6 +14,31 @@ import {
 const context = { classId: 'class-fixture', attempt: 1 };
 
 describe('class generation stage scheduling', () => {
+  it('drains the active model call and blocks another call in the same preparation after quota exhaustion', async () => {
+    const active = Promise.withResolvers<string>();
+    const failure = new AgentSubscriptionLimitError('Fixture usage limit');
+    const dispatches: string[] = [];
+    await withClassPreparationUsage('paused', async () => {
+      const reading = dispatchClassPreparationAgent('codex', () => active.promise);
+      await expect(
+        dispatchClassPreparationAgent('codex', async () => {
+          throw failure;
+        })
+      ).rejects.toBe(failure);
+      active.resolve('Reading receipt');
+      await expect(reading).resolves.toBe('Reading receipt');
+      await expect(
+        dispatchClassPreparationAgent('codex', async () => {
+          dispatches.push('same preparation');
+        })
+      ).rejects.toBeInstanceOf(AgentSubscriptionLimitError);
+    });
+    await withClassPreparationUsage('another', () =>
+      dispatchClassPreparationAgent('codex', async () => dispatches.push('another preparation'))
+    );
+    expect(dispatches).toEqual(['another preparation']);
+  });
+
   it('overlaps two branches while keeping a third queued', async () => {
     const first = Promise.withResolvers<void>();
     const second = Promise.withResolvers<void>();

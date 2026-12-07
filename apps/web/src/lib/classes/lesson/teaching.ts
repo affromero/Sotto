@@ -6,6 +6,7 @@ import {
 } from '../../learning-ai';
 import type { SottoProviderExecution } from '../../sidedoor/credentials/runtime/provider-execution';
 import { createAIProvider } from '../../providers/ai';
+import { structuredOutputInstructions } from '../../providers/ai-registry';
 import { loadAndRender } from '../../prompt-loader';
 import { formatNotesForPrompt } from '../../course-notes';
 import { logUsage } from '../../usage-logger';
@@ -215,7 +216,7 @@ export async function generateClassTeaching(p: TeachingParams): Promise<ClassTea
     LANGUAGE_POLICY: classLanguagePolicy({ ...p, initialA1Class: p.execution.initialA1Class }),
     NOTES: formatNotesForPrompt(p.note ?? ''),
     SOURCE: p.sourceContent ? formatSourceBlock(p.sourceContent) : '',
-    TEACHING_SCHEMA: JSON.stringify(jsonSchema.schema),
+    TEACHING_SCHEMA: structuredOutputInstructions(ai.provider, jsonSchema.schema),
     READING_BUDGET: JSON.stringify({ maxWords: MAX_TEACHING_WORDS }),
   });
   let correction: unknown;

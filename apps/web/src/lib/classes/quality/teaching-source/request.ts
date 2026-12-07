@@ -13,6 +13,7 @@ import {
 import { buildTeachingSourceParts, resolveTeachingCriticAssignment } from './protocol';
 import {
   ReviewerProtocolError,
+  unwrapTeachingReviewJson,
   type TeachingCritic as IntroCritic,
   type TeachingNovelFindingProposal,
 } from '../teaching-review-protocol';
@@ -161,5 +162,5 @@ export async function requestTeachingReview(options: {
     outputTokens: response.outputTokens,
     userId: options.userId,
   });
-  return response.content;
+  return unwrapTeachingReviewJson(response.content);
 }
