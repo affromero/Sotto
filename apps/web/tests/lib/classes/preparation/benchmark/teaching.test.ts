@@ -21,7 +21,7 @@ vi.mock('@/lib/prisma', async () => {
 
 // Reference expectations are for the evaluator and are never sent to the model.
 const dataset = {
-  id: 'de-a2-teaching-v1',
+  id: 'de-a2-teaching-v2',
   cases: [
     {
       slug: 'a2-home-living',
@@ -39,6 +39,7 @@ const dataset = {
         'Teach asking for directions. Guided practice asks the learner to give usable directions on foot and by public transport.',
         'Identify the word order of the clause actually quoted, including verb-first in any yes/no main question.',
         'If an embedded wh-question is used, distinguish its finite verb from the main-clause verb.',
+        'When explaining German case, distinguish the route from its destination and state the case rule for the actual preposition and use.',
       ],
     },
   ],

@@ -152,6 +152,8 @@ See the [benchmark README](../apps/web/tests/lib/classes/preparation/benchmark/R
 
 The `de-a2-teaching-v1` dataset uses two shipped German lessons for English speakers. The review criteria stay outside the model prompt. They use CEFR A2 travel and directions descriptors and German grammar references from the Leibniz Institute for the German Language. The case criteria are original Sotto text. [CEFR descriptors](https://www.coe.int/en/web/common-european-framework-reference-languages/cefr-descriptors-search) · [German sentence types](https://grammis.ids-mannheim.de/progr%40mm/6861) · [Indirect questions](https://grammis.ids-mannheim.de/systematische-grammatik/2019) · [Two-way prepositions](https://grammis.ids-mannheim.de/progr%40mm/6858)
 
+The current `de-a2-teaching-v2` uses the same lessons and adds a Directions reference check for route versus destination and the case required by each preposition. The earlier model results used v1 or the shipped lessons before the dataset was versioned. [German prepositional phrases](https://grammis.ids-mannheim.de/kontrastive-grammatik/5929)
+
 | Case                      | What to review                                                                                                                                                      |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `a2-home-living`          | Describes rooms and furniture in context. Uses the dative for location with two-way prepositions and keeps that case distinct from the construction with _es gibt_. |

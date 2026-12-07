@@ -511,6 +511,8 @@ describe('class teaching', () => {
       expect(system).toContain(
         'Never claim that routes or destinations take the accusative in general.'
       );
+      expect(system).toContain('Distinguish a path from its endpoint.');
+      expect(system).toContain('„Zur Kirche“ names the destination and uses „zu“ with dative.');
       expect(system).toContain('Quote standalone word forms when explaining a transformation');
       expect(system).toContain(
         'In guided practice, ask the learner to give directions to the same destination on foot and by public transport.'
