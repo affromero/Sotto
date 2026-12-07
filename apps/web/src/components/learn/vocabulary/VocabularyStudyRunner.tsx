@@ -91,6 +91,7 @@ function VocabularyStudyRunnerContent({
     () => start.mode !== 'FLASHCARDS' || !start.selfRatingSupported || !start.profileId
   );
   const [ratingStorageError, setRatingStorageError] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const pointerStart = useRef<{ id: number; x: number; y: number } | null>(null);
   const flashcards = session.mode === 'FLASHCARDS';
   const revealConsequenceId = useId();
@@ -104,6 +105,17 @@ function VocabularyStudyRunnerContent({
   const description = STUDY_MODES[session.mode];
   const awaitingConfirmation = pending !== null && !busy;
   const ratingKey = `vocabulary-rating:${start.profileId ?? ''}:${start.courseId}:${start.sessionId}`;
+  const canSwipe =
+    flashcards &&
+    !session.receipt &&
+    !card.feedback &&
+    !busy &&
+    !pending &&
+    !saveError &&
+    ratingReady &&
+    !ratingStorageError &&
+    Boolean(session.profileId) &&
+    Boolean(session.selfRatingSupported);
 
   useEffect(() => {
     if (start.mode !== 'FLASHCARDS' || !start.selfRatingSupported || !start.profileId) {
@@ -133,6 +145,56 @@ function VocabularyStudyRunnerContent({
       cancelled = true;
     };
   }, [ratingKey, start]);
+
+  useEffect(() => {
+    const element = cardRef.current;
+    if (!canSwipe || !element) return;
+    let touch: { id: number; x: number; y: number; axis: 'horizontal' | 'vertical' | null } | null =
+      null;
+    const onTouchStart = (event: TouchEvent) => {
+      const targetElement =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+      if (
+        event.touches.length !== 1 ||
+        targetElement?.closest('button, input, textarea, select, a')
+      ) {
+        touch = null;
+        return;
+      }
+      const point = event.touches[0]!;
+      touch = { id: point.identifier, x: point.clientX, y: point.clientY, axis: null };
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!touch) return;
+      const point = Array.from(event.touches).find((item) => item.identifier === touch!.id);
+      if (!point) return;
+      const dx = Math.abs(point.clientX - touch.x);
+      const dy = Math.abs(point.clientY - touch.y);
+      if (!touch.axis && (dx >= 10 || dy >= 10)) {
+        touch.axis = dx > dy ? 'horizontal' : 'vertical';
+      }
+      if (touch.axis === 'horizontal' && event.cancelable) {
+        event.preventDefault();
+      }
+    };
+    const clearTouch = () => {
+      touch = null;
+    };
+    element.addEventListener('touchstart', onTouchStart, { passive: true });
+    element.addEventListener('touchmove', onTouchMove, { passive: false });
+    element.addEventListener('touchend', clearTouch, { passive: true });
+    element.addEventListener('touchcancel', clearTouch, { passive: true });
+    return () => {
+      element.removeEventListener('touchstart', onTouchStart);
+      element.removeEventListener('touchmove', onTouchMove);
+      element.removeEventListener('touchend', clearTouch);
+      element.removeEventListener('touchcancel', clearTouch);
+    };
+  }, [canSwipe, card.id]);
 
   async function leave() {
     setBusy(true);
@@ -269,17 +331,9 @@ function VocabularyStudyRunnerContent({
 
   function startSwipe(event: PointerEvent<HTMLDivElement>) {
     if (
-      !flashcards ||
+      !canSwipe ||
       event.isPrimary === false ||
       event.button !== 0 ||
-      card.feedback ||
-      busy ||
-      pending ||
-      saveError ||
-      !ratingReady ||
-      ratingStorageError ||
-      !session.profileId ||
-      !session.selfRatingSupported ||
       (event.target instanceof Element &&
         event.target.closest('button, input, textarea, select, a'))
     )
@@ -354,6 +408,7 @@ function VocabularyStudyRunnerContent({
       />
       <p className={styles.hint}>{description.hint}</p>
       <div
+        ref={cardRef}
         className={`${styles.card} ${flashcards ? styles.swipeCard : ''}`}
         onPointerDown={startSwipe}
         onPointerUp={finishSwipe}

@@ -184,6 +184,34 @@ describe('dictionary recall and study', () => {
     });
   });
 
+  it('claims horizontal touch movement without blocking vertical scroll or button touches', async () => {
+    const start = session('FLASHCARDS');
+    render(<VocabularyStudyRunner start={start} onDone={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Know it' })).toBeEnabled());
+    const card = screen.getByRole('heading', { name: 'Bahnhof' }).parentElement!;
+    const dispatchTouch = (target: Element, type: string, x: number, y: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'touches', {
+        value: type === 'touchend' ? [] : [{ identifier: 1, clientX: x, clientY: y }],
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    dispatchTouch(card, 'touchstart', 200, 300);
+    expect(dispatchTouch(card, 'touchmove', 160, 304).defaultPrevented).toBe(true);
+    dispatchTouch(card, 'touchend', 160, 304);
+
+    dispatchTouch(card, 'touchstart', 200, 300);
+    expect(dispatchTouch(card, 'touchmove', 202, 240).defaultPrevented).toBe(false);
+    dispatchTouch(card, 'touchend', 202, 240);
+
+    const knowIt = screen.getByRole('button', { name: 'Know it' });
+    dispatchTouch(knowIt, 'touchstart', 200, 300);
+    expect(dispatchTouch(knowIt, 'touchmove', 150, 300).defaultPrevented).toBe(false);
+    dispatchTouch(knowIt, 'touchend', 150, 300);
+  });
+
   it('does not silently use unassessed flashcards on an older server', () => {
     const start = session('FLASHCARDS');
     delete start.selfRatingSupported;
