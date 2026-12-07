@@ -10,7 +10,7 @@ SOTTO_TEACHING_BENCHMARK_CASE='a2-transport-directions' \
   npm test -- --run tests/lib/classes/preparation/benchmark/teaching.test.ts
 ```
 
-Use `claude-code:claude-sonnet-5-5#effort=medium` to compare Sonnet at the same effort. Use `codex:gpt-6.1-terra#effort=high` to repeat the Terra run. Omit `SOTTO_TEACHING_BENCHMARK_CASE` to run both lessons. Each case can dispatch up to six model requests, including one repair. The reserve defaults to 30%. `SOTTO_TEACHING_BENCHMARK_RESERVE` changes it for that run only. Normal CI validates the dataset entries without making subscription calls.
+Use `claude-code:claude-sonnet-5-5#effort=medium` to compare Sonnet at the same effort. Use `codex:gpt-6.1-terra#effort=high` to repeat the Terra run. Omit `SOTTO_TEACHING_BENCHMARK_CASE` to run both lessons. Each case can dispatch up to six model requests, including one repair. The reserve defaults to 30%. For an authorized no-reserve run, set `SOTTO_TEACHING_BENCHMARK_RESERVE=0` on the test command. Normal CI validates the dataset entries without making subscription calls.
 
 1. Save the JSON output, UTC date, repository SHA, exact model ID, and effort. When testing a rolling alias, also capture the resolved model ID when the CLI reports it.
 2. Check the generated teaching against each case's independent criteria in `Teaching assessment`. The model receives the shipped lesson inputs. The criteria are for the reviewer.

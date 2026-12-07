@@ -225,8 +225,13 @@ describe('compiled grammar and vocabulary task context', () => {
       )) {
         expect(JSON.stringify(request.schema)).toContain('taskContext');
         expect(request.system).toContain('"taskContext":');
-        if (!vocabulary)
+        if (!vocabulary) {
           expect(request.system).toContain('identify its lemma in the learner-visible taskContext');
+          expect(request.system).toContain(
+            'describe what it expresses without giving its words or their reordered form'
+          );
+          expect(request.system).toContain('refer to the actual noun in the item');
+        }
       }
     }
   );

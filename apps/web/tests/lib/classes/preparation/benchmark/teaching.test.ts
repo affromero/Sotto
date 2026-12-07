@@ -65,9 +65,10 @@ for (const entry of dataset.cases) {
       if (!selection?.model || !model || normalizeAgentModelId(selection.provider, model) !== model)
         throw new Error('Choose an explicit local Codex or Claude model with its provider prefix.');
       const { provider } = selection;
-      const reservePercent = Number(process.env.SOTTO_TEACHING_BENCHMARK_RESERVE ?? '30');
-      if (!Number.isInteger(reservePercent) || reservePercent < 1 || reservePercent > 99)
-        throw new Error('Choose an integer reserve between 1 and 99.');
+      const reserve = process.env.SOTTO_TEACHING_BENCHMARK_RESERVE ?? '30';
+      if (!/^(?:0|[1-9][0-9]?)$/.test(reserve))
+        throw new Error('Choose an integer benchmark reserve between 0 and 99.');
+      const reservePercent = Number(reserve);
       const lesson = lessons.find(({ slug }) => slug === entry.slug);
       if (!lesson) throw new Error(`Missing benchmark lesson ${entry.slug}`);
       const instance = await createSharedTestInstance('teaching_benchmark');
@@ -91,6 +92,7 @@ for (const entry of dataset.cases) {
           return result.windows.map(({ label, usedPercent }) => ({ label, usedPercent }));
         };
         const before = await meter();
+        const testedAt = new Date().toISOString();
         const started = performance.now();
         let dispatched = 0;
         try {
@@ -103,11 +105,20 @@ for (const entry of dataset.cases) {
                   normalizeAgentModelId(provider, selectedModel) !== model
                 )
                   throw new Error('The benchmark request changed its model selection.');
-                return withSubscriptionReserve(provider, model, reservePercent, execution, () => {
+                const boundedDispatch = () => {
                   if (dispatched >= 6) throw new Error('Teaching benchmark reached six requests.');
                   dispatched += 1;
                   return dispatch();
-                });
+                };
+                return reservePercent === 0
+                  ? boundedDispatch()
+                  : withSubscriptionReserve(
+                      provider,
+                      model,
+                      reservePercent,
+                      execution,
+                      boundedDispatch
+                    );
               },
             },
             () =>
@@ -141,6 +152,7 @@ for (const entry of dataset.cases) {
           process.stdout.write(
             `Teaching benchmark ${JSON.stringify({
               dataset: dataset.id,
+              testedAt,
               lesson: entry.slug,
               model,
               reservePercent,

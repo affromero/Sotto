@@ -157,7 +157,7 @@ The current `de-a2-teaching-v2` uses the same lessons and adds a Directions refe
 | Case                      | What to review                                                                                                                                                      |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `a2-home-living`          | Describes rooms and furniture in context. Uses the dative for location with two-way prepositions and keeps that case distinct from the construction with _es gibt_. |
-| `a2-transport-directions` | Teaches asking for directions and tests usable routes on foot and by public transport. Explains the finite verb position in the specific clause being taught.       |
+| `a2-transport-directions` | Teaches routes on foot and by public transport, explains verb position in the quoted clause, and distinguishes the route and destination when teaching case.        |
 
 Run with a disposable `sidedoor_test` PostgreSQL database with pgvector, local Redis, and an authorized CLI subscription. Set `SIDEDOOR_TEST_DATABASE_URL` and `REDIS_URL` to the disposable services. Use the full provider and model ID, including the effort when supported.
 
@@ -191,6 +191,13 @@ The Haiku and Sonnet directions runs used commit `f95e0be9d` and a 30% reserve. 
 
 On 2026-12-06 UTC, a local run on `f0c36ea8d` plus the question-index, translation hint, and plain JSON changes used a 48-call cap per class with the reserve disabled for this test. Sonnet 5.5 medium completed home and living in 38 calls with 321,141 reported input and 37,728 output tokens. Directions stopped at reading review after 29 calls with 267,158 input and 37,330 output tokens. The baseline rejected the same model ID, so these measurements do not establish savings per completed class.
 
+On 2026-12-07 UTC, Haiku 5.5 medium ran both v2 teaching cases with the 30% reserve. Home and living was rejected after its repair removed a worked use of a target preposition. Directions reached the six-call cap without production approval.
+
+| A2 teaching case                    | Result                      | Calls | Reported input / output tokens |
+| ----------------------------------- | --------------------------- | ----: | -----------------------------: |
+| Home and living                     | Draft and repair rejected   |     6 |                65,167 / 51,232 |
+| Transport and asking for directions | Request cap before approval |     6 |                62,066 / 32,716 |
+
 ### Full-class benchmark
 
 On 2026-12-06 UTC, Sonnet 5.5 medium completed both A2 classes consecutively on `e9deabff7` with the reviewed writing, vocabulary-review and separable-command prompt changes. This disposable run kept speech off, used a 48-call cap per class, and disabled the subscription reserve for the benchmark only.
@@ -200,10 +207,35 @@ On 2026-12-06 UTC, Sonnet 5.5 medium completed both A2 classes consecutively on 
 | Home and living                     | Completed in 179 seconds |    28 |               253,027 / 33,293 |
 | Transport and asking for directions | Completed in 260 seconds |    30 |               302,914 / 47,253 |
 
-Both classes passed production review. In the generated directions lesson, the phrase _über den Platz_ correctly used accusative, but the explanation called it a destination even though it described the route across the square. The baseline rejected the exact Sonnet 5.5 model ID, so this run measures completion and usage without establishing a savings percentage.
+Both classes passed production review. In the generated directions lesson, the phrase _über den Platz_ correctly used accusative, but the explanation called it a destination even though it described the route across the square. The baseline at `1bf304e31` rejected the exact Sonnet 5.5 model ID. A control with the updated CLI transport and the original prompts stopped at grammar and reading review after 16 calls. Neither baseline produced a completed class for a token comparison.
 
-The opt-in benchmark runs the class worker on two consecutive lessons from Sotto’s German curriculum with speech disabled. Use a disposable `sidedoor_test` PostgreSQL database with pgvector, Redis, and an authorized local CLI subscription. Set `SOTTO_SUBSCRIPTION_BENCHMARK_MODEL` to the full Codex or Claude Code model ID, then run `npm test -- --run tests/lib/classes/preparation/subscription-benchmark.test.ts`. The test defaults to A1. Set `SOTTO_SUBSCRIPTION_BENCHMARK_LEVEL=A2` to use the first two A2 lessons. It leaves a 30% reserve and prints the account meters before and after each attempted class, along with reported input and output tokens. The account percentages use the provider's displayed precision and can include concurrent activity from outside Sotto.
+On 2026-12-07 UTC the updated Directions teaching passed production review and the v2 reference check in three calls, with 33,909 input and 5,697 output tokens. That day's first full-class attempt stopped in Home and living grammar review after 35 calls. Review found a quiz clue that gave away the construction the learner was asked to choose.
+
+Two further capped Sonnet runs passed Home and living grammar and writing, then stopped in reading. The first used 26 calls, with 307,821 input and 46,117 output tokens. The next used 18 calls, with 202,368 input and 25,034 output tokens. The reading critic's original response and correction both failed schema validation in the second run. Neither run reached Directions.
+
+A replay of a previously rejected reading batch passed with the updated citation instructions. The critic and adjudicator used two Sonnet calls, with 33,498 input and 9,073 output tokens.
+
+On 2026-12-07 UTC, Sonnet 5.5 medium completed both classes with the updated grammar and reading prompts. Both classes passed production review and the v2 teaching criteria. Directions covered routes on foot and by bus, explained verb-first order in yes/no questions, and distinguished route phrases from the destination. Home and living distinguished the cases in the location phrase and after _es gibt_. Its article summary could state explicitly that it covers singular forms.
+
+| A2 class                            | Time   | CLI calls | Reported input / output tokens |
+| ----------------------------------- | ------ | --------: | -----------------------------: |
+| Home and living                     | 2m 58s |        28 |               251,532 / 30,654 |
+| Transport and asking for directions | 4m 39s |        38 |               381,459 / 52,415 |
+
+Speech was disabled and the benchmark used its no-reserve setting with 48 calls available per class. All 66 calls reported input and output tokens. The account displayed 5% weekly usage and 6% Fable weekly usage before and after each class, at the provider's displayed precision.
+
+The opt-in benchmark runs the class worker on two consecutive lessons from Sotto’s German curriculum with speech disabled. Use a disposable `sidedoor_test` PostgreSQL database with pgvector, disposable Redis, and an authorized local CLI subscription. Set `SIDEDOOR_TEST_DATABASE_URL` and `REDIS_URL` to those test services.
+
+```bash
+SOTTO_SUBSCRIPTION_BENCHMARK_MODEL='claude-code:claude-sonnet-5-5#effort=medium' \
+SOTTO_SUBSCRIPTION_BENCHMARK_LEVEL=A2 \
+  npm test -- --run tests/lib/classes/preparation/subscription-benchmark.test.ts
+```
+
+The test defaults to A1 and leaves a 30% reserve. For an authorized no-reserve comparison, set `SOTTO_SUBSCRIPTION_BENCHMARK_RESERVE=0` on the test command. Both settings cap Sotto at 48 CLI invocations per class. The output includes completion, elapsed time, CLI calls, the number of token reports, and the provider's reported totals. A missing total appears as `null`. Use the count of reports to check coverage before comparing totals. Account percentages use the provider's displayed precision and can include activity from other clients.
+
+For a revision comparison, record the UTC date, commit, CLI version, full model ID and effort, level, and reserve setting for each run. Compare the same completed lesson at both revisions with matching token coverage. Report input and output separately, and keep failed or paused attempts in the results so the completion rate is visible. A run that stops before the second lesson leaves that lesson untested.
 
 The pinned Sidedoor dependency includes the delegation, broker, and isolated-runner exports used by this feature. Its exact version is recorded in `apps/web/package.json` and `package-lock.json`.
 
-When a preparation can resume, the benchmark checks for a fresh subscription reading up to 12 times with five-second intervals. It resumes the saved operation only when the account meets the same 30% reserve. If the account has reached the reserve, the benchmark stops that case.
+With the reserve enabled, the runner checks for a fresh reading up to 12 times at five-second intervals after a resumable stop. It resumes from the saved operation while the account meets its reserve and the test still has calls available.

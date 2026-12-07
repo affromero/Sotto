@@ -92,10 +92,23 @@ const findingTextLimitSchemaIssue = z
     maxChars: z.union([z.literal(80), z.literal(120)]),
   })
   .strict();
+const readingPassageCitationKeyIssue = z
+  .object({
+    path: z.tuple([
+      z.literal('items'),
+      z.number().int().min(0).max(4),
+      z.literal('answerSupport'),
+      z.literal('constraints'),
+      z.number().int().min(0).max(5),
+    ]),
+    rule: z.literal('Use only passagePartIndices for passage citations.'),
+  })
+  .strict();
 const schemaIssueSchema = z.union([
   meaningDifferenceSchemaIssue,
   unitAccountLimitSchemaIssue,
   findingTextLimitSchemaIssue,
+  readingPassageCitationKeyIssue,
 ]);
 
 export const reviewerProtocolDiagnosticSchema = z
@@ -320,6 +333,11 @@ function parseReview<T>(content: string, schema: z.ZodType<T>): T {
             path: issue.path,
             rule: 'Shorten this finding field to its schema limit.',
             maxChars: issue.maximum,
+          };
+        } else if (issue.code === 'unrecognized_keys' && issue.keys.includes('passagePartIndex')) {
+          candidate = {
+            path: issue.path,
+            rule: 'Use only passagePartIndices for passage citations.',
           };
         } else continue;
         const detail = schemaIssueSchema.safeParse(candidate);

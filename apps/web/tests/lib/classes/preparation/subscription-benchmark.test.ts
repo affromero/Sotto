@@ -4,13 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import type { Job } from 'bullmq';
+import type { TokenUsage } from 'thesidedoor-core/ai';
+import { knownTokenSum, reportedUsageFromGenerationError } from 'thesidedoor-core/ai/usage';
 import { expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@/generated/prisma/client';
 import { readPreparationActivity, requestClassPreparation } from '@/lib/classes/preparation';
 import { subscriptionReserveStop } from '@/lib/classes/preparation/subscription-reserve';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
-import { getAgentProviderForModelId } from '@/lib/agent-models/id';
+import { normalizeAgentModelId, parseAgentModelId } from '@/lib/agent-models/id';
+import { classPreparationStore } from '@/lib/classes/preparation/runtime';
+import { readLearningFailure } from '@/lib/classes/quality/teaching-failure-store';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
 import { processClassPreparation } from '@/workers/classes/class-preparation.worker';
@@ -26,17 +30,83 @@ vi.mock('@/lib/prisma', async () => {
 });
 
 const benchmarkModel = process.env.SOTTO_SUBSCRIPTION_BENCHMARK_MODEL;
-const reservePercent = 30;
+const maxRequestsPerClass = 48;
 const maxResumeChecks = 12;
+
+const requests = vi.hoisted(() => ({ count: 0, capBlocked: false, usage: [] as TokenUsage[] }));
+
+async function measureRequest<Result extends TokenUsage>(execute: () => Promise<Result>) {
+  if (requests.count >= maxRequestsPerClass) {
+    requests.capBlocked = true;
+    throw new Error('Subscription benchmark reached the per-class call cap.');
+  }
+  requests.count += 1;
+  try {
+    const result = await execute();
+    const { inputTokens, outputTokens, cachedInputTokens } = result;
+    requests.usage.push({ inputTokens, outputTokens, cachedInputTokens });
+    return result;
+  } catch (error) {
+    const usage = reportedUsageFromGenerationError(error);
+    if (usage) requests.usage.push(usage);
+    throw error;
+  }
+}
+
+function rejectStream(): never {
+  throw new Error('The bounded text benchmark does not support streaming requests.');
+}
+
+vi.mock('@/lib/claude-code-client', async (load) => {
+  const client = await load<typeof import('@/lib/claude-code-client')>();
+  return {
+    ...client,
+    executeClaudeCode(...args: Parameters<typeof client.executeClaudeCode>) {
+      return measureRequest(() => client.executeClaudeCode(...args));
+    },
+    streamClaudeCode: rejectStream,
+  };
+});
+
+vi.mock('@/lib/codex-client', async (load) => {
+  const client = await load<typeof import('@/lib/codex-client')>();
+  return {
+    ...client,
+    executeCodex(...args: Parameters<typeof client.executeCodex>) {
+      return measureRequest(() => client.executeCodex(...args));
+    },
+    streamCodex: rejectStream,
+  };
+});
+
+it('stops before dispatching a forty-ninth request', async () => {
+  requests.count = 0;
+  requests.capBlocked = false;
+  requests.usage = [];
+  const run = async () => ({ inputTokens: 1, outputTokens: 1 });
+  await Promise.all(Array.from({ length: maxRequestsPerClass }, () => measureRequest(run)));
+  await expect(measureRequest(run)).rejects.toThrow('per-class call cap');
+  expect(requests.capBlocked).toBe(true);
+  expect(requests.usage).toHaveLength(maxRequestsPerClass);
+});
 
 it.runIf(Boolean(benchmarkModel))(
   'measures two consecutive German classes with subscription speech disabled',
   async () => {
-    const provider = getAgentProviderForModelId(benchmarkModel ?? '');
-    if (!provider || !benchmarkModel)
+    const selection = parseAgentModelId(benchmarkModel);
+    if (
+      !benchmarkModel ||
+      !selection?.model ||
+      normalizeAgentModelId(selection.provider, benchmarkModel) !== benchmarkModel
+    )
       throw new Error('Choose an explicit Codex or Claude Code model.');
+    const { provider } = selection;
     const level = process.env.SOTTO_SUBSCRIPTION_BENCHMARK_LEVEL ?? 'A1';
     if (level !== 'A1' && level !== 'A2') throw new Error('Choose A1 or A2 for this benchmark.');
+    const reserveMode = process.env.SOTTO_SUBSCRIPTION_BENCHMARK_RESERVE ?? '30';
+    if (reserveMode !== '0' && reserveMode !== '30')
+      throw new Error('Choose 30 for the benchmark reserve or 0 for an authorized disposable run.');
+    const reservePercent = reserveMode === '30' ? 30 : undefined;
     const authored = loadCurriculum('de-from-en');
     const benchmarkLessons = authored.lessons
       .filter((lesson) => lesson.level === level)
@@ -87,14 +157,25 @@ it.runIf(Boolean(benchmarkModel))(
       };
       expect(benchmarkLessons).toHaveLength(2);
       for (const [index, lesson] of benchmarkLessons.entries()) {
+        requests.count = 0;
+        requests.capBlocked = false;
+        requests.usage = [];
         const before = await meter();
         const initial = await requestClassPreparation(course.id, execution, {
           subscriptionReservePercent: reservePercent,
         });
         const operationIds = [initial.id];
+        const testedAt = new Date().toISOString();
         const started = performance.now();
         let activity = await run(initial.id);
-        for (let check = 0; activity?.canResume && check < maxResumeChecks; check += 1) {
+        for (
+          let check = 0;
+          reservePercent !== undefined &&
+          activity?.canResume &&
+          check < maxResumeChecks &&
+          requests.count < maxRequestsPerClass;
+          check += 1
+        ) {
           await setTimeout(5_000);
           const status = await lookup(execution, { fresh: true });
           const stop = subscriptionReserveStop(status, benchmarkModel, reservePercent);
@@ -107,30 +188,49 @@ it.runIf(Boolean(benchmarkModel))(
           activity = await run(resumed.id);
         }
         const after = await meter();
-        const records = await instance.database.apiUsageLog.findMany({
-          where: {
-            userId: ownerId,
-            service: provider,
-            OR: operationIds.map((id) => ({
-              metadata: { path: ['classPreparationId'], equals: id },
-            })),
-          },
-          select: { inputTokens: true, outputTokens: true },
+        const records = requests.usage;
+        const sum = (field: 'inputTokens' | 'outputTokens' | 'cachedInputTokens') => {
+          const reported = records.flatMap((record) => record[field] ?? []);
+          return reported.length ? knownTokenSum(...reported) : null;
+        };
+        const failure = await sottoTransaction(instance.database, async (database) => {
+          if (activity?.status !== 'FAILED') return null;
+          const operation = await classPreparationStore(database, course.id).read();
+          return operation ? readLearningFailure(database, operation) : null;
         });
         const measurement = {
+          testedAt,
           ordinal: index + 1,
           level,
           lesson: lesson.slug,
           model: benchmarkModel,
           status: activity?.status,
           failure: activity?.failureReason,
+          failureCategory: failure?.category,
+          failedStages: failure?.stages?.map(({ stage, category, protocolEvidence }) => ({
+            stage,
+            category,
+            protocol: protocolEvidence?.map(({ role, reason, pathCodes, schemaIssues }) => ({
+              role,
+              reason,
+              pathCodes,
+              schemaIssues,
+            })),
+          })),
           elapsedSeconds: Math.round((performance.now() - started) / 1000),
+          reservePercent: reservePercent ?? 0,
+          requestCap: maxRequestsPerClass,
+          capBlocked: requests.capBlocked,
+          dispatchedRequests: requests.count,
           before,
           after,
           preparationRuns: operationIds.length,
           usageRecords: records.length,
-          reportedInputTokens: records.reduce((sum, item) => sum + (item.inputTokens ?? 0), 0),
-          reportedOutputTokens: records.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0),
+          inputUsageRecords: records.filter((record) => record.inputTokens != null).length,
+          outputUsageRecords: records.filter((record) => record.outputTokens != null).length,
+          reportedInputTokens: sum('inputTokens'),
+          reportedOutputTokens: sum('outputTokens'),
+          reportedCachedInputTokens: sum('cachedInputTokens'),
         };
         process.stdout.write(`Subscription benchmark ${JSON.stringify(measurement)}\n`);
         expect(activity?.status, activity?.failureReason).toBe('COMPLETED');
@@ -140,6 +240,12 @@ it.runIf(Boolean(benchmarkModel))(
         });
         expect(completed.status).toBe('AVAILABLE');
         expect(completed.lesson.slug).toBe(lesson.slug);
+        process.stdout.write(
+          `Benchmark reviewed teaching ${JSON.stringify({
+            lesson: lesson.slug,
+            seed: completed.adaptiveSeed,
+          })}\n`
+        );
         if (index === 0) {
           // A completed assessment also releases the course’s active class slot.
           await instance.database.$transaction(async (database) => {
