@@ -77,6 +77,10 @@ struct ClassSessionView: View {
                 classContent
                     .padding(layout == .compact ? 16 : 28)
                     .frame(maxWidth: 980, alignment: .leading)
+                    .background {
+                        WorkbookPencilScrollPolicy(enabled: model.pencilWorkbook && layout.supportsHandwriting)
+                            .allowsHitTesting(false)
+                    }
                     .id("class-content")
             }
             .onChange(of: selectedStage) { _, _ in scroll.scrollTo("class-content", anchor: .top) }

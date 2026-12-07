@@ -42,6 +42,14 @@ final class ClassPreparationUITests: XCTestCase {
             workbook.name = "Workbook with Class view control"
             workbook.lifetime = .keepAlways
             add(workbook)
+            let readMarks = app.buttons["Read my marks"].firstMatch
+            XCTAssertTrue(readMarks.waitForExistence(timeout: 10), app.debugDescription)
+            let beforeScroll = readMarks.frame
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.80))
+                .press(forDuration: 0.08, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.25)))
+            XCTAssertLessThan(readMarks.frame.minY, beforeScroll.minY - 100, app.debugDescription)
+            XCTAssertLessThan(readMarks.frame.maxY, app.frame.height * 0.85, app.debugDescription)
+            XCTAssertFalse(readMarks.isEnabled)
             tap(app.buttons["Class view"].firstMatch, in: app)
             XCTAssertTrue(app.navigationBars["Class 1"].waitForExistence(timeout: 10))
         }

@@ -22,17 +22,13 @@ const entries = [
   ['Freundschaft', 'friendship'],
   ['Weltanschauung', 'worldview'],
 ];
+test.use({ hasTouch: true });
 test.afterAll(async () => database.$disconnect());
 
-async function touchCard(
-  browser: CDPSession,
-  target: Locator,
-  direction: 'left' | 'right' | 'up' | 'tap'
-) {
+async function touchCard(browser: CDPSession, target: Locator, direction: 'left' | 'right' | 'up') {
   await target.evaluate((element) =>
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   );
-  if (direction === 'tap') await target.click({ trial: true });
   const bounds = await target.boundingBox();
   if (!bounds) throw new Error('Flashcard touch target is unavailable');
   const dx = direction === 'right' ? 132 : direction === 'left' ? -132 : 0;
@@ -403,7 +399,7 @@ test('imported words progress through review, refill, resumed study, and the mem
       where: { practiceSessionId: refill.operationId, vocabId: secondWord.id },
     })
   ).toMatchObject({ assessment: 'FLASHCARD_SELF_ASSESSMENT', quality: 0 });
-  await touchCard(touchBrowser, page.getByRole('button', { name: 'Next word' }), 'tap');
+  await page.getByRole('button', { name: 'Next word' }).tap();
   await expect(wordHeading).not.toHaveText(secondWord.lemma);
   await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
   await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: false });

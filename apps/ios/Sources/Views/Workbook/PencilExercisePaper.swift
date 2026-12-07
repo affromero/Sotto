@@ -2,6 +2,51 @@ import PencilKit
 import SwiftUI
 import UIKit
 
+/// PencilKit owns Pencil strokes; the enclosing workbook scroll view keeps finger scrolling.
+struct WorkbookPencilScrollPolicy: UIViewRepresentable {
+    let enabled: Bool
+
+    func makeUIView(context: Context) -> Marker { Marker() }
+
+    func updateUIView(_ view: Marker, context: Context) {
+        view.enabled = enabled
+    }
+
+    static func dismantleUIView(_ view: Marker, coordinator: ()) {
+        view.enabled = false
+    }
+
+    final class Marker: UIView {
+        var enabled = false { didSet { updatePan() } }
+        private weak var pan: UIPanGestureRecognizer?
+        private var originalTouchTypes: [NSNumber] = []
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            updatePan()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updatePan()
+        }
+
+        private func updatePan() {
+            let scrollView = enabled && window != nil
+                ? sequence(first: self as UIView, next: { $0.superview })
+                    .first { $0 is UIScrollView } as? UIScrollView
+                : nil
+            let nextPan = scrollView?.panGestureRecognizer
+            guard nextPan !== pan else { return }
+            pan?.allowedTouchTypes = originalTouchTypes
+            pan = nextPan
+            guard let nextPan else { return }
+            originalTouchTypes = nextPan.allowedTouchTypes
+            nextPan.allowedTouchTypes = originalTouchTypes.filter { $0.intValue != UITouch.TouchType.pencil.rawValue }
+        }
+    }
+}
+
 struct PencilExercisePaper {
     let image: UIImage
     let size: CGSize
