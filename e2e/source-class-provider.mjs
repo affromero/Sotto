@@ -88,7 +88,10 @@ function readingSupport(item) {
 export function sourceClassProviderFixture(system, user) {
   if (!system.includes('IANA') && !/IANA|example\.org|dominios de ejemplo/.test(user ?? '')) return;
   if (system.startsWith('You are a language-learning content editor.')) {
-    if (!system.includes('IANA-managed Reserved Domains') || !system.includes('example.org'))
+    if (
+      !system.includes('Source title: IANA-managed Reserved Domains') ||
+      !system.includes('RFC 2606 and RFC 6761')
+    )
       throw new Error('Expected the extracted IANA reserved domains article');
     return passage;
   }
