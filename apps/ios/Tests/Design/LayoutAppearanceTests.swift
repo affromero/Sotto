@@ -77,7 +77,7 @@ final class LayoutAppearanceTests: XCTestCase {
             layout: .compact, textSize: .large)
         let tablet = Viewport(name: "play-narrow-tablet", size: CGSize(width: 540, height: 700),
             layout: .regular, textSize: .accessibility3)
-        for roundName in ["initial-0-HOST", "initial-2-HOST", "message-3-4-HOST"] {
+        for roundName in ["initial-0-HOST", "initial-2-HOST", "message-3-4-HOST", "finished-4-HOST"] {
             let room = try fixtures.room(round: roundName)
             let round = try XCTUnwrap(room.round)
             let model = SottoAppModel(credentials: PlayTestIdentity.connection(server: LayoutFixtures.server),
@@ -94,6 +94,16 @@ final class LayoutAppearanceTests: XCTestCase {
                     XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1,
                         "The native game must fit \(viewport.name) with \(style).")
                     attach(host.content.view, name: "play-\(roundName)-\(viewport.name)-\(style.rawValue)")
+                    if roundName == "finished-4-HOST", viewport.name == tablet.name {
+                        let viewportHeight = scroll.bounds.height
+                        let maximumOffset = scroll.contentSize.height - viewportHeight + scroll.adjustedContentInset.bottom
+                        XCTAssertGreaterThan(maximumOffset, 0, "The large-text Mission recap needs vertical scrolling.")
+                        let objectiveOffset = min(maximumOffset, viewportHeight * 0.45)
+                        scroll.setContentOffset(CGPoint(x: 0, y: objectiveOffset), animated: false)
+                        await settle()
+                        XCTAssertEqual(scroll.contentOffset.y, objectiveOffset, accuracy: 1)
+                        attach(host.content.view, name: "play-finished-mission-scroll-\(style.rawValue)")
+                    }
                 }
             }
         }

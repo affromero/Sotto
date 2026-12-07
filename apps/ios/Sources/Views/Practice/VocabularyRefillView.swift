@@ -21,7 +21,7 @@ struct VocabularyRefillView: View {
                         Text(result.added == 0 ? "More words are ready." : "\(result.added ?? 0) new words are ready.")
                         Button("Continue with new words") { startContinuation(result) }
                             .buttonStyle(.borderedProminent).tint(SottoTheme.primary).controlSize(.large)
-                            .disabled(busy || result.nextSessionId == nil || result.wordIds?.isEmpty != false)
+                            .disabled(busy)
                     }
                     if let result, result.status == "FAILED", let message = result.error {
                         Text(message).font(.callout).foregroundStyle(SottoTheme.rose)
@@ -59,28 +59,37 @@ struct VocabularyRefillView: View {
                     polls += 1
                 }
                 if value.status == "PENDING" { throw SottoAPIError.message("New words are still preparing. Check their status again.") }
-                if value.status == "READY" && (value.nextSessionId == nil || value.wordIds?.isEmpty != false) {
-                    throw SottoAPIError.message("The new words could not be verified.")
-                }
-                guard !Task.isCancelled, model.isCurrentLearningClient(client) else { return }
+                guard !Task.isCancelled, requestVersion == version, model.isCurrentLearningClient(client) else { return }
+                if value.status == "READY" { _ = try value.continuation() }
                 result = value
                 error = nil
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch {
+                guard !Task.isCancelled, requestVersion == version, model.isCurrentLearningClient(client) else { return }
+                result = nil
+                self.error = error.localizedDescription
+            }
         }
     }
 
     private func startContinuation(_ value: SottoVocabularyRefillResponse) {
-        guard let id = value.nextSessionId.flatMap(UUID.init(uuidString:)), let wordIds = value.wordIds, !wordIds.isEmpty else { return }
         task?.cancel()
         requestVersion += 1
         let version = requestVersion
         task = Task {
+            guard let client = model.makeClient() else { error = "Pair this device to study vocabulary."; return }
             busy = true
             defer { if requestVersion == version { busy = false } }
             do {
-                let session = try await model.startVocabularyStudy(courseId: courseId, mode: .flashcards, requestId: id, wordIds: wordIds)
-                if !Task.isCancelled && requestVersion == version { onContinue(session) }
-            } catch { if !Task.isCancelled && requestVersion == version { self.error = error.localizedDescription } }
+                let (requestId, wordIds) = try value.continuation()
+                let session = try await model.startVocabularyStudy(courseId: courseId, mode: .flashcards, requestId: requestId, wordIds: wordIds)
+                guard !Task.isCancelled, requestVersion == version, model.isCurrentLearningClient(client) else { return }
+                onContinue(session)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, requestVersion == version, model.isCurrentLearningClient(client) else { return }
+                self.error = error.localizedDescription
+            }
         }
     }
 }

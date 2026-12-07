@@ -192,7 +192,11 @@ export default async function LearnPage() {
                   </div>
                 </div>
                 <div className={styles.sourcedRow}>
-                  <StartNextClass courseId={course.id} activeClassId={activeClassId}>
+                  <StartNextClass
+                    courseId={course.id}
+                    profileId={userId}
+                    activeClassId={activeClassId}
+                  >
                     <div className={styles.courseActions}>
                       <div className={styles.studyActions}>
                         <Link

@@ -66,7 +66,8 @@ export async function requirePendingAssessmentWork(
   database: Prisma.TransactionClient,
   identity: Identity,
   execution: SottoProviderExecution,
-  status: 'QUEUED' | 'RUNNING'
+  status: 'QUEUED' | 'RUNNING',
+  options: { lockClass: boolean } = { lockClass: true }
 ) {
   const record = await sottoJobOutbox(database).read(identity.id);
   if (
@@ -90,10 +91,12 @@ export async function requirePendingAssessmentWork(
     !isDeepStrictEqual(record.job.scopes, fence.ownership.scopes)
   )
     throw new AssessmentFenceConflict();
-  const source = await captureAssessmentGenerationSource(database, execution, {
-    classId: current.classId,
-    classAttempt: current.classAttempt,
-  });
+  const source = await captureAssessmentGenerationSource(
+    database,
+    execution,
+    { classId: current.classId, classAttempt: current.classAttempt },
+    options
+  );
   assertAssessmentFenceSource(current, source);
   const assessment = await database.classAssessment.findUnique({
     where: { id: current.assessmentId },

@@ -3,11 +3,41 @@ import { createInitialCourse } from '@/lib/placement-course';
 import { setSiteConfig } from '@/lib/site-config';
 import { invalidateServerInfra } from '@/lib/server-config';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
+import {
+  createSottoProfile,
+  prepareSottoProfile,
+  selectSottoProfile,
+} from '@/lib/sidedoor/access/core/profiles';
+import { sharedAccess, SHARED_SESSION_COOKIE } from '@/lib/sidedoor/access/core/service';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 
+export async function seedBrowserLearner(name: string) {
+  const owner = await database.user.findFirstOrThrow({ where: { name: 'Browser learner' } });
+  const token = await sharedAccess.enterHousehold('browser test household password');
+  const request = new Request(process.env.NEXT_PUBLIC_APP_URL!, {
+    headers: { cookie: `${SHARED_SESSION_COOKIE}=${token}` },
+  });
+  try {
+    const prepared = prepareSottoProfile(name);
+    return await sottoTransaction(database, async (transaction) => {
+      await selectSottoProfile(transaction, request, owner.id);
+      const profile = await createSottoProfile(transaction, request, prepared, null);
+      return { id: profile.id, name: prepared.name };
+    });
+  } finally {
+    await sharedAccess.logout(token);
+  }
+}
+
 /** Initial placement is permitted. No objective evidence or completed band is fabricated. */
-export async function seedLearningMapCourse(target: 'fr' | 'ja', level: 'A1' | 'A2') {
-  const user = await database.user.findFirstOrThrow();
+export async function seedLearningMapCourse(
+  target: 'fr' | 'ja',
+  level: 'A1' | 'A2',
+  userId?: string
+) {
+  const user = userId
+    ? await database.user.findUniqueOrThrow({ where: { id: userId } })
+    : await database.user.findFirstOrThrow({ where: { name: 'Browser learner' } });
   await database.user.update({
     where: { id: user.id },
     data: {

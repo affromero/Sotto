@@ -9,17 +9,28 @@ import {
 } from '@sotto/shared';
 import styles from './VocabularyStudyRunner.module.css';
 
-export function VocabularyRefill({
-  courseId,
-  profileId,
-  sessionId,
-  onContinue,
-}: {
+interface VocabularyRefillProps {
   courseId: string;
   profileId?: string;
   sessionId?: string;
   onContinue: (session: VocabularyStudySession) => void;
-}) {
+}
+
+export function VocabularyRefill(props: VocabularyRefillProps) {
+  return (
+    <CourseVocabularyRefill
+      key={JSON.stringify([props.courseId, props.profileId, props.sessionId])}
+      {...props}
+    />
+  );
+}
+
+function CourseVocabularyRefill({
+  courseId,
+  profileId,
+  sessionId,
+  onContinue,
+}: VocabularyRefillProps) {
   const [value, setValue] = useState<VocabularyRefillResponse | null>(null);
   const [loadError, setError] = useState('');
   const error = loadError || (!profileId ? 'The current learner could not be verified.' : '');
@@ -53,13 +64,18 @@ export function VocabularyRefill({
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
-      if (!response.ok)
-        throw new Error('New words are unavailable. Check the server and try again.');
-      return vocabularyRefillResponseSchema.parse(await response.json());
+      const data = await readResponse(
+        response,
+        'New words are unavailable. Check the server and try again.'
+      );
+      const parsed = vocabularyRefillResponseSchema.safeParse(data);
+      if (!parsed.success) throw new Error('The new words could not be verified.');
+      return parsed.data;
     }
     async function check() {
       try {
         let result = await request('GET');
+        if (controller.signal.aborted) return;
         if (
           result.status === 'AVAILABLE' ||
           (retryRequested && result.status === 'FAILED' && result.canRetry)
@@ -77,9 +93,13 @@ export function VocabularyRefill({
           if (++polls >= 180) setError('New words are still preparing. Check their status again.');
           else timer = setTimeout(() => void check(), 2000);
         }
-      } catch {
+      } catch (cause) {
         if (!controller.signal.aborted)
-          setError('New words could not be loaded. Check their status and try again.');
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'New words could not be loaded. Check their status and try again.'
+          );
       }
     }
     void check();
@@ -90,7 +110,8 @@ export function VocabularyRefill({
   }, [courseId, endpoint, profileId, revision, sessionId]);
 
   async function continuePractice() {
-    if (!value?.nextSessionId || !value.wordIds?.length || !profileId) return;
+    if (continuation.current || !value?.nextSessionId || !value.wordIds?.length || !profileId)
+      return;
     const controller = new AbortController();
     continuation.current = controller;
     setStarting(true);
@@ -109,8 +130,10 @@ export function VocabularyRefill({
           }),
         }
       );
-      if (!response.ok) throw new Error('The new practice could not be opened. Try again.');
-      const session = vocabularyStudySessionSchema.parse(await response.json());
+      const body = await readResponse(response, 'The new practice could not be opened. Try again.');
+      const parsed = vocabularyStudySessionSchema.safeParse(body);
+      if (!parsed.success) throw new Error('The new practice could not be verified. Try again.');
+      const session = parsed.data;
       if (
         session.sessionId !== value.nextSessionId ||
         session.courseId !== courseId ||
@@ -123,7 +146,10 @@ export function VocabularyRefill({
       if (!controller.signal.aborted)
         setError(cause instanceof Error ? cause.message : 'The new practice could not be opened.');
     } finally {
-      if (!controller.signal.aborted) setStarting(false);
+      if (!controller.signal.aborted) {
+        continuation.current = null;
+        setStarting(false);
+      }
     }
   }
 
@@ -151,6 +177,7 @@ export function VocabularyRefill({
       {(error || (value?.status === 'FAILED' && value.canRetry)) && (
         <button
           className={styles.secondary}
+          disabled={starting}
           onClick={() => {
             shouldRetry.current = !error;
             setError('');
@@ -162,4 +189,14 @@ export function VocabularyRefill({
       )}
     </section>
   );
+}
+
+async function readResponse(response: Response, fallback: string): Promise<unknown> {
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok) return body;
+  const message =
+    body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
+      ? body.error
+      : fallback;
+  throw new Error(message);
 }

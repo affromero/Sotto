@@ -97,7 +97,15 @@ fn web_port() -> Result<u16, String> {
 
 #[tauri::command]
 fn installed() -> bool {
-    sotto_dir().join("docker-compose.yml").exists() || sotto_dir().join("compose.yml").exists()
+    let directory = sotto_dir();
+    [
+        "compose.yaml",
+        "compose.yml",
+        "docker-compose.yaml",
+        "docker-compose.yml",
+    ]
+    .iter()
+    .any(|name| directory.join(name).is_file())
 }
 
 #[tauri::command]

@@ -271,5 +271,10 @@ export async function checkAssessmentAudioQueue({
   await sottoTransaction(instance.database, (tx) =>
     validateAssessmentAudioLineage(tx, heldOut.episodeId!, generationKey)
   );
+  await expect(
+    sottoTransaction(instance.database, (tx) =>
+      validateAssessmentAudioLineage(tx, heldOut.episodeId!, randomUUID())
+    )
+  ).rejects.toThrow();
   return false;
 }

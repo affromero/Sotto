@@ -60,18 +60,89 @@ export function RoundPlay({
   const otherPick = round.mode === 'KNOW_ME' ? round.otherAnswer : null;
   const choosing =
     round.allowedActions.includes('CHOOSE') || round.allowedActions.includes('SET_TARGET');
+  const finishedMission = round.mode === 'MISSION' && round.phase === 'FINISHED';
+  const result = round.result && (
+    <div className={styles.result} role="status">
+      <h3>
+        {round.result.skipped
+          ? 'Skipped. Try the next one.'
+          : round.result.matched === true
+            ? 'You picked the same card!'
+            : round.result.matched === false
+              ? 'A new thing to know about each other.'
+              : round.result.understood
+                ? 'You understood each other.'
+                : 'One to try again together.'}
+      </h3>
+      <p>
+        {round.result.points} {round.result.points === 1 ? 'point' : 'points'} together
+      </p>
+      {round.result.correction && <p lang={round.targetLang}>{round.result.correction}</p>}
+    </div>
+  );
+  const sharedHints = round.hints.length > 0 && (
+    <aside className={styles.hints} aria-label="Shared hints">
+      {round.hints.map((item, index) => (
+        <p key={index} lang={round.targetLang}>
+          {item.text}
+        </p>
+      ))}
+    </aside>
+  );
+  const missionDetails = round.mode === 'MISSION' && (
+    <>
+      <div className={styles.objective}>
+        <span>Your secret objective</span>
+        <p>{round.ownObjective}</p>
+      </div>
+      {round.phase === 'EXCHANGE' && (
+        <p className={styles.budget} role="status">
+          {round.remainingMessages} {round.remainingMessages === 1 ? 'message' : 'messages'} left
+          between you
+        </p>
+      )}
+      {round.twist && (
+        <div className={styles.twist} role="status">
+          <strong>Plot twist</strong>
+          <p>{round.twist}</p>
+        </div>
+      )}
+      <ol className={styles.messages}>
+        {round.messages.map((message, index) => (
+          <li key={index}>
+            <span>{message.seat === round.learner ? 'Learner' : 'Partner'}</span>
+            <p lang={round.targetLang}>{message.text}</p>
+          </li>
+        ))}
+      </ol>
+      {round.otherObjective && (
+        <p className={styles.languageLine}>
+          <span>Partner’s secret objective</span>
+          <strong>{round.otherObjective}</strong>
+        </p>
+      )}
+      {round.ownOutcome !== null && (
+        <p>Your objective: {round.ownOutcome ? 'achieved' : 'still practicing'}.</p>
+      )}
+      {round.otherOutcome !== null && (
+        <p>Partner’s objective: {round.otherOutcome ? 'achieved' : 'still practicing'}.</p>
+      )}
+    </>
+  );
 
   return (
     <section className={styles.root} aria-label={names[round.mode]}>
       <div className={styles.meta}>
         <span>{names[round.mode]}</span>
         <span>
-          {round.targetLang.toUpperCase()} · {round.level} ·{' '}
-          {round.role === 'LEARNER' ? 'Your language turn' : 'Partner turn'}
+          {round.targetLang.toUpperCase()} · {round.level}
+          {!finishedMission &&
+            (round.role === 'LEARNER' ? ' · Your language turn' : ' · Partner turn')}
         </span>
       </div>
       <h2 className={styles.prompt}>{round.prompt}</h2>
-      <p className={styles.instruction}>{round.instruction}</p>
+      {finishedMission && result}
+      {!finishedMission && <p className={styles.instruction}>{round.instruction}</p>}
       {cards && (
         <>
           <div className={styles.cards}>
@@ -169,39 +240,14 @@ export function RoundPlay({
       )}
       {round.mode === 'MISSION' && (
         <>
-          <div className={styles.objective}>
-            <span>Your secret objective</span>
-            <p>{round.ownObjective}</p>
-          </div>
-          <p className={styles.budget} role="status">
-            {round.remainingMessages} {round.remainingMessages === 1 ? 'message' : 'messages'} left
-            between you
-          </p>
-          {round.twist && (
-            <div className={styles.twist} role="status">
-              <strong>Plot twist</strong>
-              <p>{round.twist}</p>
-            </div>
-          )}
-          <ol className={styles.messages}>
-            {round.messages.map((message, index) => (
-              <li key={index}>
-                <span>{message.seat === round.learner ? 'Learner' : 'Partner'}</span>
-                <p lang={round.targetLang}>{message.text}</p>
-              </li>
-            ))}
-          </ol>
-          {round.otherObjective && (
-            <p className={styles.languageLine}>
-              <span>Partner’s secret objective</span>
-              <strong>{round.otherObjective}</strong>
-            </p>
-          )}
-          {round.ownOutcome !== null && (
-            <p>Your objective: {round.ownOutcome ? 'achieved' : 'still practicing'}.</p>
-          )}
-          {round.otherOutcome !== null && (
-            <p>Partner’s objective: {round.otherOutcome ? 'achieved' : 'still practicing'}.</p>
+          {finishedMission ? (
+            <details className={styles.guidance}>
+              <summary>Mission details and transcript</summary>
+              {missionDetails}
+              {sharedHints}
+            </details>
+          ) : (
+            missionDetails
           )}
           {round.allowedActions.includes('MISSION_DONE') && (
             <fieldset className={styles.assessment} disabled={busy}>
@@ -305,79 +351,57 @@ export function RoundPlay({
           Your partner is giving feedback.
         </p>
       )}
-      {round.result && (
-        <div className={styles.result} role="status">
-          <h3>
-            {round.result.skipped
-              ? 'Skipped. Try the next one.'
-              : round.result.matched === true
-                ? 'You picked the same card!'
-                : round.result.matched === false
-                  ? 'A new thing to know about each other.'
-                  : round.result.understood
-                    ? 'You understood each other.'
-                    : 'One to try again together.'}
-          </h3>
-          <p>
-            {round.result.points} {round.result.points === 1 ? 'point' : 'points'} together
-          </p>
-          {round.result.correction && <p lang={round.targetLang}>{round.result.correction}</p>}
-        </div>
-      )}
-      {round.hints.length > 0 && (
-        <aside className={styles.hints} aria-label="Shared hints">
-          {round.hints.map((item, index) => (
-            <p key={index} lang={round.targetLang}>
-              {item.text}
-            </p>
-          ))}
-        </aside>
-      )}
-      <div className={styles.utilities}>
-        {round.allowedActions.includes('HINT') && (
-          <details>
-            <summary>Share a hint</summary>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (hint.trim())
-                  void onCommand({ type: 'HINT', text: hint.trim() }).then((saved) => {
-                    if (saved) setHint('');
-                  });
+      {!finishedMission && result}
+      {!finishedMission && sharedHints}
+      {!finishedMission && (
+        <div className={styles.utilities}>
+          {round.allowedActions.includes('HINT') && (
+            <details>
+              <summary>Share a hint</summary>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (hint.trim())
+                    void onCommand({ type: 'HINT', text: hint.trim() }).then((saved) => {
+                      if (saved) setHint('');
+                    });
+                }}
+              >
+                <label htmlFor="round-hint">A helpful word or phrase</label>
+                <input
+                  id="round-hint"
+                  value={hint}
+                  onChange={(event) => setHint(event.target.value)}
+                  maxLength={500}
+                  disabled={busy}
+                  required
+                />
+                <button type="submit" className={styles.secondary} disabled={busy || !hint.trim()}>
+                  Send hint
+                </button>
+              </form>
+            </details>
+          )}
+          {round.allowedActions.includes('SKIP') && (
+            <button
+              type="button"
+              className={styles.textButton}
+              disabled={busy}
+              onClick={() => {
+                void onCommand({ type: 'SKIP' });
               }}
             >
-              <label htmlFor="round-hint">A helpful word or phrase</label>
-              <input
-                id="round-hint"
-                value={hint}
-                onChange={(event) => setHint(event.target.value)}
-                maxLength={500}
-                disabled={busy}
-                required
-              />
-              <button type="submit" className={styles.secondary} disabled={busy || !hint.trim()}>
-                Send hint
-              </button>
-            </form>
-          </details>
-        )}
-        {round.allowedActions.includes('SKIP') && (
-          <button
-            type="button"
-            className={styles.textButton}
-            disabled={busy}
-            onClick={() => {
-              void onCommand({ type: 'SKIP' });
-            }}
-          >
-            Skip this round
-          </button>
-        )}
-      </div>
-      <details className={styles.guidance}>
-        <summary>Language tip</summary>
-        <p>{round.guidance}</p>
-      </details>
+              Skip this round
+            </button>
+          )}
+        </div>
+      )}
+      {!finishedMission && (
+        <details className={styles.guidance}>
+          <summary>Language tip</summary>
+          <p>{round.guidance}</p>
+        </details>
+      )}
     </section>
   );
 }

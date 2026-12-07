@@ -17,6 +17,41 @@ export const vocabularyEntries = [
 ];
 const meanings = new Map(vocabularyEntries);
 
+const refillWords = [
+  { lemma: 'Garten', meaning: 'garden', partOfSpeech: 'noun' },
+  { lemma: 'Brücke', meaning: 'bridge', partOfSpeech: 'noun' },
+  { lemma: 'Straße', meaning: 'street', partOfSpeech: 'noun' },
+  { lemma: 'Koffer', meaning: 'suitcase', partOfSpeech: 'noun' },
+];
+
+export function vocabularyRefillFixture(input, review) {
+  const source = review ? input.source : input;
+  if (
+    source?.targetLanguage !== 'de' ||
+    source.nativeLanguage !== 'en' ||
+    !Array.isArray(source.avoid) ||
+    refillWords.some(({ lemma }) => source.avoid.includes(lemma))
+  ) {
+    throw new Error('Unexpected vocabulary refill source');
+  }
+  if (review) {
+    if (
+      !Array.isArray(input.words) ||
+      input.words.length !== refillWords.length ||
+      refillWords.some(
+        (word, index) =>
+          input.words[index]?.lemma !== word.lemma ||
+          input.words[index]?.meaning !== word.meaning ||
+          input.words[index]?.partOfSpeech !== word.partOfSpeech
+      )
+    ) {
+      throw new Error('Unexpected vocabulary refill review');
+    }
+    return { accurate: true, issues: [] };
+  }
+  return { words: refillWords };
+}
+
 function requiredWords(input) {
   const text = input.passageText ?? input.text;
   const tokens = [...new Intl.Segmenter('de', { granularity: 'word' }).segment(text)].filter(

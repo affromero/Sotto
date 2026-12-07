@@ -12,6 +12,7 @@ import {
   readLockedPracticeOutbox,
 } from '../practice/assessment-practice-execution';
 import { AssessmentFenceConflict } from '../lifecycle/assessment-fence';
+import type { AssessmentEvaluationCapture } from '../material/assessment-read';
 import { assessmentWritingInputDigest } from './assessment-writing-identity';
 import { captureAssessmentWritingTask } from './assessment-writing-read';
 import { readAssessmentWritingRecovery } from './assessment-writing-recovery';
@@ -28,7 +29,8 @@ export async function captureAssessmentWritingEvidence(
     assessmentId: string;
     promptId: string;
     execution: SottoProviderExecution;
-  }
+  },
+  assessment?: AssessmentEvaluationCapture
 ) {
   const isolation = await database.$queryRaw<
     { isolation: string }[]
@@ -47,7 +49,7 @@ export async function captureAssessmentWritingEvidence(
   const operation = writingExecutionSchema.parse(response.gradingState);
   if (!operation.assessment || operation.status !== 'COMPLETED')
     throw new AssessmentFenceConflict();
-  const captured = await captureAssessmentWritingTask(database, input);
+  const captured = await captureAssessmentWritingTask(database, input, assessment);
   const record = await readLockedPracticeOutbox(database, operation.id);
   if (
     !record ||

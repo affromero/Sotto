@@ -5,18 +5,16 @@
 // No fallback: Live needs a real Google (Gemini) key, so there is no keyless
 // backend and no provider-availability fallback here. When the learner has no
 // Google key the feature is hidden (canLiveTranslate) and the route 422s with an
-// actionable message. The Live model id is configurable via GEMINI_LIVE_MODEL.
+// actionable message. The instance's Live model setting can override the default.
 import { GoogleGenAI, Modality } from '@google/genai';
 import { getAiKey, listAiProviders } from './byok';
 import { prisma } from './prisma';
 import { getSiteConfig } from './site-config';
 
-/** Default Gemini Live model. Override with GEMINI_LIVE_MODEL for a
- *  translation-tuned preview (half-cascade) model when your key has access. */
-const DEFAULT_LIVE_MODEL = 'gemini-live-2.5-flash-preview';
+const DEFAULT_LIVE_MODEL = 'gemini-4-live-translate';
 
-/** Ephemeral tokens + Live API live on the v1alpha surface. */
-const LIVE_API_VERSION = 'v1alpha';
+/** Live translation requires v1beta for ephemeral token creation and use. */
+const LIVE_API_VERSION = 'v1beta';
 
 /** Token lifetime; the browser must open the session before this passes. */
 const TOKEN_TTL_MS = 30 * 60 * 1000;

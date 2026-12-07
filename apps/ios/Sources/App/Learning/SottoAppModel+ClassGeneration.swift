@@ -35,20 +35,26 @@ struct SottoClassGenerationObservation {
     var explicitlyRechecking = false
 }
 
+struct SottoClassGenerationTask {
+    let id: UUID
+    let task: Task<Void, Never>
+
+    func cancel() { task.cancel() }
+}
+
 extension SottoAppModel {
     func startClassGeneration(for course: SottoCourse, source: SottoClassGenerationSource = .curriculum) {
-        guard let client = makeClient(), courses.contains(where: { $0.id == course.id }) else { return }
+        guard let client = makeClient(), courses.contains(where: { $0.id == course.id }),
+              classGenerationTasks[course.id] == nil else { return }
         guard classGenerationObservations[course.id] == nil else {
             checkClassGenerationStatus(for: course)
             return
         }
         let observation = beginClassObservation(course: course, request: .next(source), admitting: true)
-        classGenerationTasks[course.id] = Task { [weak self] in
+        runClassGenerationTask(for: course.id) { [weak self] in
             guard let self else { return }
             if await admitClassGeneration(client: client, course: course, observation: observation) {
                 await monitorClassGeneration(client: client, course: course, observationId: observation.id)
-            } else if classGenerationObservations[course.id] == nil || classGenerationObservations[course.id]?.id == observation.id {
-                classGenerationTasks[course.id] = nil
             }
         }
     }
@@ -57,6 +63,7 @@ extension SottoAppModel {
         guard let client = makeClient(), let selectedClass,
               let course = courses.first(where: { $0.id == selectedClass.courseId }) else { return }
         guard classGenerationObservations[course.id] == nil else {
+            guard classGenerationObservations[course.id]?.isAdmitting != true else { return }
             if classGenerationRetryTitle(for: course.id) != nil,
                let observation = classGenerationObservations[course.id],
                observation.request.classId == selectedClass.id ||
@@ -101,13 +108,14 @@ extension SottoAppModel {
                     (unpublished.count == 1 ? unpublished.first : nil),
                   current.status == "GENERATING" || (current.status == "FAILED" && current.submission == nil) else { continue }
             _ = beginClassObservation(course: course,
-                request: .observe(classId: current.id, attempt: current.attempt ?? 1))
+                request: .observe(classId: current.id, attempt: current.attempt))
             startClassObservationTask(client: client, course: course)
         }
     }
 
     func observePreparingClass(_ detail: SottoClassDetail, client: SottoAPIClient) {
-        guard isCurrentLearningClient(client), let course = courses.first(where: { $0.id == detail.courseId }) else { return }
+        guard isCurrentLearningClient(client), let course = courses.first(where: { $0.id == detail.courseId }),
+              classGenerationObservations[course.id]?.isAdmitting != true else { return }
         if classGenerationObservations[course.id] == nil {
             _ = beginClassObservation(course: course, request: .observe(classId: detail.id, attempt: detail.attempt ?? 1))
         }
@@ -117,11 +125,12 @@ extension SottoAppModel {
 
     func checkClassGenerationStatus(for course: SottoCourse) {
         guard let client = makeClient(), courses.contains(where: { $0.id == course.id }),
-              classGenerationTasks[course.id] == nil else { return }
+              classGenerationTasks[course.id] == nil,
+              classGenerationObservations[course.id]?.isAdmitting != true else { return }
         if classGenerationObservations[course.id] == nil {
             guard let current = course.classes.first(where: { $0.id == course.activeClassId }) else { return }
             _ = beginClassObservation(course: course,
-                request: .observe(classId: current.id, attempt: current.attempt ?? 1))
+                request: .observe(classId: current.id, attempt: current.attempt))
         }
         classGenerationObservations[course.id]?.explicitlyRechecking = true
         startClassObservationTask(client: client, course: course)
@@ -142,15 +151,15 @@ extension SottoAppModel {
     func retryClassGeneration(for course: SottoCourse) {
         guard let client = makeClient(), let previous = classGenerationObservations[course.id],
               classGenerationRetryTitle(for: course.id) != nil, classGenerationTasks[course.id] == nil else { return }
-        classGenerationTasks[course.id] = Task { [weak self] in
+        runClassGenerationTask(for: course.id) { [weak self] in
             guard let self else { return }
             do {
+                guard observationIsCurrent(previous.id, courseId: course.id, client: client) else { return }
                 let progress = try await client.fetchClassGenerationProgress(courseId: course.id)
                 guard observationIsCurrent(previous.id, courseId: course.id, client: client) else { return }
                 guard progress.operationId == previous.operationId,
                       ["FAILED", "CANCELLED"].contains(progress.operationStatus ?? "") else {
                     stopClassObservation(courseId: course.id, message: "Preparation changed. Check status before starting another attempt.")
-                    classGenerationTasks[course.id] = nil
                     return
                 }
                 let request: SottoClassGenerationRequest
@@ -186,16 +195,13 @@ extension SottoAppModel {
                 let observation = beginClassObservation(course: course, request: request, admitting: true)
                 if await admitClassGeneration(client: client, course: course, observation: observation,
                                               expectedPreparation: expectedPreparation) {
+                    guard observationIsCurrent(observation.id, courseId: course.id, client: client) else { return }
                     if selectedClass?.id == request.classId { closeClass() }
                     await monitorClassGeneration(client: client, course: course, observationId: observation.id)
-                } else if isCurrentLearningClient(client),
-                          classGenerationObservations[course.id] == nil || classGenerationObservations[course.id]?.id == observation.id {
-                    classGenerationTasks[course.id] = nil
                 }
             } catch {
                 guard observationIsOwned(previous.id, courseId: course.id, client: client) else { return }
                 stopClassObservation(courseId: course.id, message: error.localizedDescription)
-                classGenerationTasks[course.id] = nil
             }
         }
     }
@@ -236,6 +242,7 @@ extension SottoAppModel {
     private func admitClassGeneration(client: SottoAPIClient, course: SottoCourse,
                                       observation: SottoClassGenerationObservation,
                                       expectedPreparation: (operationId: String, classId: String)? = nil) async -> Bool {
+        guard observationIsCurrent(observation.id, courseId: course.id, client: client) else { return false }
         do {
             let accepted: NextClassBackgroundResponse
             switch observation.request {
@@ -281,17 +288,25 @@ extension SottoAppModel {
     private func startClassObservationTask(client: SottoAPIClient, course: SottoCourse) {
         guard classGenerationTasks[course.id] == nil,
               let observation = classGenerationObservations[course.id], !observation.isAdmitting else { return }
-        classGenerationTasks[course.id] = Task { [weak self] in
+        runClassGenerationTask(for: course.id) { [weak self] in
             await self?.monitorClassGeneration(client: client, course: course, observationId: observation.id)
         }
     }
 
-    private func monitorClassGeneration(client: SottoAPIClient, course: SottoCourse, observationId: UUID) async {
-        defer {
-            if classGenerationObservations[course.id]?.id == observationId || classGenerationObservations[course.id] == nil {
-                classGenerationTasks[course.id] = nil
+    private func runClassGenerationTask(for courseId: String, work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        let task = Task { [weak self] in
+            defer {
+                if self?.classGenerationTasks[courseId]?.id == id {
+                    self?.classGenerationTasks[courseId] = nil
+                }
             }
+            await work()
         }
+        classGenerationTasks[courseId] = SottoClassGenerationTask(id: id, task: task)
+    }
+
+    private func monitorClassGeneration(client: SottoAPIClient, course: SottoCourse, observationId: UUID) async {
         while observationIsCurrent(observationId, courseId: course.id, client: client) {
             do {
                 let progress = try await client.fetchClassGenerationProgress(courseId: course.id)

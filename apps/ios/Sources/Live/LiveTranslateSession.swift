@@ -3,7 +3,7 @@ import Foundation
 /// A Gemini Live session, spoken directly over the wire.
 ///
 /// The web client uses @google/genai; there is no Swift SDK, so this speaks the
-/// v1alpha BidiGenerateContent protocol itself. The frame shapes here are taken
+/// BidiGenerateContent protocol on the version supplied by the server. The frame shapes are taken
 /// from the JS SDK's own wire format so the two clients stay interchangeable:
 ///
 ///   - ephemeral tokens (`auth_tokens/...`) connect to the *Constrained* method

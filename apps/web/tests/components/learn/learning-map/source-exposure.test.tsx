@@ -157,7 +157,7 @@ describe('selected source exposure stays separate from mastery', () => {
       render(<LearningMapPanel courseId="course-1" />);
       await inspectSource();
       await screen.findByRole('heading', { name: 'Private werden function' });
-      fireEvent.click(screen.getByText('Source evidence (1 excerpts)'));
+      fireEvent.click(screen.getByText('Source evidence (1 excerpt)'));
       if (citationType.sourceKind !== 'MATERIAL') {
         expect(screen.queryByRole('link', { name: /original/ })).toBeNull();
         expect(

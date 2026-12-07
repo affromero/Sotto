@@ -166,7 +166,8 @@ suite('automatic vocabulary replenishment', () => {
       where: { courseId },
       data: { status: 'PUBLISHING' },
     });
-    expect((await status()).status).toBe('READY');
+    const recovered = await Promise.all([status(), status()]);
+    expect(recovered).toEqual([ready, ready]);
     expect(
       (await instance.database.vocabularyRefill.findUniqueOrThrow({ where: { courseId } })).status
     ).toBe('READY');

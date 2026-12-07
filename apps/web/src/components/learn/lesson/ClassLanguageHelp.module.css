@@ -124,6 +124,14 @@
   padding-left: 16px;
 }
 
+.comparison dt {
+  font-weight: 600;
+}
+
+.comparison dd {
+  margin: 0 0 16px;
+}
+
 .incorrect,
 .meaning {
   color: var(--ink-soft);

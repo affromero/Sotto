@@ -43,6 +43,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
     var sessionId: String
     var kind: String?
     let courseId: String?
+    let profileId: String?
     let reason: String?
     let episodeId: String?
     let items: [SottoPracticeItem]?
@@ -116,7 +117,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, sessionId, kind, courseId, reason, episodeId, items, prompts
+        case status, sessionId, kind, courseId, profileId, reason, episodeId, items, prompts
         case speakingPrompts, writingPrompts, skillRequirements
         case learnerAnswers, writingDrafts, progressRevision, submissionResult
         case preparationStatus, message, canRecover
@@ -130,6 +131,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
         sessionId = try values.decodeIfPresent(String.self, forKey: .sessionId) ?? "unavailable"
         kind = try values.decodeIfPresent(String.self, forKey: .kind)
         courseId = try values.decodeIfPresent(String.self, forKey: .courseId)
+        profileId = try values.decodeIfPresent(String.self, forKey: .profileId)
         reason = try values.decodeIfPresent(String.self, forKey: .reason)
         episodeId = try values.decodeIfPresent(String.self, forKey: .episodeId)
         items = try values.decodeIfPresent([SottoPracticeItem].self, forKey: .items)

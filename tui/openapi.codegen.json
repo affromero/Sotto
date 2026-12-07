@@ -6427,6 +6427,10 @@
             "enum": ["TEST", "NOTES", "NOTES_VERIFIED", "MANUAL"],
             "nullable": true
           },
+          "pedagogy": {
+            "type": "string",
+            "enum": ["BALANCED", "IMMERSION", "GRAMMAR", "COMMUNICATION", "INTENSIVE"]
+          },
           "activeClassId": {
             "type": "string",
             "nullable": true
@@ -6454,6 +6458,95 @@
             "required": ["level", "createdAt"],
             "additionalProperties": false,
             "nullable": true
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "order": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ClassStatus"
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "sourceTitle": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "submittedAt": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "passedAt": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "failedAt": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "lesson": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "$ref": "#/components/schemas/CefrLevel"
+                    }
+                  },
+                  "required": ["title", "level"],
+                  "additionalProperties": false
+                },
+                "submission": {
+                  "type": "object",
+                  "properties": {
+                    "overallScore": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "passed": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "submittedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["overallScore", "passed", "submittedAt"],
+                  "additionalProperties": false,
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "order",
+                "status",
+                "attempt",
+                "sourceTitle",
+                "createdAt",
+                "submittedAt",
+                "passedAt",
+                "failedAt",
+                "lesson",
+                "submission"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

@@ -103,6 +103,8 @@ describe('settings speech selection', () => {
       throw new Error(`Unexpected HTTP request: ${url}`);
     });
     render(await SettingsPage());
+    expect(screen.getByText('Configured speech: Local TTS sidecar.')).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Use Local TTS sidecar default/ })).toBeDisabled();
     expect(screen.getByLabelText('Local speech model ID')).toHaveValue('piper-de');
     expect(
       within(screen.getByLabelText('Preferred text-to-speech model')).getByRole('option', {

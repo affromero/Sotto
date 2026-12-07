@@ -3,7 +3,9 @@ import SwiftUI
 
 struct PlayRoomView: View {
     @EnvironmentObject private var model: SottoAppModel
+    @Environment(\.sottoLayout) private var layout
     @ObservedObject var coordinator: PlayCoordinator
+    @State private var pendingExit: (action: PlayRoomAction, room: PlayRoom)?
     var body: some View {
         if let room = coordinator.room {
             VStack(alignment: .leading, spacing: 24) {
@@ -15,8 +17,7 @@ struct PlayRoomView: View {
                 Text("\(room.host.name) & \(room.guest?.name ?? "your partner")")
                     .foregroundStyle(SottoTheme.muted)
                 if !room.reportOptions.isEmpty {
-                    Button("Report or block partner") { coordinator.showReport(for: room) }
-                        .buttonStyle(SottoSecondaryButtonStyle()).accessibilityIdentifier("play.reportOrBlock")
+                    reportButton(in: room)
                 }
                 if room.status == .waiting {
                     waiting(room)
@@ -27,7 +28,7 @@ struct PlayRoomView: View {
                     Text("\(room.completedRounds.count) rounds together. Keep any words you want to remember.")
                     ForEach(room.completedRounds) { round in
                         DisclosureGroup("Round \(round.order + 1) · \(round.result?.points ?? 0) points") {
-                            PlayRoundRecap(round: round)
+                            PlayRoundRecap(round: round, ownSeat: room.ownSeat)
                             PlayPhraseCapture(coordinator: coordinator, round: round)
                         }
                     }
@@ -39,16 +40,59 @@ struct PlayRoomView: View {
                     Text(room.status == .expired ? "This game expired." : "This game has ended.")
                 }
                 ForEach(room.allowedActions, id: \.self) { action in
-                    Button(actionLabel(action)) { coordinator.run { try await coordinator.roomAction(action, in: room) } }
-                        .buttonStyle(SottoSecondaryButtonStyle())
-                        .disabled(coordinator.gameControlsDisabled)
+                    roomAction(action, in: room).disabled(coordinator.gameControlsDisabled)
                 }
-            }.accessibilityElement(children: .contain).accessibilityIdentifier("play.room.\(room.id)")
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("play.room.\(room.id)")
+            .alert(pendingExit?.action == .cancel ? "End this game?" : "Leave this game?",
+                isPresented: Binding(get: { pendingExit != nil }, set: { if !$0 { pendingExit = nil } }),
+                presenting: pendingExit) { exit in
+                    Button(actionLabel(exit.action), role: .destructive) {
+                        coordinator.run { try await coordinator.roomAction(exit.action, in: exit.room) }
+                    }
+                    Button("Keep playing", role: .cancel) {}
+                }
         } else {
             if coordinator.gameUnavailable {
                 Text("This game is unavailable. Your saved profile and private learning are kept.")
                 Button("Open game safety") { coordinator.navigate(.safety) }.buttonStyle(SottoPrimaryButtonStyle())
             } else { ProgressView("Opening your game") }
+        }
+    }
+
+    @ViewBuilder private func reportButton(in room: PlayRoom) -> some View {
+        let action = { coordinator.showReport(for: room) }
+        Group {
+            if layout == .compact {
+                Button("Report or block partner", action: action)
+                    .buttonStyle(SottoSecondaryButtonStyle())
+            } else {
+                Button(action: action) {
+                    Text("Report or block partner")
+                        .font(.callout).foregroundStyle(SottoTheme.muted)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }.accessibilityIdentifier("play.reportOrBlock")
+    }
+
+    @ViewBuilder private func roomAction(_ action: PlayRoomAction, in room: PlayRoom) -> some View {
+        switch action {
+        case .leave, .cancel:
+            Button(role: .destructive) { pendingExit = (action, room) } label: {
+                Text(actionLabel(action))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(SottoTheme.rose.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(SottoTheme.rose)
+        case .nextRound:
+            Button(actionLabel(action)) { coordinator.run { try await coordinator.roomAction(action, in: room) } }
+                .buttonStyle(SottoPrimaryButtonStyle())
+        case .start, .rematch:
+            Button(actionLabel(action)) { coordinator.run { try await coordinator.roomAction(action, in: room) } }
+                .buttonStyle(SottoSecondaryButtonStyle())
         }
     }
 
@@ -97,6 +141,7 @@ struct PlayRoomView: View {
 
 struct PlayRoundRecap: View {
     let round: PlayRound
+    let ownSeat: PlaySeat
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let result = round.result {
@@ -105,7 +150,14 @@ struct PlayRoundRecap: View {
                 if let matched = result.matched { Text(matched ? "You picked the same answer." : "Different picks. Something new to learn about each other.") }
                 if let correction = result.correction { Text("Try: \(correction)") }
             }
-            ForEach(round.visibleTexts, id: \.self) { Text($0).textSelection(.enabled) }
+            if case let .mission(mission) = round.content {
+                PlayMissionTranscript(messages: mission.messages, ownSeat: ownSeat)
+                ForEach(Array(round.hints.enumerated()), id: \.offset) { _, hint in
+                    Label(hint.text, systemImage: "lightbulb").textSelection(.enabled)
+                }
+            } else {
+                ForEach(round.visibleTexts, id: \.self) { Text($0).textSelection(.enabled) }
+            }
         }
     }
 }

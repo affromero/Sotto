@@ -35,6 +35,32 @@ describe('independent class assessment', () => {
   beforeEach(() => sessionStorage.clear());
   afterEach(() => vi.unstubAllGlobals());
 
+  it('shows a queued response while the confirmed text stays on screen', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/v1/users/me') return Response.json({ id: 'owner' });
+        if (url.endsWith('/assessment/status')) return Response.json(ready);
+        if (url.endsWith('/assessment/assessment')) return Response.json(material);
+        if (url.endsWith('/writing/w1')) {
+          if (init?.method === 'POST')
+            return Response.json({ status: 'RUNNING', text: 'Hello' }, { status: 202 });
+          return Response.json({ status: 'NOT_STARTED' });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      })
+    );
+    render(
+      <ClassAssessment classId="class" classAttempt={1} onComplete={vi.fn()} onBack={vi.fn()} />
+    );
+    const draft = await screen.findByLabelText('Write a greeting');
+    fireEvent.change(draft, { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save response' }));
+    expect(await screen.findByText('Checking your response…')).toBeVisible();
+    expect(draft).toHaveValue('Hello');
+  });
+
   it('lets the learner recheck an unresolved writing response', async () => {
     let recovered = false;
     vi.stubGlobal(

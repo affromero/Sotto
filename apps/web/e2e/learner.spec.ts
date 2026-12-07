@@ -3,6 +3,10 @@ import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { classReceiptSchema, readingVocabularySchema } from '@sotto/shared';
+import {
+  credentialSettingsSnapshotSchema,
+  prepareCredentialRemoval,
+} from 'thesidedoor-core/configuration/credential-client';
 import { prismaUnfiltered as database } from '@/lib/prisma';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
@@ -75,12 +79,23 @@ test('a learner configures local providers and creates a persistent course', asy
     user: { hasCompletedOnboarding: true },
   });
   expect(course.note?.body).toContain('greet Spanish-speaking friends');
+  await page.goto(`/learn/live?course=${course.id}`);
+  await expect(
+    page.getByRole('heading', { name: 'Live conversation needs a Google Gemini key.' })
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add Gemini key' })).toHaveAttribute(
+    'href',
+    '/settings'
+  );
+  await page.getByRole('link', { name: 'Choose another activity' }).click();
+  await expect(page).toHaveURL(/\/learn$/);
 });
 
 test('compatible connections keep credentials bound through consent, model checks, and edits', async ({
   page,
 }) => {
   const provider = process.env.SOTTO_BROWSER_PROVIDER!;
+  const reviewedEndpoint = provider + '/reviewed/v1';
   await page.goto('/access');
   await page.getByLabel(/password/i).fill('browser test household password');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -100,7 +115,7 @@ test('compatible connections keep credentials bound through consent, model check
     await page.getByRole('button', { name: new RegExp('^' + connection.card) }).click();
     const save = page.getByRole('button', { name: 'Save configuration', exact: true });
     const secret = page.getByLabel(connection.card + ' API key');
-    await page.getByLabel('Endpoint URL').fill(provider + '/v1');
+    await page.getByLabel('Endpoint URL').fill(reviewedEndpoint);
     await secret.fill(connection.token);
     await expect(secret).toHaveAttribute('type', 'password');
     await expect(save).toBeDisabled();
@@ -113,7 +128,7 @@ test('compatible connections keep credentials bound through consent, model check
     await save.click();
     expect((await configuration).postDataJSON()).toEqual({
       aiProvider: 'local',
-      aiBaseUrl: provider + '/v1',
+      aiBaseUrl: reviewedEndpoint,
       aiModel: 'browser-fixture',
     });
     const consent = page.getByRole('button', { name: 'Save without verification', exact: true });
@@ -126,7 +141,7 @@ test('compatible connections keep credentials bound through consent, model check
     );
     await consent.click();
     const mutation = await authenticatedSave;
-    expect(mutation.headers()['x-sotto-reviewed-ai-endpoint']).toBe(provider + '/v1');
+    expect(mutation.headers()['x-sotto-reviewed-ai-endpoint']).toBe(reviewedEndpoint);
     const command = mutation.postDataJSON();
     expect(command).toMatchObject({ provider: 'local', allowUnverified: true });
     expect(command.values ?? command.patch).toMatchObject({ apiKey: connection.token });
@@ -149,6 +164,25 @@ test('compatible connections keep credentials bound through consent, model check
     await expect(page.getByRole('button', { name: /^Continue/ })).toBeDisabled();
     await expect(page.getByText('Endpoint configured', { exact: true })).toHaveCount(0);
   }
+
+  const headers = { origin: process.env.NEXT_PUBLIC_APP_URL! };
+  const credentials = await page.request.get('/api/v1/settings/ai-keys');
+  expect(credentials.status()).toBe(200);
+  const snapshot = credentialSettingsSnapshotSchema.parse(await credentials.json());
+  const removed = await page.request.delete('/api/v1/settings/ai-keys', {
+    headers,
+    data: prepareCredentialRemoval(snapshot, 'local'),
+  });
+  expect(removed.status()).toBe(200);
+  const restored = await page.request.patch('/api/v1/admin/site-config', {
+    headers,
+    data: {
+      aiProvider: 'local',
+      aiBaseUrl: provider + '/v1',
+      aiModel: 'browser-fixture',
+    },
+  });
+  expect(restored.status()).toBe(200);
 });
 
 test('a learner plays audio and completes all five skills on a narrow screen', async ({ page }) => {
@@ -224,6 +258,11 @@ test('a learner plays audio and completes all five skills on a narrow screen', a
     'de'
   );
   await expect(languageHelp.getByText('Hallo, Mia!', { exact: true })).toHaveCount(0);
+  const comparison = languageHelp.getByRole('region', {
+    name: 'Correction explanation in your language',
+  });
+  await expect(comparison.getByText('Incorrect', { exact: true })).toBeVisible();
+  await expect(comparison.getByText('Correct', { exact: true })).toBeVisible();
   for (const width of [375, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ['light', 'dark']) {
@@ -237,6 +276,34 @@ test('a learner plays audio and completes all five skills on a narrow screen', a
       const bounds = await languageHelp.boundingBox();
       expect(bounds?.x).toBeGreaterThanOrEqual(15);
       expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width - 15);
+      const textContrast = await languageHelp.evaluate((dialog) => {
+        const luminance = (rgb: string) => {
+          const [red, green, blue] = rgb
+            .match(/\d+(?:\.\d+)?/g)!
+            .slice(0, 3)
+            .map(Number);
+          const linear = (value: number) => {
+            const channel = value / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+        };
+        const background = luminance(getComputedStyle(dialog).backgroundColor);
+        return Array.from(dialog.querySelectorAll('p, h2, h3, dt, dd, button'), (element) => {
+          const foreground = luminance(getComputedStyle(element).color);
+          return {
+            text: element.textContent,
+            ratio:
+              (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05),
+          };
+        });
+      });
+      for (const { text, ratio } of textContrast)
+        expect(ratio, text ?? undefined).toBeGreaterThanOrEqual(4.5);
+      const closeButton = await languageHelp
+        .getByRole('button', { name: 'Back to lesson' })
+        .boundingBox();
+      expect(closeButton?.height).toBeGreaterThanOrEqual(44);
       await page.screenshot({
         path: test.info().outputPath(`class-language-help-${width}-${theme}.png`),
       });
@@ -340,12 +407,19 @@ test('a learner plays audio and completes all five skills on a narrow screen', a
   await expect(assessment).toBeVisible();
   await assessment.getByRole('button', { name: 'Prepare assessment' }).click();
   const questions = assessment.locator('fieldset');
-  await expect(questions.first()).toBeVisible({ timeout: 180_000 });
+  await expect(
+    questions
+      .first()
+      .or(assessment.getByText('This assessment needs recovery before it can continue.'))
+      .or(assessment.getByRole('alert'))
+      .first()
+  ).toBeVisible({ timeout: 180_000 });
   const statusResponse = await page.request.get(
     `/api/v1/classes/${fixture.classId}/assessment/status`
   );
   const status = await statusResponse.json();
-  expect(status.status).toBe('READY');
+  expect(status).toMatchObject({ status: 'READY' });
+  await expect(questions.first()).toBeVisible();
   const materialResponse = await page.request.get(
     `/api/v1/classes/${fixture.classId}/assessment/${status.assessmentId}`
   );

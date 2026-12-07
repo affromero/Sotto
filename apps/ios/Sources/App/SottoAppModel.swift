@@ -39,7 +39,7 @@ final class SottoAppModel: ObservableObject {
     private var workId: UUID?
     var classGenerationAdmissionId: UUID?
     var classRemovalId: UUID?
-    var classGenerationTasks: [String: Task<Void, Never>] = [:]
+    var classGenerationTasks: [String: SottoClassGenerationTask] = [:]
     var classGenerationObservations: [String: SottoClassGenerationObservation] = [:]
 
     init(credentials: SottoCredentials? = nil, session: URLSession = .shared,

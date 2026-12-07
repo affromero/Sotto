@@ -462,16 +462,28 @@ learning, or the effect of a different review policy. Live scheduling is unchang
 
 ### Browser tests
 
-The browser suite exercises household sign-in, local-provider onboarding, course creation,
-audio playback, microphone recording, grading, and completing a class at a 375px viewport.
-It runs the production web build and speaking worker against real PostgreSQL, Redis,
-and local storage. A local HTTP fixture supplies deterministic AI, STT, and audio responses.
-This checks application integration; it does not assess a real model's teaching quality.
+The browser suite covers sign-in, provider setup, placement, and a complete class
+with an assessment at 375px. It also exercises quiz retries, vocabulary refill,
+source uploads, mock exams, workbook printing, live translation, and two-player games.
+The production web build and learning workers use PostgreSQL, Redis, and local storage.
+Local fixtures supply deterministic AI, transcription, and audio responses.
 
 Install Chromium with `npx --no-install playwright install chromium`. Docker, FFmpeg,
 and Chromaprint must also be available. Set `SIDEDOOR_TEST_DATABASE_URL` to a disposable
 PostgreSQL server on `localhost` or `127.0.0.1`, with a database named `sidedoor_test`
 and a role allowed to create databases. Then run `npm run test:browser`.
+
+Set `SOTTO_TEST_PUBLIC_SOURCE=1` to include a class built from the public IANA
+reserved domains article. Leave it unset for an offline run.
+
+Run `SOTTO_TEST_PASSKEYS=1 npm run test:browser -- household-passkey.spec.ts` to
+test passkey enrollment, sign-in, and removal on the canonical localhost origin.
+Chromium supplies a virtual authenticator for this test.
+
+The terminal pairing test requires `SOTTO_BROWSER_LINUX_TUI` to point to a built
+Linux `sotto` executable and `SOTTO_BROWSER_LINUX_TUI_IMAGE` to name a local Docker
+image with its runtime libraries and a `script` command for the pseudo-terminal.
+Docker must expose the host through `host.docker.internal`.
 
 The runner creates and removes a unique database, Redis container, storage directory,
 and provider fixture for each run. It supplies `SOTTO_BROWSER_DIRECTORY`,

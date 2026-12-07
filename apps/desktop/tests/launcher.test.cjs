@@ -70,6 +70,7 @@ test('start failures remain visible after periodic refresh', async () => {
     app.elements['status-text'].textContent,
     /Could not start:.*Docker daemon unavailable/
   );
+  assert.equal(app.elements.title, 'Sotto Host: Start failed');
   assert.equal(app.elements.start.disabled, false);
 });
 
@@ -82,6 +83,7 @@ test('stop failures remain visible and allow retry', async () => {
   await app.elements.stop.click();
   await new Promise(setImmediate);
   assert.match(app.elements['status-text'].textContent, /Could not stop:.*permission denied/);
+  assert.equal(app.elements.title, 'Sotto Host: Stop failed');
   assert.equal(app.elements.stop.disabled, false);
 });
 

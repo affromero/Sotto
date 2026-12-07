@@ -2,7 +2,6 @@ import { prisma } from '@/lib/prisma';
 import { auth } from '@/lib/auth';
 import Link from 'next/link';
 import Image from 'next/image';
-import { UserActions } from './UserActions';
 import { Glyph } from '@/components/Glyph';
 import styles from '@/app/(admin)/adminTheme.styles';
 
@@ -33,7 +32,6 @@ async function getUsers(search: string | undefined, page: number) {
         name: true,
         email: true,
         image: true,
-        role: true,
         createdAt: true,
         courses: {
           select: { startLevel: true, currentLevel: true, targetLang: true },
@@ -64,7 +62,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
   const page = parseInt(params.page ?? '1', 10);
 
   const session = await auth();
-  const currentUserId = session?.user?.id;
+  const ownerUserId = session?.isOwner ? session.user.id : null;
 
   const { users, total, totalPages } = await getUsers(search, page);
 
@@ -125,13 +123,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
                       </div>
                     </div>
                   </td>
-                  <td>
-                    <UserActions
-                      userId={user.id}
-                      currentRole={user.role}
-                      isOwnUser={user.id === currentUserId}
-                    />
-                  </td>
+                  <td>{user.id === ownerUserId ? 'Owner' : 'Learner'}</td>
                   <td className={styles.mono}>
                     {course ? (
                       <>

@@ -6,6 +6,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { usePlayer } from '@/components/providers/AudioPlayerProvider';
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown';
+import { NotificationProvider } from '@/components/providers/NotificationProvider';
 import { AvatarMenu } from '@/components/layout/AvatarMenu';
 import { PushPrompt } from '@/components/notifications/PushPrompt';
 import { usePushSubscription } from '@/lib/hooks/usePushSubscription';
@@ -42,55 +43,57 @@ export function DashboardShell({
   const { pushState, subscribe } = usePushSubscription();
 
   return (
-    <div className={styles.layout}>
-      <Sidebar
-        currentPath={pathname}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        hasEpisodes={hasEpisodes}
-        hasActivePlayer={hasActivePlayer}
-        showAgentUsageStatus={showAgentUsageStatus}
-        user={user}
-      />
+    <NotificationProvider key={user.id}>
+      <div className={styles.layout}>
+        <Sidebar
+          currentPath={pathname}
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          hasEpisodes={hasEpisodes}
+          hasActivePlayer={hasActivePlayer}
+          showAgentUsageStatus={showAgentUsageStatus}
+          user={user}
+        />
 
-      <div className={styles.main}>
-        <header className={styles.topBar}>
-          <button
-            className={styles.menuButton}
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Open navigation menu"
-            type="button"
-          >
-            <Menu size={24} aria-hidden="true" />
-          </button>
-          <span className={styles.logo}>Sotto</span>
-          <div className={styles.headerRight}>
-            <NotificationDropdown />
-            <AvatarMenu user={user} />
-          </div>
-        </header>
+        <div className={styles.main}>
+          <header className={styles.topBar}>
+            <button
+              className={styles.menuButton}
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation menu"
+              type="button"
+            >
+              <Menu size={24} aria-hidden="true" />
+            </button>
+            <span className={styles.logo}>Sotto</span>
+            <div className={styles.headerRight}>
+              <NotificationDropdown />
+              <AvatarMenu user={user} />
+            </div>
+          </header>
 
-        <div key={pathname} className={styles.content}>
-          {pushState === 'prompt' && !pushDismissed && (
-            <PushPrompt
-              onEnable={async () => {
-                const ok = await subscribe();
-                if (ok) {
+          <div key={pathname} className={styles.content}>
+            {pushState === 'prompt' && !pushDismissed && (
+              <PushPrompt
+                onEnable={async () => {
+                  const ok = await subscribe();
+                  if (ok) {
+                    localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                    setPushDismissed(true);
+                  }
+                }}
+                onDismiss={() => {
                   localStorage.setItem('sotto:push-prompt-dismissed', 'true');
                   setPushDismissed(true);
-                }
-              }}
-              onDismiss={() => {
-                localStorage.setItem('sotto:push-prompt-dismissed', 'true');
-                setPushDismissed(true);
-              }}
-            />
-          )}
-          {children}
+                }}
+              />
+            )}
+            {children}
+          </div>
         </div>
-      </div>
 
-      <MobileNav currentPath={pathname} hasActivePlayer={hasActivePlayer} />
-    </div>
+        <MobileNav currentPath={pathname} hasActivePlayer={hasActivePlayer} />
+      </div>
+    </NotificationProvider>
   );
 }

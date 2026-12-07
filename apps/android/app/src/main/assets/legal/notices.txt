@@ -423,16 +423,16 @@ androidx.collection:collection-jvm:1.6.0|collection-jvm-1.6.0.jar
 androidx.collection:collection-ktx:1.6.0|collection-ktx-1.6.0.jar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.animation:animation-android:1.13.0|animation.aar
+androidx.compose.animation:animation-android:1.13.1|animation.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.animation:animation-core-android:1.13.0|animation-core.aar
+androidx.compose.animation:animation-core-android:1.13.1|animation-core.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.foundation:foundation-android:1.13.0|foundation.aar
+androidx.compose.foundation:foundation-android:1.13.1|foundation.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.foundation:foundation-layout-android:1.13.0|foundation-layout.aar
+androidx.compose.foundation:foundation-layout-android:1.13.1|foundation-layout.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.compose.material3:material3-android:1.5.0|material3.aar
@@ -441,40 +441,40 @@ androidx.compose.material3:material3-android:1.5.0|material3.aar
 androidx.compose.material3:material3-ripple-android:1.5.0|material3-ripple.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.material:material-ripple-android:1.13.0|material-ripple.aar
+androidx.compose.material:material-ripple-android:1.13.1|material-ripple.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-android:1.13.0|runtime.aar
+androidx.compose.runtime:runtime-android:1.13.1|runtime.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-annotation-android:1.13.0|runtime-annotation.aar
+androidx.compose.runtime:runtime-annotation-android:1.13.1|runtime-annotation.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-retain-android:1.13.0|runtime-retain.aar
+androidx.compose.runtime:runtime-retain-android:1.13.1|runtime-retain.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.runtime:runtime-saveable-android:1.13.0|runtime-saveable.aar
+androidx.compose.runtime:runtime-saveable-android:1.13.1|runtime-saveable.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-android:1.13.0|ui.aar
+androidx.compose.ui:ui-android:1.13.1|ui.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-geometry-android:1.13.0|ui-geometry.aar
+androidx.compose.ui:ui-geometry-android:1.13.1|ui-geometry.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-graphics-android:1.13.0|ui-graphics.aar
+androidx.compose.ui:ui-graphics-android:1.13.1|ui-graphics.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-text-android:1.13.0|ui-text.aar
+androidx.compose.ui:ui-text-android:1.13.1|ui-text.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-tooling-preview-android:1.13.0|ui-tooling-preview.aar
+androidx.compose.ui:ui-tooling-preview-android:1.13.1|ui-tooling-preview.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-unit-android:1.13.0|ui-unit.aar
+androidx.compose.ui:ui-unit-android:1.13.1|ui-unit.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-androidx.compose.ui:ui-util-android:1.13.0|ui-util.aar
+androidx.compose.ui:ui-util-android:1.13.1|ui-util.aar
   The Apache Software License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 androidx.concurrent:concurrent-futures-ktx:1.1.0|concurrent-futures-ktx-1.1.0.jar
@@ -666,7 +666,7 @@ javax.inject:javax.inject:1|javax.inject-1.jar
 org.checkerframework:checker-qual:3.43.0|checker-qual-3.43.0.jar
   The MIT License: http://opensource.org/licenses/MIT
 
-org.jetbrains.kotlin:kotlin-stdlib:2.4.21|kotlin-stdlib-2.4.21.jar
+org.jetbrains.kotlin:kotlin-stdlib:2.5.0|kotlin-stdlib-2.5.0.jar
   Apache-2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
 org.jetbrains.kotlinx:atomicfu-jvm:0.28.0|atomicfu-jvm-0.28.0.jar
@@ -1185,24 +1185,24 @@ androidx.camera:camera-video:1.7.0|camera-video-1.7.0.aar!/META-INF/androidx/cam
 androidx.camera:camera-view:1.7.0|camera-view-1.7.0.aar!/META-INF/androidx/camera/camera-view/LICENSE.txt
 androidx.collection:collection-jvm:1.6.0|collection-jvm-1.6.0.jar!/META-INF/androidx/collection/collection/LICENSE.txt
 androidx.collection:collection-ktx:1.6.0|collection-ktx-1.6.0.jar!/META-INF/androidx/collection/collection-ktx/LICENSE.txt
-androidx.compose.animation:animation-android:1.13.0|animation.aar!/META-INF/androidx/compose/animation/animation/LICENSE.txt
-androidx.compose.animation:animation-core-android:1.13.0|animation-core.aar!/META-INF/androidx/compose/animation/animation-core/LICENSE.txt
-androidx.compose.foundation:foundation-android:1.13.0|foundation.aar!/META-INF/androidx/compose/foundation/foundation/LICENSE.txt
-androidx.compose.foundation:foundation-layout-android:1.13.0|foundation-layout.aar!/META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt
+androidx.compose.animation:animation-android:1.13.1|animation.aar!/META-INF/androidx/compose/animation/animation/LICENSE.txt
+androidx.compose.animation:animation-core-android:1.13.1|animation-core.aar!/META-INF/androidx/compose/animation/animation-core/LICENSE.txt
+androidx.compose.foundation:foundation-android:1.13.1|foundation.aar!/META-INF/androidx/compose/foundation/foundation/LICENSE.txt
+androidx.compose.foundation:foundation-layout-android:1.13.1|foundation-layout.aar!/META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt
 androidx.compose.material3:material3-android:1.5.0|material3.aar!/META-INF/androidx/compose/material3/material3/LICENSE.txt
 androidx.compose.material3:material3-ripple-android:1.5.0|material3-ripple.aar!/META-INF/androidx/compose/material3/material3-ripple/LICENSE.txt
-androidx.compose.material:material-ripple-android:1.13.0|material-ripple.aar!/META-INF/androidx/compose/material/material-ripple/LICENSE.txt
-androidx.compose.runtime:runtime-android:1.13.0|runtime.aar!/META-INF/androidx/compose/runtime/runtime/LICENSE.txt
-androidx.compose.runtime:runtime-annotation-android:1.13.0|runtime-annotation.aar!/META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt
-androidx.compose.runtime:runtime-retain-android:1.13.0|runtime-retain.aar!/META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt
-androidx.compose.runtime:runtime-saveable-android:1.13.0|runtime-saveable.aar!/META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt
-androidx.compose.ui:ui-android:1.13.0|ui.aar!/META-INF/androidx/compose/ui/ui/LICENSE.txt
-androidx.compose.ui:ui-geometry-android:1.13.0|ui-geometry.aar!/META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt
-androidx.compose.ui:ui-graphics-android:1.13.0|ui-graphics.aar!/META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt
-androidx.compose.ui:ui-text-android:1.13.0|ui-text.aar!/META-INF/androidx/compose/ui/ui-text/LICENSE.txt
-androidx.compose.ui:ui-tooling-preview-android:1.13.0|ui-tooling-preview.aar!/META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt
-androidx.compose.ui:ui-unit-android:1.13.0|ui-unit.aar!/META-INF/androidx/compose/ui/ui-unit/LICENSE.txt
-androidx.compose.ui:ui-util-android:1.13.0|ui-util.aar!/META-INF/androidx/compose/ui/ui-util/LICENSE.txt
+androidx.compose.material:material-ripple-android:1.13.1|material-ripple.aar!/META-INF/androidx/compose/material/material-ripple/LICENSE.txt
+androidx.compose.runtime:runtime-android:1.13.1|runtime.aar!/META-INF/androidx/compose/runtime/runtime/LICENSE.txt
+androidx.compose.runtime:runtime-annotation-android:1.13.1|runtime-annotation.aar!/META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt
+androidx.compose.runtime:runtime-retain-android:1.13.1|runtime-retain.aar!/META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt
+androidx.compose.runtime:runtime-saveable-android:1.13.1|runtime-saveable.aar!/META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt
+androidx.compose.ui:ui-android:1.13.1|ui.aar!/META-INF/androidx/compose/ui/ui/LICENSE.txt
+androidx.compose.ui:ui-geometry-android:1.13.1|ui-geometry.aar!/META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt
+androidx.compose.ui:ui-graphics-android:1.13.1|ui-graphics.aar!/META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt
+androidx.compose.ui:ui-text-android:1.13.1|ui-text.aar!/META-INF/androidx/compose/ui/ui-text/LICENSE.txt
+androidx.compose.ui:ui-tooling-preview-android:1.13.1|ui-tooling-preview.aar!/META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt
+androidx.compose.ui:ui-unit-android:1.13.1|ui-unit.aar!/META-INF/androidx/compose/ui/ui-unit/LICENSE.txt
+androidx.compose.ui:ui-util-android:1.13.1|ui-util.aar!/META-INF/androidx/compose/ui/ui-util/LICENSE.txt
 androidx.core:core-backported-fixes:1.0.0|core-backported-fixes-1.0.0.aar!/META-INF/androidx/core/core-backported-fixes/LICENSE.txt
 androidx.core:core-ktx:1.19.0|core-ktx-1.19.0.aar!/META-INF/androidx/core/core-ktx/LICENSE.txt
 androidx.core:core-viewtree:1.0.0|core-viewtree-1.0.0.aar!/META-INF/androidx/core/core-viewtree/LICENSE.txt

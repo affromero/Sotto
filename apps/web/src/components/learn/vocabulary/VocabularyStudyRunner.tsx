@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import {
   vocabularyStudyActionSchema,
   vocabularyStudySessionSchema,
@@ -93,6 +93,7 @@ function VocabularyStudyRunnerContent({
   const [ratingStorageError, setRatingStorageError] = useState(false);
   const pointerStart = useRef<{ id: number; x: number; y: number } | null>(null);
   const flashcards = session.mode === 'FLASHCARDS';
+  const revealConsequenceId = useId();
   const saveError = useLearningProgress(
     endpoint,
     { writingDrafts: drafts },
@@ -269,6 +270,8 @@ function VocabularyStudyRunnerContent({
   function startSwipe(event: PointerEvent<HTMLDivElement>) {
     if (
       !flashcards ||
+      event.isPrimary === false ||
+      event.button !== 0 ||
       card.feedback ||
       busy ||
       pending ||
@@ -281,21 +284,19 @@ function VocabularyStudyRunnerContent({
         event.target.closest('button, input, textarea, select, a'))
     )
       return;
+    if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId);
     pointerStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+
+  function cancelSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (pointerStart.current?.id === event.pointerId) pointerStart.current = null;
   }
 
   function finishSwipe(event: PointerEvent<HTMLDivElement>) {
     const startPoint = pointerStart.current;
+    if (!startPoint || startPoint.id !== event.pointerId) return;
     pointerStart.current = null;
-    if (
-      !startPoint ||
-      startPoint.id !== event.pointerId ||
-      busy ||
-      pending ||
-      saveError ||
-      card.feedback
-    )
-      return;
+    if (busy || pending || saveError || card.feedback) return;
     const x = event.clientX - startPoint.x;
     const y = event.clientY - startPoint.y;
     if (Math.abs(x) >= 80 && Math.abs(x) > Math.abs(y) * 1.5)
@@ -330,6 +331,13 @@ function VocabularyStudyRunnerContent({
       </section>
     );
 
+  const pronunciation = (session.mode !== 'WORD_RECALL' || card.feedback) && (
+    <LocalPronunciation
+      key={`audio-${card.id}`}
+      endpoint={`${endpoint}/vocabulary/${card.id}/audio`}
+    />
+  );
+
   return (
     <section className={styles.root} aria-label={description.title}>
       <div className={styles.topline}>
@@ -349,9 +357,8 @@ function VocabularyStudyRunnerContent({
         className={`${styles.card} ${flashcards ? styles.swipeCard : ''}`}
         onPointerDown={startSwipe}
         onPointerUp={finishSwipe}
-        onPointerCancel={() => {
-          pointerStart.current = null;
-        }}
+        onPointerCancel={cancelSwipe}
+        onLostPointerCapture={cancelSwipe}
       >
         <p className={styles.eyebrow}>
           {session.mode === 'WORD_RECALL'
@@ -366,17 +373,19 @@ function VocabularyStudyRunnerContent({
         >
           {card.prompt}
         </h2>
-        {(session.mode !== 'WORD_RECALL' || card.feedback) && (
-          <LocalPronunciation key={card.id} endpoint={`${endpoint}/vocabulary/${card.id}/audio`} />
-        )}
-        {flashcards && (
-          <VocabularyExamples
-            key={card.id}
-            sessionId={session.sessionId}
-            cardId={card.id}
-            profileId={session.profileId}
-            revealed={!!card.feedback}
-          />
+        {flashcards ? (
+          <div className={styles.studyAids} role="group" aria-label="Study aids">
+            {pronunciation}
+            <VocabularyExamples
+              key={card.id}
+              sessionId={session.sessionId}
+              cardId={card.id}
+              profileId={session.profileId}
+              revealed={!!card.feedback}
+            />
+          </div>
+        ) : (
+          pronunciation
         )}
         {!card.feedback && !flashcards && (
           <form
@@ -433,7 +442,7 @@ function VocabularyStudyRunnerContent({
             )}
           </div>
         ) : flashcards ? (
-          <div className={styles.ratingActions}>
+          <div className={styles.ratingActions} role="group" aria-label="Rate this word">
             <div className={styles.ratingButtons}>
               <button
                 className={styles.secondary}
@@ -466,8 +475,10 @@ function VocabularyStudyRunnerContent({
                 Know it
               </button>
             </div>
+            <small id={revealConsequenceId}>Revealing the meaning counts as still learning.</small>
             <button
               className={styles.secondary}
+              aria-describedby={revealConsequenceId}
               disabled={
                 busy ||
                 awaitingConfirmation ||
@@ -481,7 +492,6 @@ function VocabularyStudyRunnerContent({
             >
               Reveal meaning
             </button>
-            <small>Revealing the meaning counts as still learning.</small>
             {!session.selfRatingSupported && (
               <p role="alert">Update your Sotto server to use flashcard ratings.</p>
             )}

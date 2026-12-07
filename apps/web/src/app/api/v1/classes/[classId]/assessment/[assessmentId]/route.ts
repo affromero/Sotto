@@ -12,8 +12,7 @@ import { InitialA1PracticeBlocked } from '@/lib/classes/lesson/initial-a1-proven
 import { PrerequisiteSourceConflict } from '@/lib/classes/help/content/prerequisite-source';
 import { AssessmentFenceConflict } from '@/lib/learning/classes/lifecycle/assessment-fence';
 import { AssessmentSourceConflict } from '@/lib/learning/classes/material/assessment-source';
-import { readAssessmentStatus } from '@/lib/learning/classes/lifecycle/assessment-status';
-import { readPublicAssessment } from '@/lib/learning/classes/material/assessment-read';
+import { readReadyAssessmentMaterial } from '@/lib/learning/classes/lifecycle/assessment-status';
 import {
   AssessmentSpeakingUnavailable,
   submitAssessment,
@@ -36,17 +35,10 @@ export function GET(request: NextRequest, params: Params) {
       const execution = sottoRequestExecution(request, identity);
       const material = await sottoTransaction(
         prisma,
-        async (database) => {
-          const status = await readAssessmentStatus(database, classId, execution);
-          if (status.status !== 'READY' || status.assessmentId !== assessmentId)
-            throw new AssessmentFenceConflict();
-          return classAssessmentMaterialSchema.parse(
-            await readPublicAssessment(database, { classId, assessmentId, execution })
-          );
-        },
+        (database) => readReadyAssessmentMaterial(database, classId, assessmentId, execution),
         { signal: request.signal }
       );
-      return NextResponse.json(material);
+      return NextResponse.json(classAssessmentMaterialSchema.parse(material));
     } catch (error) {
       if (isAccessError(error)) throw error;
       const conflict =

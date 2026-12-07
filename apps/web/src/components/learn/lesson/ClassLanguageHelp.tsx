@@ -222,12 +222,16 @@ function ClassLanguageHelpPane({ classId, teaching, revision }: ClassLanguageHel
             </section>
             <section aria-label="Correction explanation in your language">
               <h3>Compare the sentences</h3>
-              <p className={styles.incorrect} lang={result.targetLang}>
-                {teaching.commonMistake.incorrect}
-              </p>
-              <p className={styles.target} lang={result.targetLang}>
-                {teaching.commonMistake.correction}
-              </p>
+              <dl className={styles.comparison}>
+                <dt lang="en">Incorrect</dt>
+                <dd className={styles.incorrect} lang={result.targetLang}>
+                  {teaching.commonMistake.incorrect}
+                </dd>
+                <dt lang="en">Correct</dt>
+                <dd className={styles.target} lang={result.targetLang}>
+                  {teaching.commonMistake.correction}
+                </dd>
+              </dl>
               <p>{help.correctionExplanation}</p>
             </section>
             <section aria-label="Practice guidance in your language">

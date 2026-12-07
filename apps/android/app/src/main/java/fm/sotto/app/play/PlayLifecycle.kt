@@ -121,12 +121,22 @@ internal suspend fun PlayCoordinator.refresh(generation: Long) {
             mutable.update { it.copy(policy = policy) }
         }
         if (admission != null) {
+            // Intake saves the request before posting it. Wait for that active submission
+            // before asking the server about a request it might not have received yet.
+            fun awaitingIntake(): Boolean {
+                val join = state.value
+                return join.busy && join.joinStatus == null && admission.delivery == null &&
+                    admission.command.acceptedConductVersion == CONDUCT_VERSION
+            }
+            if (awaitingIntake()) return
             try {
                 val value = public.get<JoinStatusView>("/api/v1/play/join-requests/${SottoClient.id(admission.command.requestId)}", admission.proof)
                 current(); mutable.update { it.copy(joinStatus = value.status, legacyRequestMissing = false) }
             } catch (error: ApiError) {
+                current()
+                if (error.status in listOf(401, 404) && awaitingIntake()) return
                 if (error.status !in listOf(401, 404) || admission.command.acceptedConductVersion != null) throw error
-                current(); mutable.update { it.copy(legacyRequestMissing = true, joinStatus = null) }
+                mutable.update { it.copy(legacyRequestMissing = true, joinStatus = null) }
             }
         } else if (state.value.preview == null) {
             val value = public.get<Preview>("/api/v1/play/invitations?code=${invite.code}")

@@ -5,6 +5,29 @@ import XCTest
 
 final class PracticePreparationTests: XCTestCase {
     @MainActor
+    func testVocabularyAdmissionOnlyOpensTheExpectedSessionAndLearner() async throws {
+        let model = model()
+        await model.loadCourses(showLoading: false)
+        let host = try XCTUnwrap(model.credentials?.serverURL.host)
+        let session = try await model.startVocabularyStudy(courseId: "course", mode: .flashcards,
+            requestId: try XCTUnwrap(UUID(uuidString: PracticePreparationServer.sessionId)), wordIds: ["word"])
+        XCTAssertEqual(session.sessionId, PracticePreparationServer.sessionId)
+        XCTAssertEqual(session.profileId, "learner")
+        XCTAssertEqual(session.cards?.first?.prompt, "Haus")
+
+        for profile in ["another-learner", "missing"] {
+            await PracticePreparationServer.shared.set(profile, host: host)
+            do {
+                _ = try await model.startVocabularyStudy(courseId: "course", mode: .flashcards,
+                    requestId: try XCTUnwrap(UUID(uuidString: PracticePreparationServer.sessionId)), wordIds: ["word"])
+                XCTFail("A study admission for \(profile) cannot open on the current learner.")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, "The saved vocabulary session could not be verified. Retry the same request.")
+            }
+        }
+    }
+
+    @MainActor
     func testVocabularyKindSurvivesAdmissionPollingAndCancellation() async throws {
         let model = model()
         await model.loadCourses(showLoading: false)
@@ -134,6 +157,14 @@ private actor PracticePreparationServer {
             sessions[host] = admission?.requestId
         }
         let sessionId = sessions[host] ?? Self.sessionId
+        if path == "/api/v1/courses/course/vocabulary/study", request.httpMethod == "POST" {
+            let profile = states[host] ?? "learner"
+            let profileField = profile == "missing" ? "" : ",\"profileId\":\"\(profile)\""
+            return (200, """
+                {"status":"ready_vocabulary","sessionId":"\(sessionId)","courseId":"course","mode":"FLASHCARDS",
+                "progressRevision":0,"cards":[{"id":"word","prompt":"Haus"}]\(profileField)}
+                """)
+        }
         if path == "/api/v1/courses" {
             return (200, #"{"courses":[{"id":"course","nativeLang":"en","targetLang":"de","currentLevel":"A2","startLevel":"A2","classes":[]}]}"#)
         }

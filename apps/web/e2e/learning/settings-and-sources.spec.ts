@@ -1,0 +1,141 @@
+import { expect, test, type Page } from '@playwright/test';
+import { prismaUnfiltered as database } from '@/lib/prisma';
+import { seedBrowserLearner, seedLearningMapCourse } from '../learning-map-fixture';
+
+test.use({ viewport: { width: 375, height: 812 }, isMobile: true, colorScheme: 'light' });
+test.afterAll(async () => database.$disconnect());
+
+async function signIn(page: Page, learnerName: string) {
+  await page.goto('/access');
+  await page.getByLabel(/password/i).fill('browser test household password');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: `Switch to ${learnerName}` }).click();
+  await expect(page).toHaveURL(/\/(dashboard|learn)$/);
+}
+
+test('a sourced class rejects an unreadable link and lets the learner edit their source', async ({
+  page,
+}) => {
+  const learner = await seedBrowserLearner('Browser invalid source learner');
+  const course = await seedLearningMapCourse('fr', 'A1', learner.id);
+  const curriculum = await database.curriculum.findUniqueOrThrow({
+    where: { id: course.curriculumId! },
+  });
+  await database.lesson.upsert({
+    where: { curriculumId_order: { curriculumId: curriculum.id, order: 1 } },
+    create: {
+      curriculumId: curriculum.id,
+      order: 1,
+      slug: 'browser-greetings',
+      level: 'A1',
+      title: 'Greeting a friend',
+      objective: 'Greet a friend in French',
+      grammarPoints: ['present'],
+      vocabThemes: ['greetings'],
+      targetVocab: [{ lemma: 'bonjour', gloss: 'hello' }],
+    },
+    update: {},
+  });
+  const classCount = await database.courseClass.count({ where: { courseId: course.id } });
+  await signIn(page, learner.name);
+  await page.goto('/learn');
+  const card = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: curriculum.title, exact: true }) });
+  await card.getByRole('button', { name: /Class about/ }).click();
+  const source = card.getByRole('textbox', { name: 'Paste an article, paper, or video link' });
+  const url = `${process.env.SOTTO_BROWSER_PROVIDER}/unreadable-source-fixture`;
+  await source.fill(url);
+  const result = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith(`/courses/${course.id}/next-class`)
+  );
+  await card.getByRole('button', { name: 'Build a class from this link' }).click();
+  expect((await result).status()).toBe(422);
+  const alert = card.getByRole('alert');
+  await expect(alert).toHaveText('The class source could not be read. Try another source.');
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(source).toHaveAccessibleDescription(
+    'The class source could not be read. Try another source.'
+  );
+  const sourceBottom = await source.evaluate((element) => element.getBoundingClientRect().bottom);
+  const alertTop = await alert.evaluate((element) => element.getBoundingClientRect().top);
+  expect(alertTop - sourceBottom).toBeLessThan(24);
+  const alertBottom = await alert.evaluate((element) => element.getBoundingClientRect().bottom);
+  const mobileNavigationTop = await page
+    .getByRole('navigation', { name: 'Mobile navigation' })
+    .evaluate((element) => element.getBoundingClientRect().top);
+  expect(alertBottom).toBeLessThan(mobileNavigationTop);
+  await expect(source).toHaveValue(url);
+  await expect(card.getByRole('button', { name: 'Build a class from this link' })).toBeEnabled();
+  expect(await database.courseClass.count({ where: { courseId: course.id } })).toBe(classCount);
+  await page.screenshot({ path: test.info().outputPath('sourced-class-rejection-375.png') });
+  const lastTopic = card.getByRole('button', { name: 'A turning point in history' });
+  await lastTopic.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await expect(lastTopic).toBeInViewport({ ratio: 1 });
+  const topicBottom = await lastTopic.evaluate((element) => element.getBoundingClientRect().bottom);
+  expect(topicBottom).toBeLessThan(mobileNavigationTop);
+  await lastTopic.click({ trial: true });
+});
+
+test('a mobile learner saves appearance and switches audio off and back on across reloads', async ({
+  page,
+}) => {
+  const learner = await seedBrowserLearner('Browser settings learner');
+  const course = await seedLearningMapCourse('fr', 'A1', learner.id);
+  await signIn(page, learner.name);
+  await page.goto('/settings');
+  const mode = page.getByRole('group', { name: 'Color mode' });
+  await mode.getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect
+    .poll(async () =>
+      database.user.findUnique({
+        where: { id: course.userId },
+        select: { themeMode: true },
+      })
+    )
+    .toEqual({ themeMode: 'dark' });
+
+  const speech = page.getByRole('region', { name: 'Speech selection' });
+  await speech.getByRole('button', { name: 'Disable audio' }).click();
+  await expect(speech.getByText(/^Audio disabled\. Text learning continues/)).toBeVisible();
+  await page.reload();
+  await expect(mode.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(speech.getByText(/^Audio disabled\. Text learning continues/)).toBeVisible();
+  await speech.getByRole('button', { name: /^Turn on.*default/ }).click();
+  await expect(speech.getByText(/^Configured speech:/)).toBeVisible();
+  await page.reload();
+  await expect(speech.getByText(/^Configured speech:/)).toBeVisible();
+  await expect(speech.getByRole('button', { name: /^Use .*default/ })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.screenshot({ path: test.info().outputPath('mobile-settings-375.png') });
+});
+
+test('mobile Chromium recognizes the app manifest as installable', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== 'chromium',
+    'Manifest installability is queried through Chromium DevTools.'
+  );
+  await page.goto('/download');
+  const browserPage = await page.context().newCDPSession(page);
+  try {
+    const manifest = await browserPage.send('Page.getAppManifest');
+    expect(manifest.errors).toEqual([]);
+    expect(JSON.parse(manifest.data ?? '{}')).toMatchObject({
+      short_name: 'Sotto',
+      display: 'standalone',
+    });
+    const installability = await browserPage.send('Page.getInstallabilityErrors');
+    expect(installability.installabilityErrors).toEqual([]);
+  } finally {
+    await browserPage.detach();
+  }
+});

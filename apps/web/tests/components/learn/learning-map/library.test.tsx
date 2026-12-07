@@ -138,7 +138,7 @@ describe('source class library and assessment history', () => {
       );
       fireEvent.click(await screen.findByRole('button', { name: /Private werden function/ }));
       expect(await screen.findByRole('heading', { name: 'Private werden function' })).toBeTruthy();
-      fireEvent.click(screen.getByText('Source evidence (1 excerpts)'));
+      fireEvent.click(screen.getByText('Source evidence (1 excerpt)'));
       expect(screen.getByText(details.citations[0].quote)).toBeTruthy();
       const preview = screen.getByRole('button', {
         name: `Preview practice at ${level}`,

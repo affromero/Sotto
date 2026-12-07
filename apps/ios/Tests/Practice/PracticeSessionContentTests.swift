@@ -22,6 +22,32 @@ final class PracticeSessionContentTests: XCTestCase {
         XCTAssertEqual(session.cards?.first?.feedback?.correct, true)
         XCTAssertNil(session.submissionResult)
     }
+
+    func testOnlyVerifiedRefillsCanContinueWithTheirOriginalWords() throws {
+        let operationId = "3c6d131f-4d72-47e5-a431-d0588d4e8609"
+        func refill(_ json: String) throws -> SottoVocabularyRefillResponse {
+            try JSONDecoder().decode(SottoVocabularyRefillResponse.self, from: Data(json.utf8))
+        }
+        let ready = try refill("""
+            {"status":"READY","canRetry":false,"nextSessionId":"\(operationId)","wordIds":["word"]}
+            """)
+        let continuation = try ready.continuation()
+        XCTAssertEqual(continuation.requestId.uuidString.lowercased(), operationId)
+        XCTAssertEqual(continuation.wordIds, ["word"])
+
+        for payload in [
+            #"{"status":"READY","canRetry":false,"nextSessionId":"invalid-id","wordIds":["word"]}"#,
+            #"{"status":"READY","canRetry":false,"wordIds":["word"]}"#,
+            """
+            {"status":"READY","canRetry":false,"nextSessionId":"\(operationId)","wordIds":[]}
+            """,
+        ] {
+            let invalid = try refill(payload)
+            XCTAssertThrowsError(try invalid.continuation()) {
+                XCTAssertEqual($0.localizedDescription, "The new words could not be verified.")
+            }
+        }
+    }
     func testReadingPracticePreservesTheSourceAndAcceptsHistoricalQuestions() throws {
         let item = try JSONDecoder().decode(SottoPracticeItem.self, from: Data(
             #"{"id":"r0","prompt":"Wo ist Mia?","options":["Berlin","Bonn"],"passageText":"Mia ist in Berlin."}"#.utf8

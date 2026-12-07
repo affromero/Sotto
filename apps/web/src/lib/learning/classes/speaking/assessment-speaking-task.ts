@@ -2,7 +2,11 @@ import type { Prisma } from '@/generated/prisma/client';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { AssessmentFenceConflict } from '../lifecycle/assessment-fence';
 import type { AssessmentScope, PrivateAssessmentMaterial } from '../material/assessment-material';
-import { captureAssessmentForEvaluation } from '../material/assessment-read';
+import {
+  captureAssessmentForEvaluation,
+  requireAssessmentEvaluationCapture,
+  type AssessmentEvaluationCapture,
+} from '../material/assessment-read';
 import { assessmentSpeakingTaskDigest } from './assessment-speaking-identity';
 import type { AssessmentAudioSource } from '../material/assessment-snapshot';
 
@@ -71,10 +75,13 @@ export async function captureAssessmentSpeakingTask(
     assessmentId: string;
     promptId: string;
     execution: SottoProviderExecution;
-  }
+  },
+  assessment?: AssessmentEvaluationCapture
 ) {
   input.execution.signal?.throwIfAborted();
-  const captured = await captureAssessmentForEvaluation(database, input);
+  const captured = assessment
+    ? requireAssessmentEvaluationCapture(database, input, assessment)
+    : await captureAssessmentForEvaluation(database, input);
   const selected = selectAssessmentSpeakingCapture(captured, input.promptId);
   const actor = await input.execution.authorize(database);
   if (actor.userId !== selected.task.userId) throw new AssessmentFenceConflict();

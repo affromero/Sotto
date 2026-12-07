@@ -20,13 +20,15 @@ export class AssessmentSourceConflict extends Error {
 export async function captureAssessmentGenerationSource(
   database: Prisma.TransactionClient,
   execution: SottoProviderExecution,
-  expected: { classId: string; classAttempt: number }
+  expected: { classId: string; classAttempt: number },
+  options: { lockClass: boolean } = { lockClass: true }
 ) {
   execution.signal?.throwIfAborted();
   const actor = await execution.authorize(database);
   if (actor.userId !== execution.userId)
     throw new AssessmentSourceConflict('Assessment learner changed.');
-  await database.$queryRaw`SELECT c.id FROM "CourseClass" c JOIN "Course" o ON o.id = c."courseId" WHERE c.id = ${expected.classId} AND o."userId" = ${actor.userId} FOR UPDATE OF c`;
+  if (options.lockClass)
+    await database.$queryRaw`SELECT c.id FROM "CourseClass" c JOIN "Course" o ON o.id = c."courseId" WHERE c.id = ${expected.classId} AND o."userId" = ${actor.userId} FOR UPDATE OF c`;
   const cls = await database.courseClass.findFirst({
     where: { id: expected.classId, course: { userId: actor.userId } },
     select: {

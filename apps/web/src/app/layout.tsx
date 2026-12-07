@@ -4,7 +4,6 @@ import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { AudioPlayerProvider } from '@/components/providers/AudioPlayerProvider';
 import { GlobalMiniPlayer } from '@/components/player/GlobalMiniPlayer';
 import { ToastProvider } from '@/components/providers/ToastProvider';
-import { NotificationProvider } from '@/components/providers/NotificationProvider';
 import { CommandPaletteLoader } from '@/components/ui/CommandPaletteLoader';
 import { THEME_INIT_SCRIPT } from '@/lib/theme-script';
 import { PlayInvitationReturn } from '@/components/pwa/PlayInvitationReturn';
@@ -92,14 +91,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ThemeProvider>
           <ToastProvider>
-            <NotificationProvider>
-              <AudioPlayerProvider>
-                <PlayInvitationReturn />
-                {children}
-                <GlobalMiniPlayer />
-                <CommandPaletteLoader />
-              </AudioPlayerProvider>
-            </NotificationProvider>
+            <AudioPlayerProvider>
+              <PlayInvitationReturn />
+              {children}
+              <GlobalMiniPlayer />
+              <CommandPaletteLoader />
+            </AudioPlayerProvider>
           </ToastProvider>
         </ThemeProvider>
       </body>

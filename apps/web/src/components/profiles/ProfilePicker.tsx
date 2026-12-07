@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Plus, Check, X, Trash2 } from 'lucide-react';
@@ -18,6 +18,8 @@ interface ProfilePickerProps {
 
 type Editor = { mode: 'create' } | { mode: 'edit'; profile: HouseholdProfile } | null;
 
+const subscribeHydration = () => () => {};
+
 function slugFromAvatarUrl(url: string): string {
   return url.match(/\/avatars\/(.+)\.png$/)?.[1] ?? ANIMAL_AVATARS[0].slug;
 }
@@ -30,6 +32,11 @@ function metaLine(p: HouseholdProfile): string {
 
 export function ProfilePicker({ profiles, activeId, canCreateProfiles }: ProfilePickerProps) {
   const router = useRouter();
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    () => true,
+    () => false
+  );
   const [managing, setManaging] = useState(false);
   const [editor, setEditor] = useState<Editor>(null);
   const [name, setName] = useState('');
@@ -236,9 +243,10 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
       </div>
 
       <h1 className={styles.heading}>Who&rsquo;s learning?</h1>
-      <p className={styles.sub}>
-        self hosted · {profiles.length} {profiles.length === 1 ? 'profile' : 'profiles'} on this
-        server
+      <p className={styles.sub} role={hydrated ? undefined : 'status'}>
+        {hydrated
+          ? `self hosted · ${profiles.length} ${profiles.length === 1 ? 'profile' : 'profiles'} on this server`
+          : 'Getting profiles ready…'}
       </p>
 
       <div className={styles.row}>
@@ -248,7 +256,7 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
             type="button"
             className={styles.profile}
             onClick={() => pick(p)}
-            disabled={busy}
+            disabled={!hydrated || busy}
             aria-label={managing ? `Edit ${p.name}` : `Switch to ${p.name}`}
           >
             <span
@@ -267,7 +275,7 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
             type="button"
             className={`${styles.profile} ${styles.add}`}
             onClick={openCreate}
-            disabled={busy}
+            disabled={!hydrated || busy}
           >
             <span className={`${styles.avatar} ${styles.addAvatar}`}>
               <Plus size={40} aria-hidden="true" />
@@ -285,7 +293,12 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
       )}
 
       <div className={styles.foot}>
-        <button type="button" className={styles.manageBtn} onClick={() => setManaging((m) => !m)}>
+        <button
+          type="button"
+          className={styles.manageBtn}
+          disabled={!hydrated}
+          onClick={() => setManaging((m) => !m)}
+        >
           {managing ? 'Done' : 'Manage profiles'}
         </button>
       </div>

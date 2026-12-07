@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { VocabularyStudySession } from '@sotto/shared';
 import { VocabularyStudyRunner } from '@/components/learn/vocabulary/VocabularyStudyRunner';
@@ -139,7 +139,18 @@ describe('dictionary recall and study', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Words reviewed' })).toHaveValue(0);
     expect(screen.queryByText('station')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Reveal meaning' }));
+    const aids = within(screen.getByRole('group', { name: 'Study aids' }));
+    expect(aids.getByRole('button', { name: 'Play local pronunciation' })).toBeVisible();
+    expect(aids.getByRole('button', { name: 'See two examples' })).toBeVisible();
+    const ratings = within(screen.getByRole('group', { name: 'Rate this word' }));
+    const reveal = ratings.getByRole('button', { name: 'Reveal meaning' });
+    const consequence = ratings.getByText('Revealing the meaning counts as still learning.');
+    expect(consequence).toBeVisible();
+    expect(
+      consequence.compareDocumentPosition(reveal) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(reveal).toHaveAccessibleDescription(consequence.textContent);
+    await user.click(reveal);
     expect(await screen.findByText('station')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Words reviewed' })).toHaveValue(1);
     expect(screen.queryByText('Recalled')).not.toBeInTheDocument();
@@ -159,8 +170,13 @@ describe('dictionary recall and study', () => {
     render(<VocabularyStudyRunner start={start} onDone={vi.fn()} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Know it' })).toBeEnabled());
     const card = screen.getByRole('heading', { name: 'Bahnhof' }).parentElement!;
-    fireEvent.pointerDown(card, { pointerId: 1, clientX: 20, clientY: 20 });
-    fireEvent.pointerUp(card, { pointerId: 1, clientX: 160, clientY: 25 });
+    const touch = { pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0 };
+    fireEvent.pointerDown(card, { ...touch, clientX: 20, clientY: 20 });
+    fireEvent.pointerCancel(card, touch);
+    fireEvent.pointerUp(card, { ...touch, clientX: 160, clientY: 25 });
+    expect(screen.getByRole('progressbar', { name: 'Words reviewed' })).toHaveValue(0);
+    fireEvent.pointerDown(card, { ...touch, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(card, { ...touch, clientX: 160, clientY: 25 });
     await screen.findByText('Known');
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toMatchObject({
       action: 'RATE',

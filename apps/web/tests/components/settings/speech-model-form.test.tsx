@@ -114,3 +114,27 @@ describe('profile speech model choices', () => {
     expect(screen.getByLabelText('Preferred text-to-speech model')).toHaveValue('');
   });
 });
+
+it('sends account deletion confirmation and shows any server refusal', async () => {
+  const fetchAccount = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(
+      Response.json({ error: 'An assessment request is already active.' }, { status: 409 })
+    );
+  try {
+    render(<SettingsForm {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: /^Delete Account$/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, Delete My Account' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'An assessment request is already active.'
+    );
+    expect(fetchAccount).toHaveBeenCalledWith('/api/v1/users/me', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"confirm":"DELETE"}',
+    });
+    expect(screen.getByRole('button', { name: 'Yes, Delete My Account' })).toBeEnabled();
+  } finally {
+    fetchAccount.mockRestore();
+  }
+});

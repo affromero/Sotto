@@ -101,8 +101,23 @@ describe('GET /api/v1/agent-usage', () => {
       return { providers: [{ detail: 'private usage result' }] };
     });
     const response = await GET(request);
+    expect(response.status).toBe(499);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.text()).toBe('');
+  });
+
+  it('keeps unrelated failures visible when the caller also cancels', async () => {
+    const controller = new AbortController();
+    const request = new NextRequest('http://localhost:3000/api/v1/agent-usage', {
+      signal: controller.signal,
+    });
+    mockGetAgentUsageStatus.mockImplementation(async () => {
+      controller.abort();
+      throw new Error('private provider failure');
+    });
+    const response = await GET(request);
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(await response.text()).not.toContain('private usage result');
+    expect(await response.text()).not.toContain('private provider failure');
   });
 });

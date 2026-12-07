@@ -22,7 +22,7 @@ import { ClassTeachingPrelude } from './lesson/ClassTeachingPrelude';
 import { useClassPrelude } from './lesson/ClassPreludeContext';
 import { classFocusAuthorizationMatches } from './lesson/classFocusAuthorization';
 import type { ClassPrerequisiteDirections } from './lesson/prerequisiteTypes';
-import { ClassSummary, FeedbackClinic } from './ClassSummary';
+import { ActiveClassFeedback, ClassSummary, type ClassQuizCompletion } from './ClassSummary';
 import { ClassAssessment } from './assessment/ClassAssessment';
 import { clearConfirmedAssessmentWork } from './assessment/assessment-retention';
 import { GrammarSection } from './GrammarSection';
@@ -84,6 +84,8 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
   const classLoadGeneration = useRef(0);
   const cancelClassLoad = useRef<(() => void) | null>(null);
   const classLifetime = useRef<AbortController | null>(null);
+  const stageScroller = useRef<HTMLElement | null>(null);
+  const exercise = useRef<HTMLDivElement | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [, setRecoveryVersion] = useState(0);
   const [prerequisiteDirections, setPrerequisiteDirections] =
@@ -93,11 +95,7 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
   const [visitedSection, setVisitedSection] = useState(false);
   // running 0..100 score for the active segment (drives the rail + gate)
   const [curScore, setCurScore] = useState(0);
-  const [mcCompletion, setMcCompletion] = useState<{
-    sectionId: string;
-    complete: boolean;
-    passed: boolean;
-  } | null>(null);
+  const [mcCompletion, setMcCompletion] = useState<ClassQuizCompletion | null>(null);
   // committed 0..100 score per section id, max-kept
   const [scores, setScores] = useState<Record<string, number>>({});
   // selected option index per questionId, accumulated across all sections
@@ -136,6 +134,16 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
   const [autoRefreshing, setAutoRefreshing] = useState(false);
 
   const sections = useMemo(() => (cls ? orderSections(cls.sections) : []), [cls]);
+  const activeSection = sections[segIdx];
+  const activeSectionId = activeSection?.id;
+  useEffect(() => {
+    const scroller = stageScroller.current;
+    const target = exercise.current;
+    if (view !== 'hour' || !activeSectionId || !scroller || !target) return;
+    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    target.focus({ preventScroll: true });
+  }, [activeSectionId, view]);
+
   const feedbackSections = useMemo(
     () =>
       sections.map((section) => ({
@@ -184,81 +192,89 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
     setCurScore(0);
   }, []);
 
-  const fetchClassData = useCallback(async (): Promise<ClassData> => {
-    const endpoint = `/api/v1/classes/${classId}`;
-    cancelClassLoad.current?.();
-    const generation = ++classLoadGeneration.current;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    const timeout = setTimeout(
-      () => controller.abort(new Error('Class status check timed out.')),
-      30_000
-    );
-    const checkCurrent = () => {
-      if (classLoadGeneration.current !== generation) throw new ClassLoadSuperseded();
-      signal.throwIfAborted();
-    };
-    const hold =
-      prelude && !initialClassLoaded.current ? pauseClassLearningProgress(endpoint) : null;
-    let finished = false;
-    const cancel = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timeout);
-      controller.abort();
-      hold?.();
-      if (cancelClassLoad.current === cancel) cancelClassLoad.current = null;
-    };
-    cancelClassLoad.current = cancel;
-    try {
-      const res = await fetch(endpoint, { cache: 'no-store', signal });
-      checkCurrent();
-      if (res.status === 404) throw new Error('Class not found.');
-      if (!res.ok) throw new Error('Failed to load class. Please refresh.');
-      const data = (await res.json()) as ClassData;
-      checkCurrent();
-      if (data.id !== classId)
-        throw new Error('Class status could not be verified. Your local work is retained.');
-      if (!hold || !prelude || data.status === 'GENERATING') return data;
-      const response = await fetch(`${endpoint}/focus-snapshot`, {
-        cache: 'no-store',
-        signal,
-      });
-      checkCurrent();
-      if (!response.ok)
-        throw new Error('Class status could not be checked. Your local work is retained.');
-      const snapshot = classFocusSnapshotSchema.parse(await response.json());
-      checkCurrent();
-      const binding = {
-        classId: data.id,
-        attempt: data.attempt,
-        taskMaterialRevision: data.taskMaterialRevision,
-        replay: prelude.kind === 'REPLAY',
+  const fetchClassData = useCallback(
+    async (replacement?: ClassData): Promise<ClassData> => {
+      const endpoint = `/api/v1/classes/${classId}`;
+      cancelClassLoad.current?.();
+      const generation = ++classLoadGeneration.current;
+      const controller = new AbortController();
+      const signal = controller.signal;
+      const timeout = setTimeout(
+        () => controller.abort(new Error('Class status check timed out.')),
+        30_000
+      );
+      const checkCurrent = () => {
+        if (classLoadGeneration.current !== generation) throw new ClassLoadSuperseded();
+        signal.throwIfAborted();
       };
-      if (
-        !classFocusAuthorizationMatches({
-          binding,
-          originalPrelude: prelude,
-          currentPrelude: snapshot.prelude,
-          currentProgress: snapshot.progress,
-        })
-      )
-        throw new Error(
-          'The class changed. Copy any retained work, then return to Learn and reopen the class.'
-        );
-      if (prelude.kind !== 'REPLAY' && data.attempt && data.taskMaterialRevision)
-        hold.verify({
-          expectedAttempt: data.attempt,
-          taskMaterialRevision: data.taskMaterialRevision,
+      const hold =
+        prelude && (replacement || !initialClassLoaded.current)
+          ? pauseClassLearningProgress(endpoint)
+          : null;
+      let finished = false;
+      const cancel = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
+        controller.abort();
+        hold?.();
+        if (cancelClassLoad.current === cancel) cancelClassLoad.current = null;
+      };
+      cancelClassLoad.current = cancel;
+      try {
+        let data = replacement;
+        if (!data) {
+          const res = await fetch(endpoint, { cache: 'no-store', signal });
+          checkCurrent();
+          if (res.status === 404) throw new Error('Class not found.');
+          if (!res.ok) throw new Error('Failed to load class. Please refresh.');
+          data = (await res.json()) as ClassData;
+        }
+        checkCurrent();
+        if (data.id !== classId)
+          throw new Error('Class status could not be verified. Your local work is retained.');
+        if (!hold || !prelude || data.status === 'GENERATING') return data;
+        const response = await fetch(`${endpoint}/focus-snapshot`, {
+          cache: 'no-store',
+          signal,
         });
-      return data;
-    } catch (error) {
-      if (classLoadGeneration.current !== generation) throw new ClassLoadSuperseded();
-      throw error;
-    } finally {
-      cancel();
-    }
-  }, [classId, prelude]);
+        checkCurrent();
+        if (!response.ok)
+          throw new Error('Class status could not be checked. Your local work is retained.');
+        const snapshot = classFocusSnapshotSchema.parse(await response.json());
+        checkCurrent();
+        const binding = {
+          classId: data.id,
+          attempt: data.attempt,
+          taskMaterialRevision: data.taskMaterialRevision,
+          replay: prelude.kind === 'REPLAY',
+        };
+        if (
+          !classFocusAuthorizationMatches({
+            binding,
+            originalPrelude: prelude,
+            currentPrelude: snapshot.prelude,
+            currentProgress: snapshot.progress,
+          })
+        )
+          throw new Error(
+            'The class changed. Copy any retained work, then return to Learn and reopen the class.'
+          );
+        if (prelude.kind !== 'REPLAY' && data.attempt && data.taskMaterialRevision)
+          hold.verify({
+            expectedAttempt: data.attempt,
+            taskMaterialRevision: data.taskMaterialRevision,
+          });
+        return data;
+      } catch (error) {
+        if (classLoadGeneration.current !== generation) throw new ClassLoadSuperseded();
+        throw error;
+      } finally {
+        cancel();
+      }
+    },
+    [classId, prelude]
+  );
 
   const regenerateWholeClass = useCallback(async () => {
     const res = await fetch(`/api/v1/classes/${classId}?background=1`, {
@@ -590,6 +606,8 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
       const replacement = replacementIn(data);
       if (!replacement)
         throw new Error('The new questions are not ready. Please reload the class.');
+      await fetchClassData(data);
+      lifetime?.throwIfAborted();
       const oldQuestionNotes = new Set(
         section.questions.map((question) => `${section.skill}:${question.id}`)
       );
@@ -672,23 +690,8 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
     );
   }
 
-  // ---- stage content ----
   let stage: React.ReactNode = null;
   const nextName = segIdx < sections.length - 1 ? skillLabel(sections[segIdx + 1].skill) : null;
-  const activeSection = sections[segIdx];
-  const liveMcResult =
-    activeSection && mcCompletion?.sectionId === activeSection.id
-      ? { id: activeSection.id, skill: activeSection.skill, score: curScore / 100, ...mcCompletion }
-      : null;
-  const hasLiveFeedback =
-    Boolean(liveMcResult?.complete) ||
-    feedbackNotes.length > 0 ||
-    feedbackSections.some(
-      (section) =>
-        section.prompts.some((prompt) => prompt.latestRecording?.status === 'SCORED') ||
-        section.writingPrompts.some((prompt) => prompt.response)
-    );
-
   const sourcesPanel =
     classReferences.length > 0 || cls.sourceUrl ? (
       <ClassSources
@@ -932,7 +935,7 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
         )}
       </aside>
 
-      <main className={styles.cstage}>
+      <main className={styles.cstage} ref={stageScroller}>
         <div className={styles.cstageInner}>
           <RetainedClassWork endpoint={classEndpoint} attempt={classAttempt} />
           {saveError && (
@@ -947,7 +950,7 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
               {errorMessage}
             </p>
           )}
-          <div id="class-active-stage">
+          <div>
             {view === 'hour' && (
               <ClassTeachingNotes
                 key={`${cls.id}:${cls.attempt ?? 1}`}
@@ -962,21 +965,27 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
                 collapsible
               />
             )}
-            {stage}
+            <div
+              id="class-active-stage"
+              ref={exercise}
+              tabIndex={view === 'hour' ? -1 : undefined}
+              role={view === 'hour' ? 'region' : undefined}
+              aria-label={
+                view === 'hour' && activeSection ? skillLabel(activeSection.skill) : undefined
+              }
+            >
+              {stage}
+            </div>
           </div>
-          {view === 'hour' && hasLiveFeedback && (
-            <FeedbackClinic
-              result={null}
-              sections={feedbackSections}
+          {view === 'hour' && (
+            <ActiveClassFeedback
+              section={feedbackSections[segIdx]}
               vocabulary={cls.vocabulary}
-              feedbackNotes={feedbackNotes}
-              liveSection={liveMcResult}
+              notes={feedbackNotes}
+              completion={mcCompletion}
+              score={curScore}
               retrying={regenerating}
               onRetrySection={() => void handleRetrySection()}
-              returnHref="#class-active-stage"
-              returnLabel={
-                activeSection ? `Back to ${skillLabel(activeSection.skill)}` : 'Back to class'
-              }
             />
           )}
         </div>

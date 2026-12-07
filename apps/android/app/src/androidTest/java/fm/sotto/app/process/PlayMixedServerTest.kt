@@ -83,6 +83,11 @@ class PlayMixedServerTest {
             ui.fill("Access password", "browser test household password")
             ui.click("Open server")
             ui.click("Browser learner")
+            ui.click("Game safety, reports and blocks")
+            ui.click("I agree to this conduct policy.")
+            ui.click("Accept conduct policy")
+            ui.visible("You accepted the current conduct policy.")
+            ui.click("Back to Play")
             ui.click("Learning language: Spanish")
             ui.click("German")
             ui.click("Create game")
@@ -119,6 +124,7 @@ class PlayMixedServerTest {
             activity?.close()
             activity = ActivityScenario.launch(Intent(Intent.ACTION_VIEW, Uri.parse(invitation.appLink))
                 .setPackage(instrumentation.targetContext.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ui.click("I agree to this conduct policy before sharing my name or game content.")
             ui.fill("Your name", configuration.name)
             ui.click("Create my own persistent learner profile on this server.")
             ui.click("Request a profile and join")
@@ -203,7 +209,17 @@ class PlayMixedServerTest {
                             ui.visible("You: Zusammen planen wir ${mission.messages.size + 1}.")
                         }
                     }
-                    ActionType.FEEDBACK in actions -> { ui.click("I understood"); ui.visible("You understood each other.") }
+                    ActionType.FEEDBACK in actions -> {
+                        if (round.content is Mission) {
+                            ui.visible("${round.content.remainingMessages} messages left together", absent = true)
+                        }
+                        ui.click("I understood")
+                        ui.visible("You understood each other.")
+                        if (round.content is Mission) {
+                            ui.visible(round.header.instruction, absent = true)
+                            ui.visible(round.header.guidance, absent = true)
+                        }
+                    }
                     else -> { submitted = false; delay(1000) }
                 }
                 if (submitted) awaitRevision(api, room)

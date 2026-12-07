@@ -18,15 +18,20 @@ const els = {
   needsInstall: document.getElementById('needs-install'),
 };
 
-function setStatus(state, text) {
+function setStatus(state, text, title = text) {
   els.dot.className = `dot dot-${state}`;
   els.statusText.textContent = text;
   window.__TAURI__.window
     .getCurrentWindow()
-    .setTitle(`Sotto Host: ${text}`)
+    .setTitle(`Sotto Host: ${title}`)
     .catch((cause) => {
       els.statusText.textContent = `${text} (Could not update window title: ${cause})`;
     });
+}
+
+function reportError(title, message) {
+  error = { title, message };
+  setStatus('error', message, title);
 }
 
 async function refresh() {
@@ -49,20 +54,14 @@ async function refresh() {
     port = await invoke('web_port');
     const healthy = await invoke('is_healthy', { port });
     if (busy) return;
-    if (healthy) {
-      setStatus('up', 'Running');
-      els.start.hidden = true;
-      els.stop.hidden = false;
-      els.open.hidden = false;
-    } else {
-      setStatus('idle', 'Stopped');
-      els.start.hidden = false;
-      els.stop.hidden = true;
-      els.open.hidden = true;
-    }
-    if (error) setStatus('idle', error);
+    els.start.hidden = healthy;
+    els.stop.hidden = !healthy;
+    els.open.hidden = !healthy;
+    if (error) setStatus('error', error.message, error.title);
+    else if (healthy) setStatus('up', 'Running');
+    else setStatus('idle', 'Stopped');
   } catch (cause) {
-    setStatus('idle', `Could not check Sotto: ${cause}`);
+    setStatus('error', `Could not check Sotto: ${cause}`, 'Status check failed');
   } finally {
     refreshing = false;
   }
@@ -86,8 +85,7 @@ els.start.addEventListener('click', async () => {
       'Sotto is still starting or unhealthy. Check the container logs and try again.'
     );
   } catch (e) {
-    error = `Could not start: ${e}`;
-    setStatus('idle', error);
+    reportError('Start failed', `Could not start: ${e}`);
   } finally {
     busy = false;
     els.start.disabled = false;
@@ -104,8 +102,7 @@ els.stop.addEventListener('click', async () => {
   try {
     await invoke('stop_stack');
   } catch (e) {
-    error = `Could not stop: ${e}`;
-    setStatus('idle', error);
+    reportError('Stop failed', `Could not stop: ${e}`);
   } finally {
     busy = false;
     els.stop.disabled = false;
@@ -117,8 +114,7 @@ els.open.addEventListener('click', async () => {
   try {
     await invoke('open_app', { port });
   } catch (e) {
-    error = `Could not open Sotto: ${e}`;
-    setStatus('idle', error);
+    reportError('Open failed', `Could not open Sotto: ${e}`);
   }
 });
 

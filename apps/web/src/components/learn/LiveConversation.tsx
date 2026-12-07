@@ -22,6 +22,7 @@ const MAX_LINES = 60;
 
 export function LiveConversation({ courseId, nativeLabel, targetLabel, level }: Props) {
   const audio = useLiveAudio();
+  const { start: startAudio, stop: stopAudio, enqueue, flush } = audio;
   const sessionRef = useRef<LiveSessionHandle | null>(null);
   const lineId = useRef(0);
   const captionsRef = useRef<HTMLDivElement | null>(null);
@@ -60,8 +61,8 @@ export function LiveConversation({ courseId, nativeLabel, targetLabel, level }: 
   const teardown = useCallback(() => {
     sessionRef.current?.close();
     sessionRef.current = null;
-    audio.stop();
-  }, [audio]);
+    stopAudio();
+  }, [stopAudio]);
 
   const connect = useCallback(
     async (dir: Direction) => {
@@ -85,24 +86,24 @@ export function LiveConversation({ courseId, nativeLabel, targetLabel, level }: 
         }
         const payload = (await res.json()) as LiveTokenPayload;
         const handle = await openLiveSession(payload, {
-          onAudio: (b64) => audio.enqueue(b64),
+          onAudio: enqueue,
           onInputTranscript: (t, fin) => appendLine('you', t, fin),
           onOutputTranscript: (t, fin) => appendLine('translation', t, fin),
-          onInterrupted: () => audio.flush(),
+          onInterrupted: flush,
           onError: (m) => {
             setError(m);
             setPhase('error');
           },
         });
         sessionRef.current = handle;
-        await audio.start((b64) => sessionRef.current?.sendAudio(b64));
+        await startAudio((b64) => sessionRef.current?.sendAudio(b64));
         setPhase('live');
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : String(err));
         setPhase('error');
       }
     },
-    [courseId, audio, appendLine]
+    [courseId, appendLine, enqueue, flush, startAudio]
   );
 
   const stop = useCallback(() => {

@@ -587,6 +587,7 @@ describe('ClassShell', () => {
     const oldReading = initial.sections.find((item) => item.skill === 'READING')!;
     const next = structuredClone(initial);
     next.attempt = 2;
+    next.taskMaterialRevision = 'b'.repeat(64);
     const newReading = next.sections.find((item) => item.skill === 'READING')!;
     newReading.id = 'reading-replacement';
     newReading.attempt = 2;
@@ -599,6 +600,7 @@ describe('ClassShell', () => {
     let replacementRequested = false;
     let staleReadReturned = false;
     let submitted: { answers: { questionId: string; selectedIndex: number }[] } | undefined;
+    const prelude = { kind: 'NOT_REQUIRED' } as const;
     const writes: { method: string; body: Record<string, unknown> }[] = [];
     global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
@@ -614,6 +616,19 @@ describe('ClassShell', () => {
       }
       if (String(input).endsWith('/generation'))
         return jsonResponse({ operationId: 'demo-retry-operation', status: 'COMPLETED' });
+      if (String(input).endsWith('/focus-snapshot')) {
+        const current = staleReadReturned ? next : initial;
+        return jsonResponse({
+          prelude,
+          progress: {
+            classId: current.id,
+            status: current.status,
+            attempt: current.attempt,
+            progressRevision: current.progressRevision,
+            taskMaterialRevision: current.taskMaterialRevision,
+          },
+        });
+      }
       if (init?.method === 'PATCH') {
         writes.push({ method: 'PATCH', body });
         if (body.expectedRevision !== revision)
@@ -643,7 +658,11 @@ describe('ClassShell', () => {
       }
       return jsonResponse(next);
     });
-    render(<ClassShell classId={initial.id} initialSectionId={oldReading.id} />);
+    render(
+      <ClassPreludeContext.Provider value={prelude}>
+        <ClassShell classId={initial.id} initialSectionId={oldReading.id} />
+      </ClassPreludeContext.Provider>
+    );
     await screen.findByRole('heading', { name: 'Reading practice' });
     answerReading(3);
     expect(screen.getByRole('button', { name: 'Continue · Listening' })).toBeDisabled();
@@ -652,6 +671,7 @@ describe('ClassShell', () => {
     expect(stage.getByRole('button', { name: 'Preparing new questions...' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Lesson overview' })).toBeDisabled();
     await screen.findByText('Fresh reading question 1', {}, { timeout: 6000 });
+    expect(screen.getByRole('region', { name: 'Reading' })).toHaveFocus();
     const retryWrite = writes.find((write) => write.method === 'POST');
     expect(retryWrite?.body).toEqual({
       scope: 'section',

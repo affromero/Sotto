@@ -13,7 +13,8 @@ vi.mock('@/lib/api-keys', () => ({
   authenticateRequest: (...a: unknown[]) => mockAuthenticate(...a),
 }));
 vi.mock('@/lib/live-translate', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/live-translate')>('@/lib/live-translate');
+  const actual =
+    await vi.importActual<typeof import('@/lib/live-translate')>('@/lib/live-translate');
   return { ...actual, mintLiveToken: (...a: unknown[]) => mockMintLiveToken(...a) };
 });
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
@@ -36,8 +37,8 @@ function req(body: unknown): NextRequest {
 const VALID = { courseId: 'c1', direction: 'native_to_target' };
 const TOKEN = {
   token: 'ephemeral-token-xyz',
-  model: 'gemini-live-2.5-flash-preview',
-  apiVersion: 'v1alpha',
+  model: 'gemini-4-live-translate',
+  apiVersion: 'v1beta',
   targetLanguageCode: 'de',
   nativeLanguageCode: 'en',
   direction: 'native_to_target',

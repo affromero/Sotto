@@ -172,10 +172,15 @@ export function registerAssessmentSpeakingCases(getContext: () => AssessmentSpea
     expect(await readStatus()).toEqual({ status: 'COMPLETED', requestId: admitted.id });
     await instance.database.speakingRecording.update({
       where: { id: admitted.id },
-      data: { feedback: 'Changed' },
+      data: { transcript: 'Changed' },
     });
     await expect(capture()).rejects.toThrow();
     await expect(readStatus()).rejects.toThrow();
+    await instance.database.speakingRecording.update({
+      where: { id: admitted.id },
+      data: { transcript: recording.transcript, feedback: 'Changed' },
+    });
+    await expect(capture()).rejects.toThrow();
   });
 
   it('blocks deletion while assessment speaking work is retained', async () => {
