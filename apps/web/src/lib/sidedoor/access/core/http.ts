@@ -35,16 +35,18 @@ export async function accessOperation(
     response = await operation();
   } catch (error) {
     response =
-      error instanceof ProviderActivationPendingError
-        ? errorResponse(error.message, 409)
-        : isAccessError(error)
-          ? errorResponse(error.code, accessErrorStatus(error))
-          : error instanceof SyntaxError
-            ? errorResponse('Invalid JSON request', 400)
-            : errorResponse(
-                'Access is unavailable. Check the instance configuration and access setup.',
-                503
-              );
+      request.signal.aborted && error === request.signal.reason
+        ? new Response(null, { status: 499 })
+        : error instanceof ProviderActivationPendingError
+          ? errorResponse(error.message, 409)
+          : isAccessError(error)
+            ? errorResponse(error.code, accessErrorStatus(error))
+            : error instanceof SyntaxError
+              ? errorResponse('Invalid JSON request', 400)
+              : errorResponse(
+                  'Access is unavailable. Check the instance configuration and access setup.',
+                  503
+                );
   }
   response.headers.set('Cache-Control', 'private, no-store');
   return response;

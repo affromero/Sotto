@@ -29,7 +29,10 @@ async function touchCard(
   target: Locator,
   direction: 'left' | 'right' | 'up' | 'tap'
 ) {
-  await target.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await target.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  if (direction === 'tap') await target.click({ trial: true });
   const bounds = await target.boundingBox();
   if (!bounds) throw new Error('Flashcard touch target is unavailable');
   const dx = direction === 'right' ? 132 : direction === 'left' ? -132 : 0;
@@ -65,7 +68,9 @@ test('imported words progress through review, refill, resumed study, and the mem
   page,
 }) => {
   test.setTimeout(180_000);
-  const user = await seedBrowserLearner('Browser vocabulary learner');
+  const user = await seedBrowserLearner(
+    `Browser vocabulary learner ${test.info().repeatEachIndex + 1}`
+  );
   await database.user.update({
     where: { id: user.id },
     data: {

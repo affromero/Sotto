@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor
@@ -32,6 +33,18 @@ final class ClassPreparationUITests: XCTestCase {
         let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Resume class")).firstMatch
         tap(resume, in: app)
         tap(app.buttons["Start practice"], in: app)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            tap(app.buttons["Workbook"].firstMatch, in: app)
+            XCTAssertTrue(app.navigationBars["Class 1 workbook"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+                "Draw on the white page with Apple Pencil.")).firstMatch.exists)
+            let workbook = XCTAttachment(screenshot: app.screenshot())
+            workbook.name = "Workbook with Class view control"
+            workbook.lifetime = .keepAlways
+            add(workbook)
+            tap(app.buttons["Class view"].firstMatch, in: app)
+            XCTAssertTrue(app.navigationBars["Class 1"].waitForExistence(timeout: 10))
+        }
         let questionText = "Which word greets a friend?"
         let question = app.textViews.matching(NSPredicate(format: "label == %@ OR value == %@", questionText, questionText)).firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 15), app.debugDescription)
