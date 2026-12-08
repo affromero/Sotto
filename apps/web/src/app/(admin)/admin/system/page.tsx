@@ -29,6 +29,12 @@ const TOOLS: Tool[] = [
     desc: 'All generated lessons with status and failed-pipeline triage.',
   },
   {
+    href: '/admin/preparations',
+    glyph: 'shield',
+    name: 'Preparation failures',
+    desc: 'Inspect rejected class exercises, blind verifier picks, and reviewer findings.',
+  },
+  {
     href: '/admin/site-config',
     glyph: 'gear',
     name: 'Admin settings',

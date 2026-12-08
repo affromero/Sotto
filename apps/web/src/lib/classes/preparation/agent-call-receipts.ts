@@ -11,6 +11,7 @@ import { isAgentSubscriptionLimit } from '@/lib/providers/agents/subscription-li
 import type { AIOptions, AIResponse, ChatMessage } from '@/lib/providers/ai';
 import type { AgentProviderId } from '@/lib/agent-models/id';
 import { PreparationConflictError, type ClassPreparation } from '../preparation-state';
+import { PREPARATION_STAGES, type PreparationStage } from './usage';
 
 const MAX_CALLS = 256;
 const MAX_RESPONSE_BYTES = 1024 * 1000;
@@ -51,10 +52,42 @@ export async function clearPreparationAgentCalls(
   });
 }
 
+/**
+ * Retain only receipts from stages that finished cleanly; fail closed when any
+ * interrupted call left an unsettled null-response fence.
+ */
+export async function retainCompletedStageAgentCalls(
+  database: Prisma.TransactionClient,
+  operation: ClassPreparation,
+  completedStages: readonly PreparationStage[]
+): Promise<boolean> {
+  const scope = {
+    courseId: operation.courseId,
+    rootId: operation.subscriptionReplayRoot ?? operation.id,
+  };
+  const unsettled = await database.classPreparationAgentCall.findFirst({
+    where: { ...scope, response: { equals: Prisma.DbNull } },
+    select: { requestKey: true },
+  });
+  if (unsettled) return false;
+  const retainedStages = [...new Set(completedStages)].filter((stage) =>
+    PREPARATION_STAGES.includes(stage)
+  );
+  if (!retainedStages.length) {
+    await database.classPreparationAgentCall.deleteMany({ where: scope });
+    return false;
+  }
+  await database.classPreparationAgentCall.deleteMany({
+    where: { ...scope, stage: { notIn: retainedStages } },
+  });
+  return (await database.classPreparationAgentCall.count({ where: scope })) > 0;
+}
+
 export async function hasResumablePreparationAgentCalls(
   database: Prisma.TransactionClient,
   operation: ClassPreparation,
-  binding?: string
+  binding?: string,
+  options: { requireSavedCalls?: boolean } = {}
 ): Promise<boolean> {
   if (operation.intent || operation.result === 'created' || operation.status !== 'FAILED')
     return false;
@@ -74,7 +107,11 @@ export async function hasResumablePreparationAgentCalls(
     },
     select: { requestKey: true },
   });
-  return (count > 0 || operation.subscriptionReservePercent !== undefined) && !blocked;
+  return (
+    (options.requireSavedCalls
+      ? count > 0
+      : count > 0 || operation.subscriptionReservePercent !== undefined) && !blocked
+  );
 }
 
 /** Only completed dispatches can be replayed. An interrupted dispatch leaves a fence. */
@@ -125,11 +162,13 @@ export async function createPreparationAgentJournal(
   const occurrences = new Map<string, number>();
   let admissions = 0;
   return async (
-    stage: string,
+    stage: PreparationStage,
     request: PreparationAgentRequest,
     dispatch: () => Promise<AIResponse>
   ): Promise<AIResponse> => {
     if (request.provider !== provider) return dispatch();
+    if (!PREPARATION_STAGES.includes(stage))
+      throw new PreparationConflictError('Unsupported class preparation stage.');
     const model = request.options?.model ?? operation.selection.model;
     const admission = ++admissions;
     if (admission > MAX_CALLS + 1) return dispatch();
@@ -162,12 +201,12 @@ export async function createPreparationAgentJournal(
         await execution.authorize(database);
         const existing = await database.classPreparationAgentCall.findUnique({ where });
         if (existing) {
-          if (!existing.response || existing.accountBinding !== binding)
+          if (!existing.response || existing.accountBinding !== binding || existing.stage !== stage)
             throw new PreparationConflictError('An earlier model call could not be verified.');
           return receiptSchema.parse(existing.response);
         }
         await database.classPreparationAgentCall.create({
-          data: { ...scope, requestKey, operationId: operation.id, accountBinding: binding },
+          data: { ...scope, requestKey, stage, operationId: operation.id, accountBinding: binding },
         });
         return null;
       },

@@ -1,7 +1,10 @@
 import { logger } from '../../logger';
 import { isDurableQueueCleanupFailure } from '../../sidedoor/jobs/core/durable-queue';
 import { retainParallelGenerationFailures } from '../quality/generation-failure';
-import { withClassPreparationStage } from '../preparation/usage';
+import {
+  markClassPreparationStageCompleted,
+  withClassPreparationStage,
+} from '../preparation/usage';
 
 type Stage = 'grammar' | 'reading' | 'listening' | 'writing';
 
@@ -25,6 +28,7 @@ export async function runClassGenerationStages(
       let outcome = 'succeeded';
       try {
         await withClassPreparationStage(task.stage, task.run);
+        markClassPreparationStageCompleted(task.stage);
       } catch (error) {
         outcome = 'failed';
         failures.push({ stage: task.stage, error });

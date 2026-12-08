@@ -40,7 +40,13 @@ const NAV: NavItem[] = [
     href: '/admin/system',
     label: 'System',
     glyph: 'gear',
-    match: ['/admin/system', '/admin/queues', '/admin/episodes', '/admin/site-config'],
+    match: [
+      '/admin/system',
+      '/admin/queues',
+      '/admin/episodes',
+      '/admin/preparations',
+      '/admin/site-config',
+    ],
   },
 ];
 

@@ -69,16 +69,30 @@ vi.mock('@/lib/providers/ai', () => ({
         };
       const leaked = boundary.leak;
       boundary.leak = false;
+      const repairIndices = (
+        options as {
+          jsonSchema?: {
+            schema?: {
+              properties?: {
+                questions?: { items?: { properties?: { questionIndex?: { enum?: number[] } } } };
+              };
+            };
+          };
+        }
+      ).jsonSchema?.schema?.properties?.questions?.items?.properties?.questionIndex?.enum;
+      const all = authored.map((question, index) => ({
+        ...question,
+        ...(leaked && index === 0 ? { taskContext: 'La respuesta: visité.' } : {}),
+        correctIndex: 0,
+        passageRef: '',
+      }));
       return {
         model: 'captured',
         content: JSON.stringify({
           passage: '',
-          questions: authored.map((question, index) => ({
-            ...question,
-            ...(leaked && index === 0 ? { taskContext: 'La respuesta: visité.' } : {}),
-            correctIndex: 0,
-            passageRef: '',
-          })),
+          questions: repairIndices
+            ? repairIndices.map((questionIndex) => ({ questionIndex, ...all[questionIndex] }))
+            : all,
         }),
       };
     },

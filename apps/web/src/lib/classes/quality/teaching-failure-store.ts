@@ -162,11 +162,26 @@ export async function readLearningFailure(
   return value.failure;
 }
 
+const QUALITY_FAILURE_CATEGORIES = new Set([
+  'teaching_rejected',
+  'section_quality',
+  'review_protocol',
+]);
+
 /** Only static text crosses the learner API. Private evidence never participates in serialization. */
 export function isLearningSubscriptionFailure(failure: LearningFailure) {
   return (
     failure.category === 'subscription_limit' ||
     failure.stages?.some((stage) => stage.category === 'subscription_limit') === true
+  );
+}
+
+/** True only when the terminal failure (and every failed parallel stage) is a quality rejection. */
+export function isLearningQualityFailure(failure: LearningFailure) {
+  return (
+    QUALITY_FAILURE_CATEGORIES.has(failure.category) &&
+    (!failure.stages ||
+      failure.stages.every((stage) => QUALITY_FAILURE_CATEGORIES.has(stage.category)))
   );
 }
 

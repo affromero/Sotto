@@ -13,6 +13,8 @@ import { createPreparationAgentJournal } from '@/lib/classes/preparation/agent-c
 import { resetClaudeRuntimeForTests } from '@/lib/agent-credentials/claude-shared';
 import { captureGenerationFailure } from '@/lib/classes/quality/generation-failure';
 import { AgentSubscriptionLimitError } from '@/lib/providers/agents/subscription-limit';
+import { TeachingQualityRejectionError } from '@/lib/classes/quality/teaching-quality';
+import type { PreparationStage } from '@/lib/classes/preparation/usage';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
@@ -170,4 +172,129 @@ export function registerSubscriptionReplayTests(
       }
     }
   );
+
+  it('retains passed stages and drops only the failed stage on teaching rejection', async () => {
+    const { instance, courseId, execution, lesson } = context();
+    const directory = await mkdtemp(join(tmpdir(), 'sotto-quality-stage-replay-'));
+    try {
+      resetClaudeRuntimeForTests();
+      vi.stubEnv('CODEX_HOME', directory);
+      vi.stubEnv('CODEX_SSH_HOST', '');
+      vi.stubEnv('CODEX_API_KEY', '');
+      await writeFile(
+        join(directory, 'auth.json'),
+        JSON.stringify({
+          auth_mode: 'chatgpt',
+          tokens: { account_id: 'fixture-quality', access_token: 'fixture-token' },
+        })
+      );
+      const model = 'codex:gpt-5.4-mini#effort=low';
+      await instance.database.user.update({
+        where: { id: execution.userId },
+        data: { preferredAiProvider: 'codex', preferredAiModel: model },
+      });
+
+      const start = async (operation: ClassPreparation) => {
+        await sottoTransaction(instance.database, (database) =>
+          classPreparationStore(database, courseId).transact((current) => {
+            if (current?.id !== operation.id) throw new Error('Preparation missing');
+            current.status = 'RUNNING';
+          })
+        );
+        return createPreparationAgentJournal(
+          { ...operation, status: 'RUNNING' },
+          {
+            ...execution,
+            authorize: async (database) => {
+              const actor = await execution.authorize(database);
+              await validateClassPreparation(database, courseId, operation.id);
+              return actor;
+            },
+          }
+        );
+      };
+      const stop = async (
+        operation: ClassPreparation,
+        error: Error,
+        completedStages: PreparationStage[]
+      ) => {
+        await sottoTransaction(instance.database, async (database) => {
+          const parent = await sottoJobOutbox(database).read(operation.id);
+          if (!parent) throw new Error('Preparation parent missing');
+          await recordClassPreparationFailure(
+            database,
+            operation,
+            parent.fingerprint,
+            false,
+            'generation_failed',
+            captureGenerationFailure(error),
+            completedStages
+          );
+        });
+      };
+
+      const operation = await requestClassPreparation(courseId, execution);
+      const unfinished = await instance.database.courseClass.create({
+        data: { courseId, lessonId: (await lesson()).id, order: 1, status: 'GENERATING' },
+      });
+      const previous = await sottoTransaction(instance.database, (database) =>
+        classPreparationStore(database, courseId).transact((current) => {
+          if (current?.id !== operation.id) throw new Error('Preparation missing');
+          current.classId = unfinished.id;
+          return current;
+        })
+      );
+      const journal = await start(previous);
+      if (!journal) throw new Error('Expected subscription journal.');
+      const request = {
+        provider: 'codex' as const,
+        system: 'Generate content.',
+        messages: [],
+        options: { model },
+      };
+      const introResult = { model, content: 'Intro passed', inputTokens: 10, outputTokens: 5 };
+      const readingResult = { model, content: 'Reading passed', inputTokens: 20, outputTokens: 8 };
+      const grammarBad = { model, content: 'Grammar failed', inputTokens: 30, outputTokens: 9 };
+      const grammarFixed = { model, content: 'Grammar passed', inputTokens: 25, outputTokens: 7 };
+
+      await journal('intro', request, async () => introResult);
+      await journal('reading', request, async () => readingResult);
+      await journal('grammar', request, async () => grammarBad);
+
+      await stop(previous, new TeachingQualityRejectionError(['incorrect'], []), [
+        'setup',
+        'intro',
+        'reading',
+      ]);
+
+      expect(await readPreparationActivity(courseId, execution)).toMatchObject({
+        canResume: true,
+      });
+
+      const resumed = await requestClassPreparation(courseId, execution, {
+        resumeOperationId: previous.id,
+      });
+      expect(resumed.subscriptionReplayRoot).toBe(previous.id);
+      const reloaded = await start(resumed);
+      if (!reloaded) throw new Error('Expected resumed journal.');
+
+      expect(
+        await reloaded('intro', request, async () => {
+          throw new Error('Intro should replay without billing');
+        })
+      ).toEqual({ ...introResult, inputTokens: null, outputTokens: null });
+      expect(
+        await reloaded('reading', request, async () => {
+          throw new Error('Reading should replay without billing');
+        })
+      ).toEqual({ ...readingResult, inputTokens: null, outputTokens: null });
+      expect(await reloaded('grammar', request, async () => grammarFixed)).toEqual(grammarFixed);
+
+      await stop(resumed, new TeachingQualityRejectionError(['level'], []), []);
+      expect(await readPreparationActivity(courseId, execution)).not.toHaveProperty('canResume');
+    } finally {
+      resetClaudeRuntimeForTests();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 }

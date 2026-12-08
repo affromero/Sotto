@@ -157,15 +157,39 @@ beforeEach(() => {
     async (
       system: string,
       messages: Array<{ content: string }>,
-      options: { jsonSchema: { name: string } }
+      options: {
+        jsonSchema: {
+          name: string;
+          schema?: {
+            properties?: {
+              questions?: {
+                items?: {
+                  properties?: {
+                    targetIndex?: { enum?: number[] };
+                    questionIndex?: { enum?: number[] };
+                  };
+                };
+              };
+            };
+          };
+        };
+      }
     ) => {
       const name = options.jsonSchema.name;
       if (name === 'class_section_questions') {
         expect(system).toContain(params.objective);
         generationPrompts.push(system);
         if (generated) repairPrompt = messages[0].content;
-        const questions = authored(generated);
+        const all = authored(generated);
         generated = true;
+        const itemProps = options.jsonSchema.schema?.properties?.questions?.items?.properties;
+        const targetEnum = itemProps?.targetIndex?.enum;
+        const questionEnum = itemProps?.questionIndex?.enum;
+        const questions = targetEnum
+          ? all.filter((row) => targetEnum.includes((row as { targetIndex: number }).targetIndex))
+          : questionEnum
+            ? questionEnum.map((questionIndex) => ({ questionIndex, ...all[questionIndex] }))
+            : all;
         return { content: JSON.stringify({ passage: '', questions }), model: 'fixture' };
       }
       const input = JSON.parse(messages[0].content);
@@ -359,13 +383,15 @@ suite('question repair from both independent audits', () => {
     const result = await generateSectionQuestions({ ...params, vocabularyReview: true });
     expect(result.map((row) => row.options[row.correctIndex])).toEqual(lemmas);
     expect(generationPrompts).toHaveLength(2);
-    for (const prompt of generationPrompts) {
+    for (const [attempt, prompt] of generationPrompts.entries()) {
       const policy = prompt.split('\n').find((line) => /vocabulary explanations/i.test(line));
       expect(policy).toEqual(expect.stringMatching(/why.*fits.*scene/i));
       expect(policy).toEqual(expect.stringMatching(/essential.*meaning.*incidental/i));
       expect(policy).toEqual(expect.stringMatching(/generic.*definition/i));
-      for (const [index, lemma] of lemmas.entries())
+      const expectedLemmas = attempt === 0 ? lemmas : lemmas.slice(0, 2);
+      for (const [index, lemma] of expectedLemmas.entries())
         expect(prompt).toContain(`[${index}] ${lemma}`);
+      if (attempt === 1) expect(prompt).not.toContain('[2] gesehen');
     }
     expect(blindPrompts).toHaveLength(2);
     for (const prompt of blindPrompts) {
@@ -546,23 +572,37 @@ suite('question repair from both independent audits', () => {
       async (
         system: string,
         messages: Array<{ content: string }>,
-        options: { jsonSchema: { name: string } }
+        options: {
+          jsonSchema: {
+            name: string;
+            schema?: {
+              properties?: {
+                questions?: { items?: { properties?: { targetIndex?: { enum?: number[] } } } };
+              };
+            };
+          };
+        }
       ) => {
         const role = options.jsonSchema.name;
         policies.push({ role, system });
         if (role === 'class_section_questions') {
           if (generation) repairPrompt = messages[0].content;
           const rows = generation++ ? replacement : initial;
+          const targetEnum =
+            options.jsonSchema.schema?.properties?.questions?.items?.properties?.targetIndex?.enum;
+          const selected = rows
+            .map(({ options: choices, ...row }, targetIndex) => ({
+              ...row,
+              targetIndex,
+              distractors: choices.filter((choice) => choice !== targets[targetIndex]),
+              passageRef: '',
+            }))
+            .filter((row) => !targetEnum || targetEnum.includes(row.targetIndex));
           return {
             model: 'fixture',
             content: JSON.stringify({
               passage: '',
-              questions: rows.map(({ options: choices, ...row }, targetIndex) => ({
-                ...row,
-                targetIndex,
-                distractors: choices.filter((choice) => choice !== targets[targetIndex]),
-                passageRef: '',
-              })),
+              questions: selected,
             }),
           };
         }

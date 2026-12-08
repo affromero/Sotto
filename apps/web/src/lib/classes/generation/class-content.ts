@@ -16,6 +16,10 @@ import { generateClassSpeaking, sealInitialA1SpeakingReview } from '@/lib/class-
 import { generateClassWriting, sealInitialA1WritingReview } from '@/lib/class-writing-generator';
 import { generateClassIntro } from '@/lib/classes/class-intro';
 import { runClassGenerationStages } from '@/lib/classes/generation/stages';
+import {
+  markClassPreparationStageCompleted,
+  withClassPreparationStage,
+} from '@/lib/classes/preparation/usage';
 import { classTargetsFromSeed } from '@/lib/classes/lesson/class-targets';
 import {
   generateClassTeaching,
@@ -435,22 +439,26 @@ export async function buildClassContent(
   const lessonLevel = p.requirements.level;
   const lessonObjective = p.override?.objective ?? p.lesson.objective;
   await assertClassStillGenerating(p.classId, p.attempt);
+  markClassPreparationStageCompleted('setup');
 
   const intro =
     p.existingSeed?.intro ??
-    (await generateClassIntro({
-      userId: p.userId,
-      execution: p.execution,
-      level: lessonLevel,
-      nativeLang: p.requirements.nativeLang,
-      targetLang: p.requirements.targetLang,
-      title: p.lesson.title,
-      objective: lessonObjective,
-      grammarPoints,
-      targetVocab,
-      note,
-      sourceTitle: p.sourceTitle,
-    }));
+    (await withClassPreparationStage('intro', () =>
+      generateClassIntro({
+        userId: p.userId,
+        execution: p.execution,
+        level: lessonLevel,
+        nativeLang: p.requirements.nativeLang,
+        targetLang: p.requirements.targetLang,
+        title: p.lesson.title,
+        objective: lessonObjective,
+        grammarPoints,
+        targetVocab,
+        note,
+        sourceTitle: p.sourceTitle,
+      })
+    ));
+  markClassPreparationStageCompleted('intro');
   await assertClassStillGenerating(p.classId, p.attempt);
 
   const retainedTeaching = p.preserveTeaching ? teachingFromSeed(p.existingSeed) : undefined;
@@ -477,7 +485,10 @@ export async function buildClassContent(
       sourceAfter: { title: p.sourceTitle, url: p.sourceUrl },
     },
   };
-  const teaching = retainedTeaching ?? (await generateClassTeaching(teachingParams));
+  const teaching =
+    retainedTeaching ??
+    (await withClassPreparationStage('teaching', () => generateClassTeaching(teachingParams)));
+  markClassPreparationStageCompleted('teaching');
   await assertClassStillGenerating(p.classId, p.attempt);
 
   const stages: Array<Parameters<typeof runClassGenerationStages>[0][number]> = [];
@@ -596,28 +607,31 @@ export async function buildClassContent(
     )
       try {
         await assertClassStillGenerating(p.classId, p.attempt);
-        const generated = await generateClassSpeaking({
-          ttsProvider: p.requirements.ttsProvider as Parameters<
-            typeof generateClassSpeaking
-          >[0]['ttsProvider'],
-          referenceAudioRequired: p.requirements.referenceAudioRequired,
-          execution: p.execution,
-          userId: p.userId,
-          classId: p.classId,
-          attempt: p.attempt,
-          repair: p.preserveTeaching === true,
-          level: lessonLevel,
-          nativeLang: p.requirements.nativeLang,
-          targetLang: p.requirements.targetLang,
-          objective: lessonObjective,
-          targetVocab,
-          note,
-          teaching,
-          ...(!p.preserveTeaching && lessonLevel === 'A1' && initialA1Policy === true
-            ? { reviewCourseId: p.courseId }
-            : {}),
-        });
+        const generated = await withClassPreparationStage('speaking', () =>
+          generateClassSpeaking({
+            ttsProvider: p.requirements.ttsProvider as Parameters<
+              typeof generateClassSpeaking
+            >[0]['ttsProvider'],
+            referenceAudioRequired: p.requirements.referenceAudioRequired,
+            execution: p.execution,
+            userId: p.userId,
+            classId: p.classId,
+            attempt: p.attempt,
+            repair: p.preserveTeaching === true,
+            level: lessonLevel,
+            nativeLang: p.requirements.nativeLang,
+            targetLang: p.requirements.targetLang,
+            objective: lessonObjective,
+            targetVocab,
+            note,
+            teaching,
+            ...(!p.preserveTeaching && lessonLevel === 'A1' && initialA1Policy === true
+              ? { reviewCourseId: p.courseId }
+              : {}),
+          })
+        );
         speakingReceipt = generated.reviewReceipt;
+        markClassPreparationStageCompleted('speaking');
         await assertClassStillGenerating(p.classId, p.attempt);
       } catch (err) {
         await rethrowIfGenerationWasCancelled(p.classId, p.attempt, err);
