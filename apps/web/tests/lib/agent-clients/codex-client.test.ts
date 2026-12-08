@@ -220,6 +220,17 @@ describe('Codex CLI execution', () => {
     expect(response.model).toBe('codex:chosen#effort=high');
   });
 
+  it('keeps CODEX_MODEL when overriding effort on bare codex#effort=... selection', async () => {
+    process.env.CODEX_MODEL = 'chosen';
+    process.env.CODEX_MODEL_REASONING_EFFORT = 'high';
+    executable('fs.writeFileSync(output,JSON.stringify(args));' + event(done));
+    const response = await executeCodex('', 'Prompt', { model: 'codex#effort=low' });
+    expect(JSON.parse(response.content)).toEqual(
+      expect.arrayContaining(['chosen', 'model_reasoning_effort="low"'])
+    );
+    expect(response.model).toBe('codex:chosen#effort=low');
+  });
+
   it('enables web search only on explicit request', async () => {
     executable('fs.writeFileSync(output,JSON.stringify(args));' + event(done));
     expect(

@@ -2,6 +2,9 @@ import {
   ReviewerProtocolError,
   type TeachingReviewPacket as IntroReviewPacket,
 } from '../teaching-review-protocol';
+import { isDeepStrictEqual } from 'node:util';
+import type { CapturedLearningAi } from '../../../learning-ai';
+import { learningCredentialFingerprint } from '../../preparation-selection';
 import type { TeachingFailure } from '../teaching-failure';
 
 export type IntroAuditAddress =
@@ -103,6 +106,77 @@ export function introAuditEvidence(audit: IntroAudit) {
       reviewPackets: audit.reviewPackets,
     },
   ];
+}
+
+export interface PriorIntroSelection {
+  provider: string;
+  model: string;
+  endpoint: string | undefined;
+  isolatedImage: string | undefined;
+  userId: string;
+  signal: AbortSignal | undefined;
+  signalAborted: boolean;
+  apiKey: string | undefined;
+  credentialFingerprint: string | null;
+  authorize: CapturedLearningAi['execution']['authorize'];
+  onCleanupError: CapturedLearningAi['execution']['onCleanupError'];
+  learningSelection: CapturedLearningAi['execution']['learningSelection'];
+  initialA1Class: boolean | undefined;
+  providerRequest: CapturedLearningAi['execution']['providerRequest'];
+  isolatedWorkspace: { directory: string; markCleanupUnconfirmed: () => void } | undefined;
+  registerAudioEpisode: CapturedLearningAi['execution']['registerAudioEpisode'];
+}
+
+export function capturePriorIntroSelection(ai: CapturedLearningAi): PriorIntroSelection {
+  return {
+    provider: ai.provider,
+    model: ai.model,
+    endpoint: ai.endpoint,
+    isolatedImage: ai.isolatedImage,
+    userId: ai.execution.userId,
+    signal: ai.execution.signal,
+    signalAborted: ai.execution.signal?.aborted ?? false,
+    apiKey: ai.apiKey,
+    credentialFingerprint: learningCredentialFingerprint(ai.execution.credential),
+    authorize: ai.execution.authorize,
+    onCleanupError: ai.execution.onCleanupError,
+    learningSelection: ai.execution.learningSelection
+      ? structuredClone(ai.execution.learningSelection)
+      : undefined,
+    initialA1Class: ai.execution.initialA1Class,
+    providerRequest: ai.execution.providerRequest,
+    isolatedWorkspace: ai.execution.isolatedWorkspace
+      ? {
+          directory: ai.execution.isolatedWorkspace.directory,
+          markCleanupUnconfirmed: ai.execution.isolatedWorkspace.markCleanupUnconfirmed,
+        }
+      : undefined,
+    registerAudioEpisode: ai.execution.registerAudioEpisode,
+  };
+}
+
+export function matchesPriorIntroSelection(
+  saved: PriorIntroSelection,
+  ai: CapturedLearningAi
+): boolean {
+  return (
+    saved.provider === ai.provider &&
+    saved.model === ai.model &&
+    saved.endpoint === ai.endpoint &&
+    saved.isolatedImage === ai.isolatedImage &&
+    saved.userId === ai.execution.userId &&
+    saved.signal === ai.execution.signal &&
+    saved.signalAborted === (ai.execution.signal?.aborted ?? false) &&
+    saved.apiKey === ai.apiKey &&
+    saved.credentialFingerprint === learningCredentialFingerprint(ai.execution.credential) &&
+    saved.authorize === ai.execution.authorize &&
+    saved.onCleanupError === ai.execution.onCleanupError &&
+    isDeepStrictEqual(saved.learningSelection, ai.execution.learningSelection) &&
+    saved.initialA1Class === ai.execution.initialA1Class &&
+    saved.providerRequest === ai.execution.providerRequest &&
+    isDeepStrictEqual(saved.isolatedWorkspace, ai.execution.isolatedWorkspace) &&
+    saved.registerAudioEpisode === ai.execution.registerAudioEpisode
+  );
 }
 
 export function aggregateIntroFeedback(

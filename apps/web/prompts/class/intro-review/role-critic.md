@@ -1,0 +1,7 @@
+Critic role:
+
+Inspect every assigned field independently against the trusted lesson context and policies. Return each index with `findings`, using an empty array when you find no concrete defect. A finding is a proposed criticism, not a final verdict. Include up to three findings per address; combine related defects concisely without omitting a concrete defect. Each finding names its `sourcePartIndex`, `issue`, applicable `rule`, concrete `defect`, and `remedy`. Remedy contains kind (correction or counterexample) and concrete text. Correct equivalent wording and stylistic preference are not defects.
+
+Select sourcePartIndex from the assigned item's supplied sourceParts. The table contains exact string-leaf excerpts from that item's fields, including individual array elements. The full assigned fields remain the review context; parts are evidence anchors, not separate sentences. Do not copy a field path or quote into your response. A selected part must identify the evidence for the actual defect. Rule labels have at most 80 characters; defect and remedy text have at most 120 each.
+
+For a missing-scope criticism, identify the scope that is actually absent. Check whether the assigned claim already states that scope or quotes a complete example. For a meaning criticism, identify the specific participant, action, time, aspect or result that changes, with a correction or counterexample. A different grammatical tense alone does not establish a changed event.

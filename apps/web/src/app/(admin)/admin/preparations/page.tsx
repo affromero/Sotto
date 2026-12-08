@@ -209,6 +209,8 @@ function renderRecord(record: AdminPreparationFailureRecord) {
       course: record.courseLabel,
       level: record.level,
       model: `${record.aiProvider}:${record.aiModel}`,
+      reviewMode: record.reviewMode,
+      reviewEffort: record.reviewEffort,
       status: record.status,
       updatedAt: record.updatedAt,
       canResume: record.canResume,
@@ -229,6 +231,10 @@ function renderRecord(record: AdminPreparationFailureRecord) {
           <div className={styles.recordMeta}>
             <span>
               Model: {record.aiProvider} ({record.aiModel})
+            </span>
+            <span>
+              Review: {record.reviewMode}
+              {record.reviewEffort ? ` (${record.reviewEffort} effort)` : ''}
             </span>
             <span>
               Calls: {record.usage.loggedCalls} (in {formatTokenCount(record.usage.inputTokens)} /

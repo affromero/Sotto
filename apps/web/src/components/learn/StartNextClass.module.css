@@ -173,7 +173,8 @@
   line-height: 1.5;
 }
 
-.schedule input {
+.schedule input,
+.schedule select {
   min-height: 44px;
   min-width: 0;
   width: 100%;

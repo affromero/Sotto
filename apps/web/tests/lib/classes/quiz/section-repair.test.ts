@@ -60,12 +60,13 @@ describe('targeted section question repair', () => {
       maxItems?: number;
       repairIndices?: number[];
     }> = [];
+    const systemPrompts: string[] = [];
     const userPrompts: string[] = [];
     let attempt = 0;
 
     boundary.generate.mockImplementation(
       async (
-        _system: string,
+        system: string,
         messages: Array<{ content: string }>,
         options: {
           jsonSchema: {
@@ -91,6 +92,7 @@ describe('targeted section question repair', () => {
             maxItems: qSchema?.maxItems,
             repairIndices,
           });
+          systemPrompts.push(system);
           userPrompts.push(messages[0].content);
           attempt += 1;
           if (attempt === 1) {
@@ -159,6 +161,7 @@ describe('targeted section question repair', () => {
       { minItems: 1, maxItems: 1, repairIndices: [2] },
     ]);
     expect(userPrompts[1]).toContain('Generate 1 grammar questions.');
+    expect(systemPrompts[1]).toContain("Do not duplicate any preserved question's sentence");
     expect(result).toHaveLength(5);
     expect(result[2].question).toContain('repaired');
     for (const index of [0, 1, 3, 4]) {

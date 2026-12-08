@@ -8,6 +8,7 @@ import {
   AgentSubscriptionLimitError,
   isAgentSubscriptionLimit,
 } from '@/lib/providers/agents/subscription-limit';
+import type { PreparationReviewEffort, PreparationReviewMode } from './review-policy';
 
 export const PREPARATION_STAGES = [
   'setup',
@@ -39,6 +40,8 @@ const usage = new AsyncLocalStorage<{
   admission?: SubscriptionAdmission;
   replay?: Replay;
   completedStages?: Set<PreparationStage>;
+  reviewMode?: PreparationReviewMode;
+  reviewEffort?: PreparationReviewEffort;
   stage: PreparationStage;
 }>();
 
@@ -50,6 +53,8 @@ export function withClassPreparationUsage<Args extends unknown[], Result>(
         admission?: SubscriptionAdmission;
         replay?: Replay;
         completedStages?: Set<PreparationStage>;
+        reviewMode?: PreparationReviewMode;
+        reviewEffort?: PreparationReviewEffort;
       },
   run: (...args: Args) => Result,
   ...args: Args
@@ -62,8 +67,18 @@ export function withClassPreparationUsage<Args extends unknown[], Result>(
           admission: operation.admission,
           replay: operation.replay,
           completedStages: operation.completedStages,
+          reviewMode: operation.reviewMode,
+          reviewEffort: operation.reviewEffort,
         };
   return usage.run({ ...context, limited: new Set(), stage: 'setup' }, run, ...args);
+}
+
+export function currentClassPreparationReviewMode(): PreparationReviewMode {
+  return usage.getStore()?.reviewMode ?? 'thorough';
+}
+
+export function currentClassPreparationReviewEffort(): PreparationReviewEffort | undefined {
+  return usage.getStore()?.reviewEffort;
 }
 
 export function withClassPreparationStage<Result>(

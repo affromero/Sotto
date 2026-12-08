@@ -233,7 +233,12 @@ export function registerSubscriptionReplayTests(
         });
       };
 
-      const operation = await requestClassPreparation(courseId, execution);
+      const operation = await requestClassPreparation(courseId, execution, {
+        reviewMode: 'balanced',
+        reviewEffort: 'low',
+      });
+      expect(operation.reviewMode).toBe('balanced');
+      expect(operation.reviewEffort).toBe('low');
       const unfinished = await instance.database.courseClass.create({
         data: { courseId, lessonId: (await lesson()).id, order: 1, status: 'GENERATING' },
       });
@@ -271,10 +276,19 @@ export function registerSubscriptionReplayTests(
         canResume: true,
       });
 
+      await expect(
+        requestClassPreparation(courseId, execution, {
+          resumeOperationId: previous.id,
+          reviewMode: 'thorough',
+        })
+      ).rejects.toThrow(/without changing its source or review settings/i);
+
       const resumed = await requestClassPreparation(courseId, execution, {
         resumeOperationId: previous.id,
       });
       expect(resumed.subscriptionReplayRoot).toBe(previous.id);
+      expect(resumed.reviewMode).toBe('balanced');
+      expect(resumed.reviewEffort).toBe('low');
       const reloaded = await start(resumed);
       if (!reloaded) throw new Error('Expected resumed journal.');
 

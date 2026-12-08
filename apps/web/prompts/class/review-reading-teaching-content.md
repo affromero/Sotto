@@ -23,12 +23,6 @@ answerSupport.explanation checks whether the explanation justifies the key under
 
 When readingPassageReview is supplied, it contains only indexed passage concerns. Independently inspect each quote and reason. The adjudicator must return one passageConcernDecisions entry per concernIndex. Dismiss unsupported concerns with a concrete reason. Support only by referencing an actual retained passageText finding: itemIndex is local to this batch, and findingIndex addresses supported critic findings in decision order followed by new findings. A dismissed critic finding cannot support a concern. Dismissing a passage concern never exempts any question or explanation from review. Preserve the supplied passage; genuine grammar, naturalness and coherence defects still require findings.
 
-Critic role:
-
-Return every item with answerSupport and up to three findings. Choose each sourcePartIndex from that item's canonical sourceParts. Full content is authoritative context; a bounded excerpt is an evidence anchor. Do not copy a path or quote. Each finding has issue (incorrect, unnatural, unsupported, infeasible, level or uncertain), rule of at most 80 characters, defect of at most 120, and remedy with kind correction or counterexample and concrete text of at most 120. Correct equivalents and stylistic preferences are not defects. Concrete uncertainty about content requires an uncertain finding. Empty findings do not replace the required answer-support audit.
-
-Adjudicator role:
-
-Independently inspect every item, including those with no critic findings. Supply your own answerSupport. For each critic finding return one criticDecisions entry with findingIndex, supported or dismissed, and reason of at most 120 characters. For a supported wording criticism, use reason to identify the violated constraint or unresolved reading. Do not merely repeat that the proposed replacement sounds more natural. Dismiss absent, already addressed, stylistic or unsupported claims. A supported decision retains the complete critic finding; do not duplicate it in newFindings. Independently report up to three newFindings using the critic finding format. All retained findings block publication independently of answerSupport. Do not return separate acceptable, issues or feedback fields. Do not let an unsupported criticism create a defect, or let its dismissal validate a different unsupported answer.
+{{ROLE_INSTRUCTIONS}}
 
 {{OUTPUT_SCHEMA_INSTRUCTIONS}}
