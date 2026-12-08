@@ -8,7 +8,10 @@ extension SottoAppModel {
         if error is CancellationError || (error as? URLError)?.code == .cancelled {
             return
         }
-        errorMessage = error.localizedDescription
+        setError(
+            error.localizedDescription,
+            localNetworkDenied: SottoAPIError.isLocalNetworkDenied(error)
+        )
     }
 
     func downloadWorkbookPDF(from url: URL) async throws -> Data {

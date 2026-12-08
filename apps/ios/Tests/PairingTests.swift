@@ -179,6 +179,119 @@ final class PairingTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAppModelTracksAndClearsLocalNetworkDeniedState() {
+        let model = SottoAppModel()
+        XCTAssertFalse(model.isLocalNetworkDeniedError)
+
+        model.report(SottoAPIError.localNetworkDenied(host: "192.168.4.23"))
+        XCTAssertTrue(model.isLocalNetworkDeniedError)
+        XCTAssertTrue(model.errorMessage?.contains("192.168.4.23") == true)
+
+        model.report(CancellationError())
+        XCTAssertTrue(model.isLocalNetworkDeniedError)
+
+        model.report(SottoAPIError.message("Ordinary failure"))
+        XCTAssertFalse(model.isLocalNetworkDeniedError)
+        XCTAssertEqual(model.errorMessage, "Ordinary failure")
+
+        model.report(SottoAPIError.localNetworkDenied(host: "sotto.local"))
+        XCTAssertTrue(model.isLocalNetworkDeniedError)
+
+        model.clearError()
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isLocalNetworkDeniedError)
+
+        model.report(SottoAPIError.localNetworkDenied(host: "sotto.local"))
+        XCTAssertTrue(model.isLocalNetworkDeniedError)
+        model.errorMessage = "Enter a profile name."
+        XCTAssertFalse(model.isLocalNetworkDeniedError)
+    }
+
+    @MainActor
+    func testPrepareServerPairingMarksLocalNetworkDeniedErrorForSettingsRecovery() async throws {
+        let url = try XCTUnwrap(URL(string: "http://192.168.4.23:3000/api/v1/access/open-household"))
+        LocalNetworkStubProtocol.setStubError(makeLocalNetworkProhibitedError(url: url))
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LocalNetworkStubProtocol.self]
+        let session = URLSession(configuration: config)
+        defer {
+            session.invalidateAndCancel()
+            LocalNetworkStubProtocol.setStubError(nil)
+        }
+
+        let model = SottoAppModel(session: session)
+        let pairing = await model.prepareServerPairing(urlText: "http://192.168.4.23:3000", password: "")
+        XCTAssertNil(pairing)
+        XCTAssertTrue(model.isLocalNetworkDeniedError)
+        XCTAssertTrue(model.errorMessage?.contains("Settings > Privacy & Security > Local Network") == true)
+
+        _ = await model.prepareServerPairing(urlText: "not valid url", password: "")
+        XCTAssertFalse(model.isLocalNetworkDeniedError)
+    }
+
+    @MainActor
+    func testCourseRefreshTracksAndClearsLocalNetworkDeniedState() async throws {
+        let serverURL = try XCTUnwrap(URL(string: "http://192.168.4.23:3000"))
+        LocalNetworkStubProtocol.setStubError(
+            makeLocalNetworkProhibitedError(url: serverURL.appending(path: "/api/v1/courses"))
+        )
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LocalNetworkStubProtocol.self]
+        let session = URLSession(configuration: config)
+        defer {
+            session.invalidateAndCancel()
+            LocalNetworkStubProtocol.setStubError(nil)
+        }
+
+        let credentials = SottoCredentials(
+            serverURL: serverURL,
+            apiKey: "token",
+            user: SottoUser(id: "u1", name: "Ada", email: nil, image: nil, role: "USER"),
+            selectedProfile: SottoProfile(
+                id: "p1",
+                name: "Ada",
+                avatarUrl: "",
+                isOwner: true,
+                role: "USER",
+                courseCount: nil,
+                primaryCourse: nil,
+                isActive: true
+            )
+        )
+        let model = SottoAppModel(credentials: credentials, session: session)
+        await model.loadCourses(showLoading: false)
+
+        XCTAssertTrue(model.isCourseRefreshLocalNetworkDenied)
+        XCTAssertTrue(model.courseRefreshError?.contains("Settings > Privacy & Security > Local Network") == true)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isLocalNetworkDeniedError)
+
+        model.courseRefreshError = nil
+        XCTAssertFalse(model.isCourseRefreshLocalNetworkDenied)
+    }
+
+    @MainActor
+    func testPlayCoordinatorTracksAndClearsLocalNetworkDeniedState() {
+        let model = SottoAppModel()
+        let coordinator = model.play
+        XCTAssertFalse(coordinator.isLocalNetworkDeniedError)
+
+        coordinator.report(SottoAPIError.localNetworkDenied(host: "192.168.4.23"))
+        XCTAssertTrue(coordinator.isLocalNetworkDeniedError)
+        XCTAssertTrue(coordinator.error?.contains("Settings > Privacy & Security > Local Network") == true)
+
+        coordinator.report(SottoAPIError.message("Room closed"))
+        XCTAssertFalse(coordinator.isLocalNetworkDeniedError)
+
+        coordinator.report(SottoAPIError.localNetworkDenied(host: "192.168.4.23"))
+        XCTAssertTrue(coordinator.isLocalNetworkDeniedError)
+        coordinator.error = nil
+        XCTAssertFalse(coordinator.isLocalNetworkDeniedError)
+    }
+
     private func makeLocalNetworkProhibitedError(url: URL) -> NSError {
         let underlying = NSError(
             domain: kCFErrorDomainCFNetwork as String,

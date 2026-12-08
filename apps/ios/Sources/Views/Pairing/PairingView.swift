@@ -4,6 +4,7 @@ import UIKit
 
 struct PairingView: View {
     @EnvironmentObject private var model: SottoAppModel
+    @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .callout) private var minimumScannerHeight: CGFloat = 420
     @State private var manualCode = ""
     @State private var serverAddress = ""
@@ -68,14 +69,33 @@ struct PairingView: View {
                         }
                     }
                     if let error = model.errorMessage {
-                        Text(error).foregroundStyle(.red)
+                        Section {
+                            Text(error)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if model.isLocalNetworkDeniedError {
+                                Button("Open Settings") {
+                                    openAppSettings()
+                                }
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("pairing.sheet.openSettings")
+                            }
+                        }
                     }
                 }
                 .navigationTitle("Choose learner")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { householdPairing = nil }
-                            .disabled(model.isLoading)
+                        Button("Cancel") {
+                            model.clearError()
+                            householdPairing = nil
+                        }
+                        .disabled(model.isLoading)
+                    }
+                }
+                .onDisappear {
+                    if !model.isPaired {
+                        model.clearError()
                     }
                 }
                 .interactiveDismissDisabled(model.isLoading)
@@ -145,6 +165,11 @@ struct PairingView: View {
                 .font(.footnote)
                 .foregroundStyle(SottoTheme.muted)
         }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
     }
 
     private var manualPairingForm: some View {

@@ -47,6 +47,77 @@ async function touchCard(browser: CDPSession, target: Locator, direction: 'left'
   return bounds.y;
 }
 
+async function touchCardWebKit(target: Locator, direction: 'left' | 'right' | 'up') {
+  await target.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  const bounds = await target.boundingBox();
+  if (!bounds) throw new Error('Flashcard touch target is unavailable');
+  const dx = direction === 'right' ? 132 : direction === 'left' ? -132 : 0;
+  const dy = direction === 'up' ? -132 : 0;
+  const startX = bounds.x + bounds.width / 2 - dx / 2;
+  const startY = bounds.y + bounds.height / 2;
+  return target.evaluate(
+    (element, params) => {
+      const pointerId = 7;
+      const makeTouchEvent = (
+        type: 'touchstart' | 'touchmove' | 'touchend',
+        active: Array<{ identifier: number; clientX: number; clientY: number }>,
+        changed: Array<{ identifier: number; clientX: number; clientY: number }> = active
+      ) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'touches', { value: active });
+        Object.defineProperty(event, 'targetTouches', { value: active });
+        Object.defineProperty(event, 'changedTouches', { value: changed });
+        return event;
+      };
+      const startTouch = { identifier: pointerId, clientX: params.startX, clientY: params.startY };
+      element.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId,
+          pointerType: 'touch',
+          isPrimary: true,
+          button: 0,
+          clientX: params.startX,
+          clientY: params.startY,
+        })
+      );
+      element.dispatchEvent(makeTouchEvent('touchstart', [startTouch]));
+      let prevented = false;
+      for (const fraction of [0.25, 0.5, 0.75, 1]) {
+        const x = params.startX + params.dx * fraction;
+        const y = params.startY + params.dy * fraction;
+        const moveEvent = makeTouchEvent('touchmove', [
+          { identifier: pointerId, clientX: x, clientY: y },
+        ]);
+        element.dispatchEvent(moveEvent);
+        if (moveEvent.defaultPrevented) prevented = true;
+      }
+      const endX = params.startX + params.dx;
+      const endY = params.startY + params.dy;
+      element.dispatchEvent(
+        makeTouchEvent('touchend', [], [{ identifier: pointerId, clientX: endX, clientY: endY }])
+      );
+      element.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          cancelable: true,
+          pointerId,
+          pointerType: 'touch',
+          isPrimary: true,
+          button: 0,
+          clientX: endX,
+          clientY: endY,
+        })
+      );
+      return { prevented };
+    },
+    { startX, startY, dx, dy }
+  );
+}
+
 async function finishFlashcards(page: Page) {
   const progress = page.getByRole('progressbar', { name: 'Words reviewed' });
   await expect(progress).toBeVisible();
@@ -62,6 +133,7 @@ async function finishFlashcards(page: Page) {
 
 test('imported words progress through review, refill, resumed study, and the memory graph', async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(180_000);
   const user = await seedBrowserLearner(
@@ -332,15 +404,25 @@ test('imported words progress through review, refill, resumed study, and the mem
   expect(firstWord).toMatchObject({ mastery: 0, reps: 0, introducedAt: null });
   const reviewedCount = page.getByRole('progressbar', { name: 'Words reviewed' });
   await expect(page.getByRole('button', { name: 'Know it', exact: true })).toBeEnabled();
-  const touchBrowser = await page.context().newCDPSession(page);
-  await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-  const beforeScroll = await touchCard(touchBrowser, wordHeading, 'up');
-  await expect
-    .poll(async () => Math.abs((await wordHeading.boundingBox())!.y - beforeScroll))
-    .toBeGreaterThan(16);
+  const touchBrowser = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+  if (touchBrowser) {
+    await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const beforeScroll = await touchCard(touchBrowser, wordHeading, 'up');
+    await expect
+      .poll(async () => Math.abs((await wordHeading.boundingBox())!.y - beforeScroll))
+      .toBeGreaterThan(16);
+  } else {
+    const vertical = await touchCardWebKit(wordHeading, 'up');
+    expect(vertical.prevented).toBe(false);
+  }
   await expect(reviewedCount).toHaveAttribute('value', '0');
   await expect(wordHeading).toHaveText(firstWord.lemma);
-  await touchCard(touchBrowser, wordHeading, 'right');
+  if (touchBrowser) {
+    await touchCard(touchBrowser, wordHeading, 'right');
+  } else {
+    const horizontal = await touchCardWebKit(wordHeading, 'right');
+    expect(horizontal.prevented).toBe(true);
+  }
   await expect(reviewedCount).toHaveAttribute('value', '1');
   await expect(wordHeading).not.toHaveText(firstWord.lemma);
   await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
@@ -361,13 +443,9 @@ test('imported words progress through review, refill, resumed study, and the mem
   const savedWord = await database.learnerVocab.findUniqueOrThrow({ where: { id: firstWord.id } });
   expect(savedWord.mastery).toBeGreaterThan(0);
   expect(savedWord.introducedAt).not.toBeNull();
-  const browserViewport = await page.context().newCDPSession(page);
-  try {
-    await browserViewport.send('Emulation.setSafeAreaInsetsOverride', {
-      insets: { bottom: 34, bottomMax: 34 },
-    });
-    const footer = page.getByText('Revealing the meaning counts as still learning.');
-    const bottomNavigation = page.getByRole('navigation', { name: 'Mobile navigation' });
+  const footer = page.getByText('Revealing the meaning counts as still learning.');
+  const bottomNavigation = page.getByRole('navigation', { name: 'Mobile navigation' });
+  const assertMobileFooterClearance = async () => {
     await footer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await expect
       .poll(async () => {
@@ -381,17 +459,35 @@ test('imported words progress through review, refill, resumed study, and the mem
     const menu = await page.getByRole('button', { name: 'Open navigation menu' }).boundingBox();
     expect(menu?.width).toBeGreaterThanOrEqual(44);
     expect(menu?.height).toBeGreaterThanOrEqual(44);
-    await page.screenshot({ path: test.info().outputPath('vocabulary-refill-safe-area-375.png') });
-  } finally {
-    await browserViewport.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
-    await browserViewport.detach();
+  };
+  if (browserName === 'chromium') {
+    const browserViewport = await page.context().newCDPSession(page);
+    try {
+      await browserViewport.send('Emulation.setSafeAreaInsetsOverride', {
+        insets: { bottom: 34, bottomMax: 34 },
+      });
+      await assertMobileFooterClearance();
+      await page.screenshot({
+        path: test.info().outputPath('vocabulary-refill-safe-area-375.png'),
+      });
+    } finally {
+      await browserViewport.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+      await browserViewport.detach();
+    }
+  } else {
+    await assertMobileFooterClearance();
   }
   await page.screenshot({ path: test.info().outputPath('vocabulary-refill-resumed-375.png') });
   const secondWord = await database.learnerVocab.findUniqueOrThrow({
     where: { courseId_lemma: { courseId: course.id, lemma: await wordHeading.innerText() } },
   });
   await expect(page.getByRole('button', { name: 'Still learning', exact: true })).toBeEnabled();
-  await touchCard(touchBrowser, wordHeading, 'left');
+  if (touchBrowser) {
+    await touchCard(touchBrowser, wordHeading, 'left');
+  } else {
+    const horizontal = await touchCardWebKit(wordHeading, 'left');
+    expect(horizontal.prevented).toBe(true);
+  }
   await expect(reviewedCount).toHaveAttribute('value', '2');
   await expect(page.getByText('Still learning', { exact: true })).toBeVisible();
   expect(
@@ -402,8 +498,10 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('button', { name: 'Next word' }).tap();
   await expect(wordHeading).not.toHaveText(secondWord.lemma);
   await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
-  await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  await touchBrowser.detach();
+  if (touchBrowser) {
+    await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await touchBrowser.detach();
+  }
   const thirdWord = await wordHeading.innerText();
   await wordHeading.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   const mouseTarget = (await wordHeading.boundingBox())!;

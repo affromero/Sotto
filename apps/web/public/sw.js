@@ -2,8 +2,8 @@
 // Handles offline caching, push notifications, and background sync
 // for the Sotto interactive episode platform.
 
-const CACHE_VERSION = 'sotto-v3';
-const RUNTIME_CACHE = 'sotto-runtime-v3';
+const CACHE_VERSION = 'sotto-v4';
+const RUNTIME_CACHE = 'sotto-runtime-v4';
 const MAX_RUNTIME_CACHE_ITEMS = 100;
 
 // Core app shell files to cache on install.
@@ -158,6 +158,38 @@ function isStaticAsset(pathname) {
 }
 
 /**
+ * Restrict explicit CACHE_URLS pre-caching to same-origin static assets so
+ * authenticated pages, API responses, and third-party origins stay out of the
+ * shared service worker cache.
+ */
+function filterCacheableUrls(urls) {
+  if (!Array.isArray(urls)) {
+    return [];
+  }
+  const allowed = new Set();
+  for (const entry of urls) {
+    if (typeof entry !== 'string' || !entry) {
+      continue;
+    }
+    try {
+      const url = new URL(entry, self.location.origin);
+      if (
+        url.origin === self.location.origin &&
+        !url.username &&
+        !url.password &&
+        isStaticAsset(url.pathname)
+      ) {
+        url.hash = '';
+        allowed.add(url.href);
+      }
+    } catch {
+      // Ignore malformed URLs sent to CACHE_URLS.
+    }
+  }
+  return Array.from(allowed);
+}
+
+/**
  * Add a response to the runtime cache, enforcing the maximum
  * cache size to prevent unbounded storage growth.
  */
@@ -226,8 +258,8 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'Sotto';
   const options = {
     body: payload.body || '',
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
     tag: payload.notificationId || payload.data?.type || 'sotto-notification',
     // A repeated durable delivery replaces its existing card without another alert.
     renotify: !payload.notificationId,
@@ -317,15 +349,17 @@ self.addEventListener('message', (event) => {
       self.skipWaiting();
       break;
 
-    case 'CACHE_URLS':
-      if (Array.isArray(event.data.urls)) {
+    case 'CACHE_URLS': {
+      const urls = filterCacheableUrls(event.data.urls);
+      if (urls.length > 0) {
         event.waitUntil(
           caches.open(RUNTIME_CACHE).then((cache) => {
-            return cache.addAll(event.data.urls);
+            return cache.addAll(urls);
           })
         );
       }
       break;
+    }
 
     case 'CLEAR_CACHE':
       event.waitUntil(

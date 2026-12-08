@@ -24,8 +24,18 @@ final class SottoAppModel: ObservableObject {
     @Published private(set) var agentUsageFailed = false
     @Published var classGenerationOperations: [String: SottoLoadingOperation] = [:]
     @Published var classGenerationErrors: [String: String] = [:]
-    @Published var errorMessage: String?
-    @Published var courseRefreshError: String?
+    @Published var errorMessage: String? {
+        didSet {
+            isLocalNetworkDeniedError = false
+        }
+    }
+    @Published private(set) var isLocalNetworkDeniedError = false
+    @Published var courseRefreshError: String? {
+        didSet {
+            isCourseRefreshLocalNetworkDenied = false
+        }
+    }
+    @Published private(set) var isCourseRefreshLocalNetworkDenied = false
     @Published var showingPlay = false
     lazy var play = PlayCoordinator(model: self, session: session, store: playStore)
     var courseRefreshTasks: [SottoLearnerIdentity: SottoCourseRefreshRequest] = [:]
@@ -714,6 +724,26 @@ final class SottoAppModel: ObservableObject {
             throw SottoAPIError.message("Pair this device before playing episode audio.")
         }
         return try await client.fetchEpisode(episodeId: episodeId)
+    }
+
+    func clearError() {
+        errorMessage = nil
+    }
+
+    func setError(_ message: String, localNetworkDenied: Bool = false) {
+        errorMessage = message
+        isLocalNetworkDeniedError = localNetworkDenied
+    }
+
+    func setCourseRefreshError(_ message: String, localNetworkDenied: Bool = false) {
+        courseRefreshError = message
+        isCourseRefreshLocalNetworkDenied = localNetworkDenied
+    }
+
+    func makeEphemeralSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = session.configuration.protocolClasses
+        return URLSession(configuration: config)
     }
 
     func makeClient(usesSelectedProfile: Bool = true) -> SottoAPIClient? {

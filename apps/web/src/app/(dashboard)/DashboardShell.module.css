@@ -65,6 +65,11 @@
   animation: slideUp 200ms ease;
 }
 
+.contentWithPlayer {
+  /* body[data-mini-player] already reserves --mini-player-height + safe-area-inset-bottom */
+  padding-bottom: calc(var(--spacing-lg) + 64px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .content {
     animation: none;

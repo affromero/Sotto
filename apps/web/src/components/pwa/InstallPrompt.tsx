@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { isStandaloneDisplayMode } from './standalone';
 import styles from './InstallPrompt.module.css';
 
 /** Minimal shape of the non-standard beforeinstallprompt event. */
@@ -22,8 +23,14 @@ export function InstallPrompt() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (window.matchMedia('(display-mode: standalone)').matches) return;
-    if (localStorage.getItem(DISMISS_KEY)) return;
+    if (isStandaloneDisplayMode()) return;
+    let dismissed = false;
+    try {
+      dismissed = Boolean(localStorage.getItem(DISMISS_KEY));
+    } catch {
+      // ignore storage failures (private mode or restricted WebView)
+    }
+    if (dismissed) return;
 
     const onPrompt = (event: Event) => {
       event.preventDefault();

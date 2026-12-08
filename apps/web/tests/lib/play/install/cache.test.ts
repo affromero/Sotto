@@ -88,4 +88,79 @@ describe('installed game privacy', () => {
       '/manifest.json',
     ]);
   });
+
+  it('restricts CACHE_URLS messages to same-origin static assets', async () => {
+    type MessageEvent = {
+      data?: { type?: string; urls?: unknown };
+      waitUntil: (promise: Promise<unknown>) => void;
+    };
+    const handlers = new Map<string, (event: MessageEvent) => void>();
+    const openedCaches: string[] = [];
+    const cachedBatches: string[][] = [];
+    runInNewContext(await readFile('public/sw.js', 'utf8'), {
+      URL,
+      self: {
+        location: { origin: 'https://sotto.example' },
+        addEventListener: (name: string, handler: (event: MessageEvent) => void) =>
+          handlers.set(name, handler),
+      },
+      caches: {
+        open: async (name: string) => {
+          openedCaches.push(name);
+          return {
+            addAll: async (urls: string[]) => {
+              cachedBatches.push(urls);
+            },
+          };
+        },
+      },
+    });
+
+    const send = async (urls: unknown) => {
+      let pending: Promise<unknown> = Promise.resolve();
+      handlers.get('message')!({
+        data: { type: 'CACHE_URLS', urls },
+        waitUntil: (promise) => {
+          pending = promise;
+        },
+      });
+      await pending;
+    };
+
+    await send([
+      '/api/v1/profiles',
+      '/api/v1/play/rooms/private',
+      '/learn',
+      '/play/rooms/private',
+      'https://user:pass@sotto.example/manifest.json',
+      'https://evil.example/manifest.json',
+      'http://[invalid',
+      '',
+      42,
+    ]);
+    expect(openedCaches).toEqual([]);
+    expect(cachedBatches).toEqual([]);
+
+    await send([
+      '/manifest.json',
+      '/manifest.json#duplicate',
+      'https://sotto.example/manifest.json',
+      '/brand/sotto-mark.svg',
+      'https://sotto.example/icon-192.png',
+      '/_next/static/chunks/app.js',
+      '/api/v1/courses',
+      '/dashboard',
+      'https://user:pass@sotto.example/icon-192.png',
+      'https://evil.example/icon-192.png',
+    ]);
+    expect(openedCaches).toEqual(['sotto-runtime-v4']);
+    expect(cachedBatches).toEqual([
+      [
+        'https://sotto.example/manifest.json',
+        'https://sotto.example/brand/sotto-mark.svg',
+        'https://sotto.example/icon-192.png',
+        'https://sotto.example/_next/static/chunks/app.js',
+      ],
+    ]);
+  });
 });

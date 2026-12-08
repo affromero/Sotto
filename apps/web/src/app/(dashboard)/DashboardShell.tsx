@@ -36,7 +36,11 @@ export function DashboardShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pushDismissed, setPushDismissed] = useState(() => {
     if (typeof window === 'undefined') return true;
-    return localStorage.getItem('sotto:push-prompt-dismissed') === 'true';
+    try {
+      return localStorage.getItem('sotto:push-prompt-dismissed') === 'true';
+    } catch {
+      return false;
+    }
   });
   const player = usePlayer();
   const hasActivePlayer = !!player.episodeId;
@@ -72,18 +76,29 @@ export function DashboardShell({
             </div>
           </header>
 
-          <div key={pathname} className={styles.content}>
+          <div
+            key={pathname}
+            className={`${styles.content} ${hasActivePlayer ? styles.contentWithPlayer : ''}`}
+          >
             {pushState === 'prompt' && !pushDismissed && (
               <PushPrompt
                 onEnable={async () => {
                   const ok = await subscribe();
                   if (ok) {
-                    localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                    try {
+                      localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                    } catch {
+                      // ignore storage failures (private mode or restricted WebView)
+                    }
                     setPushDismissed(true);
                   }
                 }}
                 onDismiss={() => {
-                  localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                  try {
+                    localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                  } catch {
+                    // ignore storage failures (private mode or restricted WebView)
+                  }
                   setPushDismissed(true);
                 }}
               />

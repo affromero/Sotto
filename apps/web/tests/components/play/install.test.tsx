@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => {
   return { usePathname: () => navigation.pathname, useRouter: () => router };
 });
 const unavailable = { ios: null, androidStore: null, androidApk: null };
-const browserProperties = ['serviceWorker', 'maxTouchPoints'].map((name) => ({
+const browserProperties = ['serviceWorker', 'maxTouchPoints', 'standalone'].map((name) => ({
   name,
   descriptor: Object.getOwnPropertyDescriptor(navigator, name),
 }));
@@ -200,5 +200,54 @@ describe('installation and invitation return', () => {
     render(<MobileNav currentPath="/play/rooms/game" hasActivePlayer />);
     expect(screen.getByRole('link', { name: 'Play' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Learn' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('recognizes iOS Safari navigator.standalone across install UI and invitation return', async () => {
+    Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
+    rememberPlayInvitation({ version: 1, serverUrl: location.origin, code: 'ABCDEFGH2345' });
+
+    render(
+      <>
+        <PlayInstallOptions distribution={unavailable} error={null} />
+        <PlayInvitationReturn />
+        <InstallPrompt />
+      </>
+    );
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/installed web app/);
+    await waitFor(() =>
+      expect(navigation.destinations).toEqual(['/play/join?v=1&code=ABCDEFGH2345'])
+    );
+
+    const offered = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: async () => {},
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    });
+    act(() => {
+      window.dispatchEvent(offered);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Install Sotto' })).not.toBeInTheDocument();
+  });
+
+  it('keeps InstallPrompt working when localStorage throws SecurityError', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked in private mode', 'SecurityError');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked in private mode', 'SecurityError');
+    });
+
+    render(<InstallPrompt />);
+    const offered = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: async () => {},
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    });
+    act(() => {
+      window.dispatchEvent(offered);
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Install Sotto' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByRole('dialog', { name: 'Install Sotto' })).not.toBeInTheDocument();
   });
 });

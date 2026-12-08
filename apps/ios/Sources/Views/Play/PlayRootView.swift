@@ -1,7 +1,9 @@
 import SwiftUI
+import UIKit
 
 struct PlayRootView: View {
     @EnvironmentObject private var model: SottoAppModel
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sottoLayout) private var layout
     @ObservedObject var coordinator: PlayCoordinator
@@ -15,7 +17,21 @@ struct PlayRootView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let error = coordinator.error {
-                        Text(error).foregroundStyle(SottoTheme.rose).accessibilityAddTraits(.updatesFrequently)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(error)
+                                .foregroundStyle(SottoTheme.rose)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.updatesFrequently)
+                            if coordinator.isLocalNetworkDeniedError {
+                                Button("Open Settings") {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                                        openURL(url)
+                                    }
+                                }
+                                .buttonStyle(SottoSecondaryButtonStyle())
+                                .accessibilityIdentifier("play.openSettings")
+                            }
+                        }
                     }
                     if let notice = coordinator.notice { Text(notice).foregroundStyle(SottoTheme.success) }
                     if coordinator.accessRevoked {

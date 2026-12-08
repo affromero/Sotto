@@ -34,10 +34,18 @@
   }
 }
 
-.small { max-width: 400px; }
-.medium { max-width: 560px; }
-.large { max-width: 720px; }
-.xlarge { max-width: 960px; }
+.small {
+  max-width: 400px;
+}
+.medium {
+  max-width: 560px;
+}
+.large {
+  max-width: 720px;
+}
+.xlarge {
+  max-width: 960px;
+}
 
 .header {
   display: flex;
@@ -61,7 +69,9 @@
   border-radius: var(--radius-lg);
   color: var(--color-text-tertiary);
   cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .closeBtn:hover {
@@ -71,4 +81,11 @@
 
 .body {
   padding: var(--spacing-lg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .modal {
+    animation: none;
+  }
 }
