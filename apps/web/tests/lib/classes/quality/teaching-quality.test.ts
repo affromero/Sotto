@@ -217,9 +217,11 @@ describe('intro teaching gate', () => {
       expect(roleSystem).toContain(
         'Comprehensibility does not excuse genuine grammatical or collocational errors'
       );
-      expect(roleSystem).toContain(
-        'For a supported wording criticism, use reason to identify the violated constraint or unresolved reading'
-      );
+      if (roleSystem.includes('Teaching review role: adjudicator.')) {
+        expect(roleSystem).toContain(
+          'For a supported wording criticism, use reason to identify the violated constraint or unresolved reading'
+        );
+      }
       expect(roleSystem).toContain(
         'compare their complete meanings, including event time and completion, modality, agency, negation and scope'
       );

@@ -1240,17 +1240,19 @@ model Course {
 }
 
 model ClassPreparationAgentCall {
-  courseId   String
-  rootId     String
-  requestKey String
-  operationId String
+  courseId       String
+  rootId         String
+  requestKey     String
+  stage          String   @default("setup")
+  operationId    String
   accountBinding String
-  response   Json?
-  createdAt  DateTime @default(now())
-  course     Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  response       Json?
+  createdAt      DateTime @default(now())
+  course         Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@id([courseId, rootId, requestKey])
   @@index([courseId, createdAt])
+  @@index([courseId, rootId, stage])
 }
 
 // Snapshot of the adaptive placement test that assigned a course's start level.

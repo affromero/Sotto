@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { CapturedLearningAi } from '../../learning-ai';
 import type { AIProvider } from '../../providers/ai';
 import { requestTeachingReview, type TeachingLessonContext } from './teaching-source/request';
+import { genericTeachingReviewVariables } from './teaching-source/prompt-fragments';
 import { corroborateTeachingAdjudicator } from './teaching-source/novel-findings';
 import {
   SectionQualityError,
@@ -44,8 +45,8 @@ import {
   type TeachingReviewPacket as IntroReviewPacket,
 } from './teaching-review-protocol';
 import {
+  aggregateIntroFeedback,
   buildIntroAuditItems,
-  formatIntroAuditAddress,
   introAuditAddressKey,
   introAuditEvidence,
   introReviewContext,
@@ -125,9 +126,13 @@ type PriorIntroReview = {
 
 const priorIntroReviews = new WeakMap<TeachingQualityRejectionError, PriorIntroReview>();
 const supportedReadingPassageFailures = new WeakSet<TeachingQualityRejectionError>();
+const readingPassageTextFailures = new WeakSet<TeachingQualityRejectionError>();
 
 export function hasSupportedReadingPassageFailure(error: TeachingQualityRejectionError) {
   return supportedReadingPassageFailures.has(error);
+}
+export function hasReadingPassageTextFailure(error: TeachingQualityRejectionError) {
+  return supportedReadingPassageFailures.has(error) || readingPassageTextFailures.has(error);
 }
 const issuedTeachingFailures = new WeakMap<
   TeachingQualityRejectionError,
@@ -605,6 +610,10 @@ export async function reviewTeachingContent(options: {
         : options.kind === 'listening'
           ? 'class/review-listening-teaching-content.md'
           : 'class/review-teaching-content.md';
+      const genericKind =
+        teachingPrompt === 'class/review-teaching-content.md'
+          ? (options.kind as 'teaching' | 'explanations' | 'writing' | 'speaking' | 'vocabulary')
+          : undefined;
       const aggregate: z.infer<typeof teachingQualityAggregateVerdictSchema>['items'] = [];
       for (let offset = 0; offset < reviewedItems.length; offset += 5) {
         const batch = reviewedItems.slice(offset, offset + 5);
@@ -632,6 +641,9 @@ export async function reviewTeachingContent(options: {
             jsonSchema: criticSchema,
             variables: {
               ...reviewVariables,
+              ...(genericKind
+                ? genericTeachingReviewVariables(genericKind, 'critic', options.exerciseMode)
+                : {}),
               TEACHING_REVIEW_ROLE: 'critic',
               OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
                 options.ai.provider,
@@ -678,6 +690,9 @@ export async function reviewTeachingContent(options: {
             jsonSchema: adjudicatorSchema,
             variables: {
               ...reviewVariables,
+              ...(genericKind
+                ? genericTeachingReviewVariables(genericKind, 'adjudicator', options.exerciseMode)
+                : {}),
               TEACHING_REVIEW_ROLE: 'adjudicator',
               OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
                 options.ai.provider,
@@ -807,6 +822,15 @@ export async function reviewTeachingContent(options: {
         )
       )
         supportedReadingPassageFailures.add(rejection);
+      if (
+        reading &&
+        genericPackets.some((packet) =>
+          packet.adjudicator.items.some((item) =>
+            item.findings.some((finding) => finding.fieldPath[0] === 'passageText')
+          )
+        )
+      )
+        readingPassageTextFailures.add(rejection);
       if (!introAudit)
         issuedTeachingFailures.set(rejection, {
           kind: options.kind,
@@ -872,29 +896,6 @@ export async function reviewTeachingContent(options: {
     retainReviewerProtocolEvidence(error, protocolEvidence);
     throw error;
   }
-}
-
-function aggregateIntroFeedback(
-  rejected: Array<{ index: number; feedback: string[] }>,
-  reviewedItems: readonly unknown[],
-  teachingFailure: TeachingFailure
-): Array<{ index: number; feedback: string[] }> {
-  const grouped = new Map<string, string[]>();
-  for (const { index, feedback: details } of rejected) {
-    const item = reviewedItems[index] as IntroAuditItem | undefined;
-    if (!item) throw new ReviewerProtocolError(teachingFailure);
-    const field = item.address.field;
-    const detail = `${formatIntroAuditAddress(item.address)}: ${details.join(' ')}`;
-    const entries = grouped.get(field) ?? [];
-    entries.push(detail);
-    grouped.set(field, entries);
-  }
-  return [
-    {
-      index: 0,
-      feedback: [...grouped].map(([field, entries]) => `${field}: ${entries.join(' ')}`),
-    },
-  ];
 }
 
 function takePriorIntroReview(

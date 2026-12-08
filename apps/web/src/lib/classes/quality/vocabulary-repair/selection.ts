@@ -45,6 +45,31 @@ export function selectVocabularyRepair(
   return { questions: structuredClone(questions), targetOrder: [...targetOrder], rejectedTargets };
 }
 
+/** Select rejected vocabulary targets from jointly approved target indices when no global defect exists. */
+export function selectVocabularyRepairFromApproved(
+  questions: GeneratedQuestion[],
+  targetOrder: number[],
+  approvedTargets: ReadonlySet<number>,
+  hasGlobalBlindDefect: boolean,
+  structuralTargets: readonly number[] = []
+): VocabularyRepairSelection | undefined {
+  if (
+    hasGlobalBlindDefect ||
+    questions.length !== targetOrder.length ||
+    new Set(targetOrder).size !== questions.length ||
+    targetOrder.some(
+      (index) => !Number.isInteger(index) || index < 0 || index >= questions.length
+    ) ||
+    structuralTargets.some((index) => !targetOrder.includes(index))
+  )
+    return undefined;
+  const rejectedTargets = targetOrder.filter(
+    (target) => !approvedTargets.has(target) || structuralTargets.includes(target)
+  );
+  if (!rejectedTargets.length || rejectedTargets.length === questions.length) return undefined;
+  return { questions: structuredClone(questions), targetOrder: [...targetOrder], rejectedTargets };
+}
+
 export function mergeVocabularyRepair(
   selection: VocabularyRepairSelection,
   replacements: GeneratedQuestion[],

@@ -39,14 +39,17 @@ import {
   readLearningFailure,
   writeLearningFailure,
   learningFailureReason,
+  isLearningQualityFailure,
   isLearningSubscriptionFailure,
   type LearningFailure,
 } from './quality/teaching-failure-store';
 import {
   capturePreparationSubscriptionAccount,
   clearPreparationAgentCalls,
-  hasResumablePreparationAgentCalls,
+  retainCompletedStageAgentCalls,
 } from './preparation/agent-call-receipts';
+import { canResumeClassPreparation } from './preparation/resume';
+import type { PreparationStage } from './preparation/usage';
 import {
   admitPreparation,
   cancelPreparation,
@@ -70,20 +73,6 @@ export {
   classPreparationStore,
   validateClassPreparation,
 } from './preparation/runtime';
-
-async function canResumeSubscriptionPreparation(
-  database: Prisma.TransactionClient,
-  operation: ClassPreparation
-) {
-  if (
-    operation.status !== 'FAILED' ||
-    operation.failure !== 'generation_failed' ||
-    !(await hasResumablePreparationAgentCalls(database, operation))
-  )
-    return false;
-  const failure = await readLearningFailure(database, operation);
-  return failure !== null && isLearningSubscriptionFailure(failure);
-}
 
 /** The operation and outbox record commit before callers receive an accepted response. */
 export async function requestClassPreparation(
@@ -126,7 +115,7 @@ export async function requestClassPreparation(
         );
         if (
           actor.userId !== operation.userId ||
-          !(await canResumeSubscriptionPreparation(database, operation))
+          !(await canResumeClassPreparation(database, operation))
         )
           throw new PreparationConflictError(
             'This preparation has no verified model work to resume.'
@@ -246,8 +235,7 @@ export async function requestClassPreparation(
         input.resumeOperationId &&
         (current?.id !== input.resumeOperationId ||
           !isDeepStrictEqual(current.selection, selection) ||
-          !(await hasResumablePreparationAgentCalls(database, current, resumeBinding)) ||
-          !(await canResumeSubscriptionPreparation(database, current)))
+          !(await canResumeClassPreparation(database, current, { binding: resumeBinding })))
       )
         throw new PreparationConflictError('The saved preparation changed. Refresh its status.');
       if (
@@ -308,8 +296,7 @@ export async function requestClassPreparation(
       if (
         input.resumeOperationId &&
         (!resumed ||
-          !(await hasResumablePreparationAgentCalls(database, resumed, resumeBinding)) ||
-          !(await canResumeSubscriptionPreparation(database, resumed)) ||
+          !(await canResumeClassPreparation(database, resumed, { binding: resumeBinding })) ||
           !isDeepStrictEqual(resumed.selection, selection) ||
           resumed.subscriptionReservePercent !== input.subscriptionReservePercent)
       )
@@ -725,10 +712,9 @@ export async function readPreparationActivity(
           privateFailure.stages?.find((stage) => stage.subscriptionPause?.resetAt)
             ?.subscriptionPause?.resetAt)
         : undefined;
-      const canResume =
-        privateFailure && isLearningSubscriptionFailure(privateFailure)
-          ? await hasResumablePreparationAgentCalls(database, operation)
-          : false;
+      const canResume = privateFailure
+        ? await canResumeClassPreparation(database, operation, { failure: privateFailure })
+        : false;
       return {
         operationId: operation.id,
         status: operation.status,
@@ -882,7 +868,8 @@ export async function recordClassPreparationFailure(
   fingerprint: string,
   uncertain: boolean,
   failure: 'generation_failed' | 'source_unreadable' = 'generation_failed',
-  diagnostic?: LearningFailure
+  diagnostic?: LearningFailure,
+  completedStages?: readonly PreparationStage[]
 ) {
   const admitted = await validateClassPreparation(database, operation.courseId, operation.id, true);
   if (admitted.status === 'COMPLETED') return;
@@ -912,8 +899,22 @@ export async function recordClassPreparationFailure(
       (uncertain && failed.status === 'UNRESOLVED'))
   )
     await writeLearningFailure(database, failed, fingerprint, diagnostic);
-  if (!uncertain && (!diagnostic || !isLearningSubscriptionFailure(diagnostic)))
-    await clearPreparationAgentCalls(database, failed);
+  if (!uncertain) {
+    if (diagnostic && isLearningSubscriptionFailure(diagnostic)) {
+      // Keep completed subscription receipts so the learner can resume after quota resets.
+    } else if (
+      failed.status === 'FAILED' &&
+      failed.failure === 'generation_failed' &&
+      !failed.intent &&
+      diagnostic &&
+      isLearningQualityFailure(diagnostic) &&
+      completedStages?.length
+    ) {
+      await retainCompletedStageAgentCalls(database, failed, completedStages);
+    } else {
+      await clearPreparationAgentCalls(database, failed);
+    }
+  }
   if (
     !uncertain &&
     !(failed.intent?.kind === 'REPAIR' && failed.intent.skills.includes('SPEAKING'))

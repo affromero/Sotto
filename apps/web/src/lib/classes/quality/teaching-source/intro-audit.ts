@@ -2,6 +2,7 @@ import {
   ReviewerProtocolError,
   type TeachingReviewPacket as IntroReviewPacket,
 } from '../teaching-review-protocol';
+import type { TeachingFailure } from '../teaching-failure';
 
 export type IntroAuditAddress =
   | { field: 'purpose' | 'about' | 'visuals' }
@@ -12,7 +13,7 @@ export type IntroAuditItem = {
   fields: Record<string, unknown>;
 };
 
-export function formatIntroAuditAddress(address: IntroAuditAddress): string {
+function formatIntroAuditAddress(address: IntroAuditAddress): string {
   return 'index' in address ? `${address.field}[${address.index}]` : address.field;
 }
 
@@ -100,6 +101,29 @@ export function introAuditEvidence(audit: IntroAudit) {
       introContext: audit.introContext,
       addresses: audit.items.map(({ address }) => address),
       reviewPackets: audit.reviewPackets,
+    },
+  ];
+}
+
+export function aggregateIntroFeedback(
+  rejected: Array<{ index: number; feedback: string[] }>,
+  reviewedItems: readonly unknown[],
+  teachingFailure: TeachingFailure
+): Array<{ index: number; feedback: string[] }> {
+  const grouped = new Map<string, string[]>();
+  for (const { index, feedback: details } of rejected) {
+    const item = reviewedItems[index] as IntroAuditItem | undefined;
+    if (!item) throw new ReviewerProtocolError(teachingFailure);
+    const field = item.address.field;
+    const detail = `${formatIntroAuditAddress(item.address)}: ${details.join(' ')}`;
+    const entries = grouped.get(field) ?? [];
+    entries.push(detail);
+    grouped.set(field, entries);
+  }
+  return [
+    {
+      index: 0,
+      feedback: [...grouped].map(([field, entries]) => `${field}: ${entries.join(' ')}`),
     },
   ];
 }
