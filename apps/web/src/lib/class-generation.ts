@@ -42,6 +42,7 @@ import {
 } from './classes/quality/vocabulary-repair/coverage';
 import { classLanguagePolicy } from './classes/class-language-policy';
 import { createSectionReviewAuthority } from './classes/quality/section-review/section-review-proof';
+import { sectionQuizRequirements } from './classes/quality/section-repair/prompt-fragments';
 import {
   isInitialA1ExerciseReview,
   prerequisiteReviewTeaching,
@@ -331,7 +332,11 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
     new Set(vocabularyLemmas).size !== vocabularyLemmas.length
   )
     throw new Error('Vocabulary review requires distinct, nonempty, unpadded target lemmas.');
-  const skill = p.vocabularyReview ? 'vocabulary' : p.skill.toLowerCase();
+  const skill: 'grammar' | 'reading' | 'vocabulary' = p.vocabularyReview
+    ? 'vocabulary'
+    : p.skill === 'READING'
+      ? 'reading'
+      : 'grammar';
   const requireTaskContext = skill === 'grammar' || skill === 'vocabulary';
   const allVocabularyTargets = vocabularyLemmas.map((_, index) => index);
   let activeVocabularyTargets = allVocabularyTargets;
@@ -379,6 +384,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
                   : (sectionRepair?.rejectedIndices.length ?? count)
               ),
               SKILL: skill,
+              SKILL_REQUIREMENTS: sectionQuizRequirements(skill),
               LEVEL: p.level,
               NATIVE: p.nativeLang,
               TARGET: p.targetLang,
@@ -415,7 +421,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
             (vocabularyRepair
               ? `\nGenerate only the requested original target indices ${JSON.stringify(activeVocabularyTargets)}. Other questions are preserved by the application and must not be returned. The complete merged set will be independently reviewed again.`
               : sectionRepair
-                ? `\nGenerate only the requested original question indices ${JSON.stringify(sectionRepair.rejectedIndices)} using the questionIndex field.${sectionRepair.passageText !== undefined ? ' Keep passage empty; the approved reading passage is preserved by the application.' : ''} Other questions are preserved by the application and must not be returned. The complete merged set will be independently reviewed again.`
+                ? `\nGenerate only the requested original question indices ${JSON.stringify(sectionRepair.rejectedIndices)} using the questionIndex field.${sectionRepair.passageText !== undefined ? ' Keep passage empty; the approved reading passage is preserved by the application.' : ''} Other questions are preserved by the application and must not be returned. Do not duplicate any preserved question's sentence, scenario, or tested item. The complete merged set will be independently reviewed again.`
                 : ''),
         };
 

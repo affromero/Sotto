@@ -34,6 +34,8 @@ export interface AdminPreparationFailureRecord {
   failure: ClassPreparation['failure'];
   aiProvider: string;
   aiModel: string;
+  reviewMode: ClassPreparation['reviewMode'] | 'thorough';
+  reviewEffort: ClassPreparation['reviewEffort'] | null;
   updatedAt: string;
   createdAt: string;
   canResume: boolean;
@@ -185,6 +187,8 @@ export async function listAdminPreparationFailures(
       failure: operation.failure,
       aiProvider: operation.selection.provider,
       aiModel: operation.selection.model,
+      reviewMode: operation.reviewMode ?? 'thorough',
+      reviewEffort: operation.reviewEffort ?? null,
       updatedAt: new Date(operation.updatedAt).toISOString(),
       createdAt: new Date(operation.createdAt).toISOString(),
       canResume,

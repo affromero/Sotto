@@ -4,6 +4,14 @@ type GenericTeachingReviewKind =
   'teaching' | 'explanations' | 'writing' | 'speaking' | 'vocabulary';
 type GenericTeachingReviewRole = 'critic' | 'adjudicator';
 
+export function introReviewRoleInstructions(role: GenericTeachingReviewRole): string {
+  return loadPrompt(`class/intro-review/role-${role}.md`).trim();
+}
+
+export function readingReviewRoleInstructions(role: GenericTeachingReviewRole): string {
+  return loadPrompt(`class/reading-review/role-${role}.md`).trim();
+}
+
 function kindFragmentPath(
   kind: GenericTeachingReviewKind,
   exerciseMode?: 'vocabulary_recall'

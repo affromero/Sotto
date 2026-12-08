@@ -21,6 +21,8 @@ import {
   authenticReviewerProtocolEvidence,
   captureReviewerProtocolEvidence,
 } from '../private-protocol-evidence';
+import { currentClassPreparationReviewEffort } from '../../preparation/usage';
+import { applyPreparationReviewEffort } from '../../preparation/review-policy';
 
 export interface TeachingLessonContext {
   title: string;
@@ -120,6 +122,12 @@ export async function requestTeachingReview(options: {
     )
   )
     throw new ReviewerProtocolError();
+  const aiOptions = await capturedLearningAiOptions(options.ai);
+  const reviewModel = applyPreparationReviewEffort(
+    options.ai.model,
+    options.ai.provider,
+    currentClassPreparationReviewEffort()
+  );
   const response = await options.provider.generateResponse(
     loadAndRender(options.prompt, options.variables) +
       (options.lessonContext
@@ -148,7 +156,8 @@ export async function requestTeachingReview(options: {
       },
     ],
     {
-      ...(await capturedLearningAiOptions(options.ai)),
+      ...aiOptions,
+      model: reviewModel,
       maxTokens: options.maxTokens ?? 2048,
       temperature: 0,
       jsonSchema: options.jsonSchema,
@@ -156,7 +165,7 @@ export async function requestTeachingReview(options: {
   );
   await logUsage({
     service: options.ai.provider,
-    model: response.model,
+    model: response.model || reviewModel,
     category: 'class-teaching-review',
     inputTokens: response.inputTokens,
     outputTokens: response.outputTokens,

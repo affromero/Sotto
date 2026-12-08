@@ -49,6 +49,11 @@ import {
   retainCompletedStageAgentCalls,
 } from './preparation/agent-call-receipts';
 import { canResumeClassPreparation } from './preparation/resume';
+import {
+  normalizePreparationReviewMode,
+  type PreparationReviewEffort,
+  type PreparationReviewMode,
+} from './preparation/review-policy';
 import type { PreparationStage } from './preparation/usage';
 import {
   admitPreparation,
@@ -91,6 +96,8 @@ export async function requestClassPreparation(
     availableAt?: number;
     maxProviderRequests?: number;
     subscriptionReservePercent?: number;
+    reviewMode?: PreparationReviewMode;
+    reviewEffort?: PreparationReviewEffort;
     resumeOperationId?: string;
     deferAudio?: boolean;
     timeZone?: string;
@@ -99,9 +106,16 @@ export async function requestClassPreparation(
 ): Promise<ClassPreparation> {
   let resumeBinding: string | undefined;
   if (input.resumeOperationId) {
-    if (input.intent || input.sourceUrl || input.topic || input.expectedPreviousPreparation)
+    if (
+      input.intent ||
+      input.sourceUrl ||
+      input.topic ||
+      input.expectedPreviousPreparation ||
+      input.reviewMode !== undefined ||
+      input.reviewEffort !== undefined
+    )
       throw new PreparationConflictError(
-        'Resume the saved preparation without adding a new source.'
+        'Resume the saved preparation without changing its source or review settings.'
       );
     const previous = await sottoTransaction(
       prisma,
@@ -140,8 +154,11 @@ export async function requestClassPreparation(
       deferAudio: previous.operation.deferAudio,
       maxProviderRequests: previous.operation.maxProviderRequests ?? undefined,
       subscriptionReservePercent: previous.operation.subscriptionReservePercent,
+      reviewMode: previous.operation.reviewMode,
+      reviewEffort: previous.operation.reviewEffort,
     };
   }
+  const normalizedReviewMode = normalizePreparationReviewMode(input.reviewMode);
   const now = Date.now();
   const { availableAt, budgeted, maxProviderRequests, timeZone } = validatePreparationSchedule(
     input,
@@ -168,6 +185,10 @@ export async function requestClassPreparation(
   )
     throw new PreparationConflictError(
       'Choose an explicit local Codex or Claude Code subscription model to use the reserve.'
+    );
+  if (input.reviewEffort !== undefined && ai.provider !== 'codex' && ai.provider !== 'claude-code')
+    throw new PreparationConflictError(
+      'Review effort applies only to Codex and Claude Code models.'
     );
   const moderationCredential = await captureLearningModerationCredential(execution);
   if (budgeted && (ai.provider === 'codex' || (ai.provider === 'claude-code' && !ai.isolatedImage)))
@@ -298,7 +319,9 @@ export async function requestClassPreparation(
         (!resumed ||
           !(await canResumeClassPreparation(database, resumed, { binding: resumeBinding })) ||
           !isDeepStrictEqual(resumed.selection, selection) ||
-          resumed.subscriptionReservePercent !== input.subscriptionReservePercent)
+          resumed.subscriptionReservePercent !== input.subscriptionReservePercent ||
+          normalizePreparationReviewMode(resumed.reviewMode) !== normalizedReviewMode ||
+          resumed.reviewEffort !== input.reviewEffort)
       )
         throw new PreparationConflictError(
           'The original class settings or saved model work changed.'
@@ -488,6 +511,8 @@ export async function requestClassPreparation(
         ...(input.subscriptionReservePercent === undefined
           ? {}
           : { subscriptionReservePercent: input.subscriptionReservePercent }),
+        ...(normalizedReviewMode === undefined ? {} : { reviewMode: normalizedReviewMode }),
+        ...(input.reviewEffort === undefined ? {} : { reviewEffort: input.reviewEffort }),
         ...(resumed
           ? { subscriptionReplayRoot: resumed.subscriptionReplayRoot ?? resumed.id }
           : {}),

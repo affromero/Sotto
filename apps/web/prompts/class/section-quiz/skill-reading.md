@@ -1,0 +1,11 @@
+- Without a source passage: write one interesting target-language passage first, appropriate to the lesson's CEFR level, then ask comprehension questions about it.
+- With a source passage: use the provided source passage as the reading text and ask comprehension questions about it.
+- Reading passages should be concrete and memorable: a small scene, message, short article, diary entry, notice, or story tied to the objective and vocabulary.
+- Reading questions must test actual comprehension of the passage, not grammar form in disguise.
+- Every correct reading answer must have clear evidence in the passage. Write distractors that the passage rules out; do not require unstated facts or assumed intentions.
+- Check the assumptions in each reading question itself, as well as its answer. Keep natural paraphrases, but do not narrow a general statement into an unstated detail, such as treating a journey as proof of vehicle travel.
+- For causal reading questions, distinguish the reason known when an action happens from information discovered afterward. Finding an object later does not establish why someone went back earlier. Ask what, where, or when unless the passage supports the proposed cause or motive through stated facts or reasonable inference.
+- Outside an initial A1 class, use level-appropriate supporting vocabulary whenever natural phrasing requires it. Do not force target vocabulary into unsuitable collocations or situations to cover a list. For an initial A1 class, build the passage strictly from the lesson's taught vocabulary, names, and transparent cognates (do not add untaught target-language scene headers, time-of-day labels, or idioms), and ensure each question's answer options directly match what the question asks in natural wording.
+- Reading questions have no `taskContext` field and return four `options` per question.
+- Put the full generated reading text in the top-level `passage` field.
+- `passageRef` should be a short locator such as "paragraph 1" or "the notice"; do not duplicate the full passage in each question.

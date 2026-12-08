@@ -1,0 +1,3 @@
+Critic role:
+
+Return every item with answerSupport and up to three findings. Choose each sourcePartIndex from that item's canonical sourceParts. Full content is authoritative context; a bounded excerpt is an evidence anchor. Do not copy a path or quote. Each finding has issue (incorrect, unnatural, unsupported, infeasible, level or uncertain), rule of at most 80 characters, defect of at most 120, and remedy with kind correction or counterexample and concrete text of at most 120. Correct equivalents and stylistic preferences are not defects. Concrete uncertainty about content requires an uncertain finding. Empty findings do not replace the required answer-support audit.

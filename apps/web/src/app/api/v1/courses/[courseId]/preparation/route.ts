@@ -11,6 +11,10 @@ import {
 } from '@/lib/classes/preparation';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
 import {
+  preparationReviewEffortSchema,
+  preparationReviewModeSchema,
+} from '@/lib/classes/preparation/review-policy';
+import {
   ProviderCreditsExhaustedError,
   speechCreditsMessage,
 } from '@/lib/providers/shared/speech-availability';
@@ -34,6 +38,8 @@ const scheduledPreparation = z
       }, 'Choose a valid time zone.'),
     maxProviderRequests: z.number().int().min(1).max(256),
     deferAudio: z.literal(true),
+    reviewMode: preparationReviewModeSchema.optional(),
+    reviewEffort: preparationReviewEffortSchema.optional(),
   })
   .strict();
 
