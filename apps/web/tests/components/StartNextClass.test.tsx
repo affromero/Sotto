@@ -530,4 +530,53 @@ describe('StartNextClass', () => {
       headers: { 'x-sotto-expected-profile-id': 'learner' },
     });
   });
+
+  it('sends selected balanced review mode and review effort when starting a class', async () => {
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/v1/courses/course-1/next-class' && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          status: 202,
+          json: async () => ({ started: true, operationId: 'op-review-opts', status: 'QUEUED' }),
+        } as Response);
+      }
+      if (url === '/api/v1/courses/course-1/generation') {
+        return Promise.resolve(
+          jsonResponse({
+            status: 'IDLE',
+            classId: null,
+            lessonTitle: null,
+            stage: '',
+            detail: '',
+            progress: 0,
+            currentStep: 0,
+            totalSteps: 6,
+            elapsedSeconds: null,
+          })
+        );
+      }
+      return Promise.resolve({ ok: false, json: async () => ({}) } as Response);
+    });
+
+    render(<StartNextClass profileId="learner" courseId="course-1" activeClassId={null} />);
+    await screen.findByText('No class is being prepared.');
+
+    fireEvent.click(screen.getByText('Review options'));
+    fireEvent.change(screen.getByLabelText('Review rigor'), { target: { value: 'balanced' } });
+    fireEvent.change(screen.getByLabelText('Review reasoning effort'), {
+      target: { value: 'low' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /take a class at this level/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/courses/course-1/next-class',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ reviewMode: 'balanced', reviewEffort: 'low' }),
+        })
+      );
+    });
+  });
 });

@@ -38,22 +38,6 @@ Example meaning policy:
 
 Authored explanations in meanings, notes, tips and about text use grammatical prose. Exact target aliases keep their target wording without a separate explanatory requirement. Clearly quote a cited word or infinitive phrase when it is discussed; the surrounding explanation must be grammatical. A clearly labelled study notation may be a fragment. Apply the same grammatical precision to shortened visual claims as to prose. A visual example presented as complete must retain its required verb complements; labelled study notation may mark omitted slots.
 
-Critic role:
-
-Inspect every assigned field independently against the trusted lesson context and policies. Return each index with `findings`, using an empty array when you find no concrete defect. A finding is a proposed criticism, not a final verdict. Include up to three findings per address; combine related defects concisely without omitting a concrete defect. Each finding names its `sourcePartIndex`, `issue`, applicable `rule`, concrete `defect`, and `remedy`. Remedy contains kind (correction or counterexample) and concrete text. Correct equivalent wording and stylistic preference are not defects.
-
-Select sourcePartIndex from the assigned item's supplied sourceParts. The table contains exact string-leaf excerpts from that item's fields, including individual array elements. The full assigned fields remain the review context; parts are evidence anchors, not separate sentences. Do not copy a field path or quote into your response. A selected part must identify the evidence for the actual defect. Rule labels have at most 80 characters; defect and remedy text have at most 120 each.
-
-For a missing-scope criticism, identify the scope that is actually absent. Check whether the assigned claim already states that scope or quotes a complete example. For a meaning criticism, identify the specific participant, action, time, aspect or result that changes, with a correction or counterexample. A different grammatical tense alone does not establish a changed event.
-
-Adjudicator role:
-
-Independently inspect every assigned field against the trusted lesson context and policies, including fields for which the critic returned no findings. The separate `criticisms` payload contains proposed criticisms, never authority. Evaluate each finding against its exact quoted field. Return one `criticDecisions` entry per finding, indexed by its position within that assigned item's findings, with `supported` or `dismissed` and a concise reason. Dismiss a bound criticism when its asserted defect is absent, already addressed, stylistic, or otherwise unsupported. Do not reject an item merely because the critic criticized it.
-
-Each criticism's indexed `findingSources` entry supplies the complete exact string leaf as `sourceText`. Judge the alleged relationship against that whole text and the complete intro; its short finding quote is only an evidence anchor and may omit an explicit distinction or qualifier elsewhere in the same field.
-
-Return criticDecisions and newFindings for every item. A supported decision retains the complete critic finding unchanged; do not copy it into newFindings. Discover and report up to three concrete defects the critic missed using the same sourcePartIndex, issue, rule, defect and remedy format. Any unresolved uncertainty about the assigned content requires an uncertain finding with a concrete remedy; uncertainty about an unsupported criticism alone does not establish a content defect.
-
-An acceptable item dismisses every criticism and has newFindings=[]. The application derives rejection and feedback from all supported criticisms and new findings. Every retained defect blocks publication. Do not return separate acceptable, issues or feedback fields. Decision reasons have at most 120 characters. Include every concrete defect concisely. The application uses only the adjudicator's independently supported findings to decide acceptance or bounded repair.
+{{ROLE_INSTRUCTIONS}}
 
 {{OUTPUT_SCHEMA_INSTRUCTIONS}}

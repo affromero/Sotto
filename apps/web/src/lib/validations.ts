@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  preparationReviewEffortSchema,
+  preparationReviewModeSchema,
+} from './classes/preparation/review-policy';
 import { placementConfirmRequestSchema, vocabularySupportSchema } from '@sotto/shared';
 import { isAnimalSlug } from './avatars';
 import { credentialSelectionEnvelopeSchema } from '@/lib/sidedoor/credentials/config/credential-selection-contract';
@@ -381,6 +385,8 @@ export const sourcedClassSchema = z.object({
   sourceUrl: z.string().url().max(2048).optional(),
   topic: z.string().trim().min(1).max(200).optional(),
   subscriptionReservePercent: z.number().int().min(1).max(99).optional(),
+  reviewMode: preparationReviewModeSchema.optional(),
+  reviewEffort: preparationReviewEffortSchema.optional(),
   resumeOperationId: z.uuid().optional(),
 });
 

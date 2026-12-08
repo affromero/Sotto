@@ -148,7 +148,20 @@ describe('grammar speaker attribution at the provider boundary', () => {
             expect(messages[0].content).toContain('Do not change a valid quoted subject');
             expect(messages[0].content).toContain('preserve the stated actor and facts');
           }
-          return { content: JSON.stringify({ passage: '', questions: candidate }) };
+          const repairIndices =
+            options.jsonSchema.schema?.properties?.questions?.items?.properties?.questionIndex
+              ?.enum;
+          return {
+            content: JSON.stringify({
+              passage: '',
+              questions: repairIndices
+                ? repairIndices.map((questionIndex: number) => ({
+                    questionIndex,
+                    ...candidate[questionIndex],
+                  }))
+                : candidate,
+            }),
+          };
         }
         if (schema === 'class_section_quality') {
           expect(system).toContain('Independently solve each question');
@@ -190,8 +203,23 @@ describe('grammar speaker attribution at the provider boundary', () => {
       boundary.generate.mockImplementation(async (system, messages, options) => {
         if (options.jsonSchema.name === 'class_section_questions') {
           expect(system).toContain('An unquoted transformation must preserve the stated actor');
-          expect(messages[0].content).toContain('Generate 5 grammar questions');
-          return { content: JSON.stringify({ passage: '', questions: unassigned }) };
+          const repairIndices =
+            options.jsonSchema.schema?.properties?.questions?.items?.properties?.questionIndex
+              ?.enum;
+          expect(messages[0].content).toContain(
+            repairIndices ? 'Generate 1 grammar questions.' : 'Generate 5 grammar questions.'
+          );
+          return {
+            content: JSON.stringify({
+              passage: '',
+              questions: repairIndices
+                ? repairIndices.map((questionIndex: number) => ({
+                    questionIndex,
+                    ...unassigned[questionIndex],
+                  }))
+                : unassigned,
+            }),
+          };
         }
         if (options.jsonSchema.name === 'class_section_quality') {
           expect(system).toContain('Reject unquoted transformations that change the stated actor');

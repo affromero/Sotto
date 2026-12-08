@@ -39,14 +39,22 @@ import {
   readLearningFailure,
   writeLearningFailure,
   learningFailureReason,
+  isLearningQualityFailure,
   isLearningSubscriptionFailure,
   type LearningFailure,
 } from './quality/teaching-failure-store';
 import {
   capturePreparationSubscriptionAccount,
   clearPreparationAgentCalls,
-  hasResumablePreparationAgentCalls,
+  retainCompletedStageAgentCalls,
 } from './preparation/agent-call-receipts';
+import { canResumeClassPreparation } from './preparation/resume';
+import {
+  normalizePreparationReviewMode,
+  type PreparationReviewEffort,
+  type PreparationReviewMode,
+} from './preparation/review-policy';
+import type { PreparationStage } from './preparation/usage';
 import {
   admitPreparation,
   cancelPreparation,
@@ -71,20 +79,6 @@ export {
   validateClassPreparation,
 } from './preparation/runtime';
 
-async function canResumeSubscriptionPreparation(
-  database: Prisma.TransactionClient,
-  operation: ClassPreparation
-) {
-  if (
-    operation.status !== 'FAILED' ||
-    operation.failure !== 'generation_failed' ||
-    !(await hasResumablePreparationAgentCalls(database, operation))
-  )
-    return false;
-  const failure = await readLearningFailure(database, operation);
-  return failure !== null && isLearningSubscriptionFailure(failure);
-}
-
 /** The operation and outbox record commit before callers receive an accepted response. */
 export async function requestClassPreparation(
   courseId: string,
@@ -102,6 +96,8 @@ export async function requestClassPreparation(
     availableAt?: number;
     maxProviderRequests?: number;
     subscriptionReservePercent?: number;
+    reviewMode?: PreparationReviewMode;
+    reviewEffort?: PreparationReviewEffort;
     resumeOperationId?: string;
     deferAudio?: boolean;
     timeZone?: string;
@@ -110,9 +106,16 @@ export async function requestClassPreparation(
 ): Promise<ClassPreparation> {
   let resumeBinding: string | undefined;
   if (input.resumeOperationId) {
-    if (input.intent || input.sourceUrl || input.topic || input.expectedPreviousPreparation)
+    if (
+      input.intent ||
+      input.sourceUrl ||
+      input.topic ||
+      input.expectedPreviousPreparation ||
+      input.reviewMode !== undefined ||
+      input.reviewEffort !== undefined
+    )
       throw new PreparationConflictError(
-        'Resume the saved preparation without adding a new source.'
+        'Resume the saved preparation without changing its source or review settings.'
       );
     const previous = await sottoTransaction(
       prisma,
@@ -126,7 +129,7 @@ export async function requestClassPreparation(
         );
         if (
           actor.userId !== operation.userId ||
-          !(await canResumeSubscriptionPreparation(database, operation))
+          !(await canResumeClassPreparation(database, operation))
         )
           throw new PreparationConflictError(
             'This preparation has no verified model work to resume.'
@@ -151,8 +154,11 @@ export async function requestClassPreparation(
       deferAudio: previous.operation.deferAudio,
       maxProviderRequests: previous.operation.maxProviderRequests ?? undefined,
       subscriptionReservePercent: previous.operation.subscriptionReservePercent,
+      reviewMode: previous.operation.reviewMode,
+      reviewEffort: previous.operation.reviewEffort,
     };
   }
+  const normalizedReviewMode = normalizePreparationReviewMode(input.reviewMode);
   const now = Date.now();
   const { availableAt, budgeted, maxProviderRequests, timeZone } = validatePreparationSchedule(
     input,
@@ -179,6 +185,10 @@ export async function requestClassPreparation(
   )
     throw new PreparationConflictError(
       'Choose an explicit local Codex or Claude Code subscription model to use the reserve.'
+    );
+  if (input.reviewEffort !== undefined && ai.provider !== 'codex' && ai.provider !== 'claude-code')
+    throw new PreparationConflictError(
+      'Review effort applies only to Codex and Claude Code models.'
     );
   const moderationCredential = await captureLearningModerationCredential(execution);
   if (budgeted && (ai.provider === 'codex' || (ai.provider === 'claude-code' && !ai.isolatedImage)))
@@ -246,8 +256,7 @@ export async function requestClassPreparation(
         input.resumeOperationId &&
         (current?.id !== input.resumeOperationId ||
           !isDeepStrictEqual(current.selection, selection) ||
-          !(await hasResumablePreparationAgentCalls(database, current, resumeBinding)) ||
-          !(await canResumeSubscriptionPreparation(database, current)))
+          !(await canResumeClassPreparation(database, current, { binding: resumeBinding })))
       )
         throw new PreparationConflictError('The saved preparation changed. Refresh its status.');
       if (
@@ -308,10 +317,11 @@ export async function requestClassPreparation(
       if (
         input.resumeOperationId &&
         (!resumed ||
-          !(await hasResumablePreparationAgentCalls(database, resumed, resumeBinding)) ||
-          !(await canResumeSubscriptionPreparation(database, resumed)) ||
+          !(await canResumeClassPreparation(database, resumed, { binding: resumeBinding })) ||
           !isDeepStrictEqual(resumed.selection, selection) ||
-          resumed.subscriptionReservePercent !== input.subscriptionReservePercent)
+          resumed.subscriptionReservePercent !== input.subscriptionReservePercent ||
+          normalizePreparationReviewMode(resumed.reviewMode) !== normalizedReviewMode ||
+          resumed.reviewEffort !== input.reviewEffort)
       )
         throw new PreparationConflictError(
           'The original class settings or saved model work changed.'
@@ -501,6 +511,8 @@ export async function requestClassPreparation(
         ...(input.subscriptionReservePercent === undefined
           ? {}
           : { subscriptionReservePercent: input.subscriptionReservePercent }),
+        ...(normalizedReviewMode === undefined ? {} : { reviewMode: normalizedReviewMode }),
+        ...(input.reviewEffort === undefined ? {} : { reviewEffort: input.reviewEffort }),
         ...(resumed
           ? { subscriptionReplayRoot: resumed.subscriptionReplayRoot ?? resumed.id }
           : {}),
@@ -725,10 +737,9 @@ export async function readPreparationActivity(
           privateFailure.stages?.find((stage) => stage.subscriptionPause?.resetAt)
             ?.subscriptionPause?.resetAt)
         : undefined;
-      const canResume =
-        privateFailure && isLearningSubscriptionFailure(privateFailure)
-          ? await hasResumablePreparationAgentCalls(database, operation)
-          : false;
+      const canResume = privateFailure
+        ? await canResumeClassPreparation(database, operation, { failure: privateFailure })
+        : false;
       return {
         operationId: operation.id,
         status: operation.status,
@@ -882,7 +893,8 @@ export async function recordClassPreparationFailure(
   fingerprint: string,
   uncertain: boolean,
   failure: 'generation_failed' | 'source_unreadable' = 'generation_failed',
-  diagnostic?: LearningFailure
+  diagnostic?: LearningFailure,
+  completedStages?: readonly PreparationStage[]
 ) {
   const admitted = await validateClassPreparation(database, operation.courseId, operation.id, true);
   if (admitted.status === 'COMPLETED') return;
@@ -912,8 +924,22 @@ export async function recordClassPreparationFailure(
       (uncertain && failed.status === 'UNRESOLVED'))
   )
     await writeLearningFailure(database, failed, fingerprint, diagnostic);
-  if (!uncertain && (!diagnostic || !isLearningSubscriptionFailure(diagnostic)))
-    await clearPreparationAgentCalls(database, failed);
+  if (!uncertain) {
+    if (diagnostic && isLearningSubscriptionFailure(diagnostic)) {
+      // Keep completed subscription receipts so the learner can resume after quota resets.
+    } else if (
+      failed.status === 'FAILED' &&
+      failed.failure === 'generation_failed' &&
+      !failed.intent &&
+      diagnostic &&
+      isLearningQualityFailure(diagnostic) &&
+      completedStages?.length
+    ) {
+      await retainCompletedStageAgentCalls(database, failed, completedStages);
+    } else {
+      await clearPreparationAgentCalls(database, failed);
+    }
+  }
   if (
     !uncertain &&
     !(failed.intent?.kind === 'REPAIR' && failed.intent.skills.includes('SPEAKING'))

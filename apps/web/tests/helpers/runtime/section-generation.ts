@@ -67,45 +67,77 @@ export function sectionProviderFixture<T extends { content: string }>(
     options as {
       jsonSchema?: {
         name: string;
-        schema: { properties: { questions: { items: { required: string[] } } } };
+        schema: {
+          properties: {
+            questions: {
+              items: {
+                required: string[];
+                properties?: {
+                  questionIndex?: { enum?: number[] };
+                  targetIndex?: { enum?: number[] };
+                };
+              };
+            };
+          };
+        };
       };
     }
   ).jsonSchema;
   if (schema?.name !== 'class_section_questions') return response;
   const required = schema.schema.properties.questions.items.required;
-  if (!required.includes('taskContext')) return response;
+  const needsTaskContext = required.includes('taskContext');
+  const repairIndices = required.includes('questionIndex')
+    ? (schema.schema.properties.questions.items.properties?.questionIndex?.enum ?? [])
+    : [];
+  const vocabulary = required.includes('targetIndex');
+  if (!needsTaskContext && !repairIndices.length && !vocabulary) return response;
   let parsed: unknown;
   try {
     parsed = JSON.parse(response.content);
   } catch {
     return response;
   }
-  const vocabulary = required.includes('targetIndex');
   const targets = [...system.matchAll(/\[([0-4])\] ([^\n;]+?) \(/g)].map((match) => ({
     index: Number(match[1]),
     lemma: match[2],
   }));
   const envelope = parsed as { questions?: unknown[] };
-  const questions = Array.isArray(parsed) ? parsed : envelope.questions;
-  if (!Array.isArray(questions)) return response;
-  const shaped = questions.map((value) => {
+  const rawQuestions = Array.isArray(parsed) ? parsed : envelope.questions;
+  if (!Array.isArray(rawQuestions)) return response;
+  const questions =
+    repairIndices.length &&
+    rawQuestions.length !== repairIndices.length &&
+    repairIndices.every((index) => index >= 0 && index < rawQuestions.length)
+      ? repairIndices.map((index) => ({
+          ...(rawQuestions[index] as Record<string, unknown>),
+          questionIndex: index,
+        }))
+      : rawQuestions;
+  const shaped = questions.map((value, idx) => {
     const question = value as {
       options?: string[];
       correctIndex?: number;
       taskContext?: string;
       targetIndex?: number;
+      questionIndex?: number;
     };
-    const context =
-      question.taskContext ?? (vocabulary ? VOCABULARY_TASK_CONTEXT : GRAMMAR_TASK_CONTEXT);
-    if (!vocabulary || !Array.isArray(question.options))
-      return { ...question, taskContext: context };
-    const { options: choices, ...fields } = question;
-    const key = question.correctIndex;
+    const context = needsTaskContext
+      ? (question.taskContext ?? (vocabulary ? VOCABULARY_TASK_CONTEXT : GRAMMAR_TASK_CONTEXT))
+      : undefined;
+    const withIndex =
+      repairIndices.length && question.questionIndex === undefined
+        ? { ...question, questionIndex: repairIndices[idx] }
+        : question;
+    if (!vocabulary || !Array.isArray(withIndex.options)) {
+      return context !== undefined ? { ...withIndex, taskContext: context } : withIndex;
+    }
+    const { options: choices, ...fields } = withIndex;
+    const key = withIndex.correctIndex;
     return {
       ...fields,
-      taskContext: context,
+      ...(context !== undefined ? { taskContext: context } : {}),
       targetIndex:
-        question.targetIndex ??
+        withIndex.targetIndex ??
         targets.find((target) => target.lemma === choices[key ?? -1]?.trim())?.index ??
         -1,
       distractors:

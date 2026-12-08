@@ -8,6 +8,19 @@ import {
   AgentSubscriptionLimitError,
   isAgentSubscriptionLimit,
 } from '@/lib/providers/agents/subscription-limit';
+import type { PreparationReviewEffort, PreparationReviewMode } from './review-policy';
+
+export const PREPARATION_STAGES = [
+  'setup',
+  'intro',
+  'teaching',
+  'grammar',
+  'reading',
+  'listening',
+  'writing',
+  'speaking',
+] as const;
+export type PreparationStage = (typeof PREPARATION_STAGES)[number];
 
 type AgentProvider = 'claude-code' | 'codex';
 type SubscriptionAdmission = <Result>(
@@ -16,7 +29,7 @@ type SubscriptionAdmission = <Result>(
   model?: string
 ) => Promise<Result>;
 type Replay = (
-  stage: string,
+  stage: PreparationStage,
   request: PreparationAgentRequest,
   dispatch: () => Promise<AIResponse>
 ) => Promise<AIResponse>;
@@ -26,24 +39,58 @@ const usage = new AsyncLocalStorage<{
   limited: Set<AgentProvider>;
   admission?: SubscriptionAdmission;
   replay?: Replay;
-  stage: string;
+  completedStages?: Set<PreparationStage>;
+  reviewMode?: PreparationReviewMode;
+  reviewEffort?: PreparationReviewEffort;
+  stage: PreparationStage;
 }>();
 
 export function withClassPreparationUsage<Args extends unknown[], Result>(
-  operation: string | { id: string; admission?: SubscriptionAdmission; replay?: Replay },
+  operation:
+    | string
+    | {
+        id: string;
+        admission?: SubscriptionAdmission;
+        replay?: Replay;
+        completedStages?: Set<PreparationStage>;
+        reviewMode?: PreparationReviewMode;
+        reviewEffort?: PreparationReviewEffort;
+      },
   run: (...args: Args) => Result,
   ...args: Args
 ): Result {
   const context =
     typeof operation === 'string'
       ? { operationId: operation }
-      : { operationId: operation.id, admission: operation.admission, replay: operation.replay };
+      : {
+          operationId: operation.id,
+          admission: operation.admission,
+          replay: operation.replay,
+          completedStages: operation.completedStages,
+          reviewMode: operation.reviewMode,
+          reviewEffort: operation.reviewEffort,
+        };
   return usage.run({ ...context, limited: new Set(), stage: 'setup' }, run, ...args);
 }
 
-export function withClassPreparationStage<Result>(stage: string, run: () => Result): Result {
+export function currentClassPreparationReviewMode(): PreparationReviewMode {
+  return usage.getStore()?.reviewMode ?? 'thorough';
+}
+
+export function currentClassPreparationReviewEffort(): PreparationReviewEffort | undefined {
+  return usage.getStore()?.reviewEffort;
+}
+
+export function withClassPreparationStage<Result>(
+  stage: PreparationStage,
+  run: () => Result
+): Result {
   const preparation = usage.getStore();
   return preparation ? usage.run({ ...preparation, stage }, run) : run();
+}
+
+export function markClassPreparationStageCompleted(stage: PreparationStage): void {
+  usage.getStore()?.completedStages?.add(stage);
 }
 
 export function dispatchClassPreparationResponse(

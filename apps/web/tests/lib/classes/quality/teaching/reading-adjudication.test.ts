@@ -154,9 +154,11 @@ beforeEach(() => {
       expect(system).toContain(
         'Comprehensibility does not excuse genuine grammatical or collocational errors'
       );
-      expect(system).toContain(
-        'For a supported wording criticism, use reason to identify the violated constraint or unresolved reading'
-      );
+      if (schema === 'class_teaching_adjudicator') {
+        expect(system).toContain(
+          'For a supported wording criticism, use reason to identify the violated constraint or unresolved reading'
+        );
+      }
       expect(system).toContain('an array of up to three distinct indices');
       expect(system).toContain('Satisfied and violated require at least one passage citation');
       if (typeof messages[0].content !== 'string') throw new Error('Expected textual audit input');

@@ -2,10 +2,16 @@ import { z } from 'zod';
 import { structuredOutputInstructions } from '../../providers/ai-registry';
 import { buildListeningAudit, type NormalizedListeningTurn } from './listening-audit/projection';
 import { teachingReviewCandidate } from './teaching-source/request-candidate';
-import { isDeepStrictEqual } from 'node:util';
 import type { CapturedLearningAi } from '../../learning-ai';
 import type { AIProvider } from '../../providers/ai';
 import { requestTeachingReview, type TeachingLessonContext } from './teaching-source/request';
+import {
+  genericTeachingReviewVariables,
+  introReviewRoleInstructions,
+  readingReviewRoleInstructions,
+} from './teaching-source/prompt-fragments';
+import { resolveBalancedOrAdjudicated } from './teaching-source/balanced-review';
+import { currentClassPreparationReviewMode } from '../preparation/usage';
 import { corroborateTeachingAdjudicator } from './teaching-source/novel-findings';
 import {
   SectionQualityError,
@@ -44,13 +50,16 @@ import {
   type TeachingReviewPacket as IntroReviewPacket,
 } from './teaching-review-protocol';
 import {
+  aggregateIntroFeedback,
   buildIntroAuditItems,
-  formatIntroAuditAddress,
+  capturePriorIntroSelection,
   introAuditAddressKey,
   introAuditEvidence,
   introReviewContext,
+  matchesPriorIntroSelection,
   type IntroAuditAddress,
   type IntroAuditItem,
+  type PriorIntroSelection,
 } from './teaching-source/intro-audit';
 export { classIntroAuditAddressCount, type IntroAuditAddress } from './teaching-source/intro-audit';
 export { ReviewerProtocolError } from './teaching-review-protocol';
@@ -90,24 +99,7 @@ export class TeachingQualityRejectionError extends SectionQualityError {
 
 type PriorIntroReview = {
   ai: CapturedLearningAi;
-  selection: {
-    provider: string;
-    model: string;
-    endpoint: string | undefined;
-    isolatedImage: string | undefined;
-    userId: string;
-    signal: AbortSignal | undefined;
-    signalAborted: boolean;
-    apiKey: string | undefined;
-    credentialFingerprint: string | null;
-    authorize: CapturedLearningAi['execution']['authorize'];
-    onCleanupError: CapturedLearningAi['execution']['onCleanupError'];
-    learningSelection: CapturedLearningAi['execution']['learningSelection'];
-    initialA1Class: boolean | undefined;
-    providerRequest: CapturedLearningAi['execution']['providerRequest'];
-    isolatedWorkspace: { directory: string; markCleanupUnconfirmed: () => void } | undefined;
-    registerAudioEpisode: CapturedLearningAi['execution']['registerAudioEpisode'];
-  };
+  selection: PriorIntroSelection;
   provider: AIProvider;
   userId: string;
   context: string;
@@ -125,9 +117,13 @@ type PriorIntroReview = {
 
 const priorIntroReviews = new WeakMap<TeachingQualityRejectionError, PriorIntroReview>();
 const supportedReadingPassageFailures = new WeakSet<TeachingQualityRejectionError>();
+const readingPassageTextFailures = new WeakSet<TeachingQualityRejectionError>();
 
 export function hasSupportedReadingPassageFailure(error: TeachingQualityRejectionError) {
   return supportedReadingPassageFailures.has(error);
+}
+export function hasReadingPassageTextFailure(error: TeachingQualityRejectionError) {
+  return supportedReadingPassageFailures.has(error) || readingPassageTextFailures.has(error);
 }
 const issuedTeachingFailures = new WeakMap<
   TeachingQualityRejectionError,
@@ -508,6 +504,7 @@ export async function reviewTeachingContent(options: {
       GRAMMAR_POINTS: options.lessonContext?.grammarPoints.join(', ') ?? '',
     };
     let parsed: z.infer<typeof verdictSchema> | z.infer<typeof introTeachingQualityVerdictSchema>;
+    const balancedMode = currentClassPreparationReviewMode() === 'balanced';
     const genericPackets: IntroReviewPacket[] = [];
     if (introAudit) {
       const aggregate: z.infer<typeof introTeachingQualityVerdictSchema>['items'] = [];
@@ -527,6 +524,7 @@ export async function reviewTeachingContent(options: {
             variables: {
               ...reviewVariables,
               INTRO_REVIEW_ROLE: 'critic',
+              ROLE_INSTRUCTIONS: introReviewRoleInstructions('critic'),
               OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
                 options.ai.provider,
                 criticSchema.schema
@@ -538,54 +536,63 @@ export async function reviewTeachingContent(options: {
           'critic',
           offset
         );
-        const adjudicatorSchema = buildTeachingAdjudicatorJsonSchema(fields, critic, true);
-        let captured:
-          { content: string; request: Parameters<typeof requestTeachingReview>[0] } | undefined;
-        const originalAdjudicator = await requestRole(
-          {
-            ...options,
-            items: batch,
-            introContext: introAudit.introContext,
-            criticisms: critic,
-            prompt: 'class/review-class-intro.md',
-            jsonSchema: adjudicatorSchema,
-            variables: {
-              ...reviewVariables,
-              INTRO_REVIEW_ROLE: 'adjudicator',
-              OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
-                options.ai.provider,
-                adjudicatorSchema.schema
-              ),
-            },
-            maxTokens: 4096,
-          },
-          (content, fixed) =>
-            parseIntroAdjudicator(
-              content,
-              fixed.items as readonly IntroAuditItem[],
-              fixed.criticisms!
-            ),
-          'adjudicator',
-          offset,
-          (content, request) => {
-            captured = { content, request };
+        const packet = await resolveBalancedOrAdjudicated(
+          balancedMode,
+          critic,
+          fields,
+          { reading: false, passageConcernCount: 0, hasPassageReview: false, listening: false },
+          async () => {
+            const adjudicatorSchema = buildTeachingAdjudicatorJsonSchema(fields, critic, true);
+            let captured:
+              { content: string; request: Parameters<typeof requestTeachingReview>[0] } | undefined;
+            const originalAdjudicator = await requestRole(
+              {
+                ...options,
+                items: batch,
+                introContext: introAudit.introContext,
+                criticisms: critic,
+                prompt: 'class/review-class-intro.md',
+                jsonSchema: adjudicatorSchema,
+                variables: {
+                  ...reviewVariables,
+                  INTRO_REVIEW_ROLE: 'adjudicator',
+                  ROLE_INSTRUCTIONS: introReviewRoleInstructions('adjudicator'),
+                  OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+                    options.ai.provider,
+                    adjudicatorSchema.schema
+                  ),
+                },
+                maxTokens: 4096,
+              },
+              (content, fixed) =>
+                parseIntroAdjudicator(
+                  content,
+                  fixed.items as readonly IntroAuditItem[],
+                  fixed.criticisms!
+                ),
+              'adjudicator',
+              offset,
+              (content, request) => {
+                captured = { content, request };
+              }
+            );
+            if (!captured) throw new ReviewerProtocolError();
+            const originalRequest = captured.request;
+            return corroborateTeachingAdjudicator({
+              originalResponse: captured.content,
+              originalAdjudicator,
+              baseRequest: originalRequest,
+              parse: (content) =>
+                parseIntroAdjudicator(
+                  content,
+                  originalRequest.items as readonly IntroAuditItem[],
+                  originalRequest.criticisms!
+                ),
+              request: (request, parse, capture) =>
+                requestRole(request, parse, 'corroborator', offset, capture),
+            });
           }
         );
-        if (!captured) throw new ReviewerProtocolError();
-        const originalRequest = captured.request;
-        const packet = await corroborateTeachingAdjudicator({
-          originalResponse: captured.content,
-          originalAdjudicator,
-          baseRequest: originalRequest,
-          parse: (content) =>
-            parseIntroAdjudicator(
-              content,
-              originalRequest.items as readonly IntroAuditItem[],
-              originalRequest.criticisms!
-            ),
-          request: (request, parse, capture) =>
-            requestRole(request, parse, 'corroborator', offset, capture),
-        });
         const { adjudicator } = packet;
         reviewPackets.push({ offset, critic, ...packet });
         aggregate.push(
@@ -605,6 +612,10 @@ export async function reviewTeachingContent(options: {
         : options.kind === 'listening'
           ? 'class/review-listening-teaching-content.md'
           : 'class/review-teaching-content.md';
+      const genericKind =
+        teachingPrompt === 'class/review-teaching-content.md'
+          ? (options.kind as 'teaching' | 'explanations' | 'writing' | 'speaking' | 'vocabulary')
+          : undefined;
       const aggregate: z.infer<typeof teachingQualityAggregateVerdictSchema>['items'] = [];
       for (let offset = 0; offset < reviewedItems.length; offset += 5) {
         const batch = reviewedItems.slice(offset, offset + 5);
@@ -632,6 +643,11 @@ export async function reviewTeachingContent(options: {
             jsonSchema: criticSchema,
             variables: {
               ...reviewVariables,
+              ...(genericKind
+                ? genericTeachingReviewVariables(genericKind, 'critic', options.exerciseMode)
+                : reading
+                  ? { ROLE_INSTRUCTIONS: readingReviewRoleInstructions('critic') }
+                  : {}),
               TEACHING_REVIEW_ROLE: 'critic',
               OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
                 options.ai.provider,
@@ -652,80 +668,102 @@ export async function reviewTeachingContent(options: {
           'critic',
           offset
         );
-        const adjudicatorSchema = buildTeachingAdjudicatorJsonSchema(
-          batch,
+        const packet = await resolveBalancedOrAdjudicated(
+          balancedMode,
           critic,
-          false,
-          passageConcernCount,
-          reading,
-          listeningAudit?.turns,
-          criticAssignment,
-          options.targetLang,
-          options.exerciseMode === 'vocabulary_recall'
-        );
-        let captured:
-          { content: string; request: Parameters<typeof requestTeachingReview>[0] } | undefined;
-        const originalAdjudicator = await requestRole(
+          batch,
           {
-            ...options,
-            items: batch,
-            criticisms: critic,
-            prompt: teachingPrompt,
-            readingPassageReview,
-            listeningPassageReview,
-            listeningTurns: listeningAudit?.turns,
-            criticAssignment,
-            jsonSchema: adjudicatorSchema,
-            variables: {
-              ...reviewVariables,
-              TEACHING_REVIEW_ROLE: 'adjudicator',
-              OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
-                options.ai.provider,
-                adjudicatorSchema.schema
-              ),
-            },
-            maxTokens: 4096,
+            reading,
+            passageConcernCount,
+            hasPassageReview: Boolean(readingPassageReview || listeningPassageReview),
+            listening: Boolean(listeningAudit),
           },
-          (content, fixed) =>
-            parseTeachingAdjudicatorResponse(
-              content,
-              fixed.items,
-              fixed.criticisms!,
-              (fixed.readingPassageReview ?? fixed.listeningPassageReview)?.passageFeedback
-                .length ?? 0,
-              reading,
-              fixed.listeningTurns,
-              fixed.criticAssignment,
-              fixed.variables.TARGET,
-              fixed.exerciseMode === 'vocabulary_recall'
-            ),
-          'adjudicator',
-          offset,
-          (content, request) => {
-            captured = { content, request };
-          }
-        );
-        if (!captured) throw new ReviewerProtocolError();
-        const originalRequest = captured.request;
-        const packet = await corroborateTeachingAdjudicator({
-          originalResponse: captured.content,
-          originalAdjudicator,
-          baseRequest: originalRequest,
-          parse: (content) =>
-            parseTeachingAdjudicatorResponse(
-              content,
-              originalRequest.items,
-              originalRequest.criticisms!,
+          async () => {
+            const adjudicatorSchema = buildTeachingAdjudicatorJsonSchema(
+              batch,
+              critic,
+              false,
               passageConcernCount,
               reading,
-              originalRequest.listeningTurns,
-              originalRequest.criticAssignment,
-              originalRequest.variables.TARGET,
-              originalRequest.exerciseMode === 'vocabulary_recall'
-            ),
-          request: (request, parse, capture) =>
-            requestRole(request, parse, 'corroborator', offset, capture),
-        });
+              listeningAudit?.turns,
+              criticAssignment,
+              options.targetLang,
+              options.exerciseMode === 'vocabulary_recall'
+            );
+            let captured:
+              { content: string; request: Parameters<typeof requestTeachingReview>[0] } | undefined;
+            const originalAdjudicator = await requestRole(
+              {
+                ...options,
+                items: batch,
+                criticisms: critic,
+                prompt: teachingPrompt,
+                readingPassageReview,
+                listeningPassageReview,
+                listeningTurns: listeningAudit?.turns,
+                criticAssignment,
+                jsonSchema: adjudicatorSchema,
+                variables: {
+                  ...reviewVariables,
+                  ...(genericKind
+                    ? genericTeachingReviewVariables(
+                        genericKind,
+                        'adjudicator',
+                        options.exerciseMode
+                      )
+                    : reading
+                      ? { ROLE_INSTRUCTIONS: readingReviewRoleInstructions('adjudicator') }
+                      : {}),
+                  TEACHING_REVIEW_ROLE: 'adjudicator',
+                  OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(
+                    options.ai.provider,
+                    adjudicatorSchema.schema
+                  ),
+                },
+                maxTokens: 4096,
+              },
+              (content, fixed) =>
+                parseTeachingAdjudicatorResponse(
+                  content,
+                  fixed.items,
+                  fixed.criticisms!,
+                  (fixed.readingPassageReview ?? fixed.listeningPassageReview)?.passageFeedback
+                    .length ?? 0,
+                  reading,
+                  fixed.listeningTurns,
+                  fixed.criticAssignment,
+                  fixed.variables.TARGET,
+                  fixed.exerciseMode === 'vocabulary_recall'
+                ),
+              'adjudicator',
+              offset,
+              (content, request) => {
+                captured = { content, request };
+              }
+            );
+            if (!captured) throw new ReviewerProtocolError();
+            const originalRequest = captured.request;
+            return corroborateTeachingAdjudicator({
+              originalResponse: captured.content,
+              originalAdjudicator,
+              baseRequest: originalRequest,
+              parse: (content) =>
+                parseTeachingAdjudicatorResponse(
+                  content,
+                  originalRequest.items,
+                  originalRequest.criticisms!,
+                  passageConcernCount,
+                  reading,
+                  originalRequest.listeningTurns,
+                  originalRequest.criticAssignment,
+                  originalRequest.variables.TARGET,
+                  originalRequest.exerciseMode === 'vocabulary_recall'
+                ),
+              request: (request, parse, capture) =>
+                requestRole(request, parse, 'corroborator', offset, capture),
+            });
+          }
+        );
         const { adjudicator } = packet;
         genericPackets.push({ offset, criticAssignment, critic, ...packet });
         aggregate.push(
@@ -807,6 +845,15 @@ export async function reviewTeachingContent(options: {
         )
       )
         supportedReadingPassageFailures.add(rejection);
+      if (
+        reading &&
+        genericPackets.some((packet) =>
+          packet.adjudicator.items.some((item) =>
+            item.findings.some((finding) => finding.fieldPath[0] === 'passageText')
+          )
+        )
+      )
+        readingPassageTextFailures.add(rejection);
       if (!introAudit)
         issuedTeachingFailures.set(rejection, {
           kind: options.kind,
@@ -824,32 +871,7 @@ export async function reviewTeachingContent(options: {
         ) as readonly IntroAuditItem[];
         priorIntroReviews.set(rejection, {
           ai: options.ai,
-          selection: {
-            provider: options.ai.provider,
-            model: options.ai.model,
-            endpoint: options.ai.endpoint,
-            isolatedImage: options.ai.isolatedImage,
-            userId: options.ai.execution.userId,
-            signal: options.ai.execution.signal,
-            signalAborted: options.ai.execution.signal?.aborted ?? false,
-            apiKey: options.ai.apiKey,
-            credentialFingerprint: learningCredentialFingerprint(options.ai.execution.credential),
-            authorize: options.ai.execution.authorize,
-            onCleanupError: options.ai.execution.onCleanupError,
-            learningSelection: options.ai.execution.learningSelection
-              ? structuredClone(options.ai.execution.learningSelection)
-              : undefined,
-            initialA1Class: options.ai.execution.initialA1Class,
-            providerRequest: options.ai.execution.providerRequest,
-            isolatedWorkspace: options.ai.execution.isolatedWorkspace
-              ? {
-                  directory: options.ai.execution.isolatedWorkspace.directory,
-                  markCleanupUnconfirmed:
-                    options.ai.execution.isolatedWorkspace.markCleanupUnconfirmed,
-                }
-              : undefined,
-            registerAudioEpisode: options.ai.execution.registerAudioEpisode,
-          },
+          selection: capturePriorIntroSelection(options.ai),
           provider: options.provider,
           userId: options.userId,
           context: introReviewContext(options),
@@ -872,29 +894,6 @@ export async function reviewTeachingContent(options: {
     retainReviewerProtocolEvidence(error, protocolEvidence);
     throw error;
   }
-}
-
-function aggregateIntroFeedback(
-  rejected: Array<{ index: number; feedback: string[] }>,
-  reviewedItems: readonly unknown[],
-  teachingFailure: TeachingFailure
-): Array<{ index: number; feedback: string[] }> {
-  const grouped = new Map<string, string[]>();
-  for (const { index, feedback: details } of rejected) {
-    const item = reviewedItems[index] as IntroAuditItem | undefined;
-    if (!item) throw new ReviewerProtocolError(teachingFailure);
-    const field = item.address.field;
-    const detail = `${formatIntroAuditAddress(item.address)}: ${details.join(' ')}`;
-    const entries = grouped.get(field) ?? [];
-    entries.push(detail);
-    grouped.set(field, entries);
-  }
-  return [
-    {
-      index: 0,
-      feedback: [...grouped].map(([field, entries]) => `${field}: ${entries.join(' ')}`),
-    },
-  ];
 }
 
 function takePriorIntroReview(
@@ -921,23 +920,7 @@ function takePriorIntroReview(
     prior.provider !== options.provider ||
     prior.userId !== options.userId ||
     prior.context !== introReviewContext(options) ||
-    prior.selection.provider !== options.ai.provider ||
-    prior.selection.model !== options.ai.model ||
-    prior.selection.endpoint !== options.ai.endpoint ||
-    prior.selection.isolatedImage !== options.ai.isolatedImage ||
-    prior.selection.userId !== options.ai.execution.userId ||
-    prior.selection.signal !== options.ai.execution.signal ||
-    prior.selection.signalAborted !== (options.ai.execution.signal?.aborted ?? false) ||
-    prior.selection.apiKey !== options.ai.apiKey ||
-    prior.selection.credentialFingerprint !==
-      learningCredentialFingerprint(options.ai.execution.credential) ||
-    prior.selection.authorize !== options.ai.execution.authorize ||
-    prior.selection.onCleanupError !== options.ai.execution.onCleanupError ||
-    !isDeepStrictEqual(prior.selection.learningSelection, options.ai.execution.learningSelection) ||
-    prior.selection.initialA1Class !== options.ai.execution.initialA1Class ||
-    prior.selection.providerRequest !== options.ai.execution.providerRequest ||
-    !isDeepStrictEqual(prior.selection.isolatedWorkspace, options.ai.execution.isolatedWorkspace) ||
-    prior.selection.registerAudioEpisode !== options.ai.execution.registerAudioEpisode
+    !matchesPriorIntroSelection(prior.selection, options.ai)
   )
     throw new ReviewerProtocolError(authenticIntroTeachingFailure(rejection));
 

@@ -1,5 +1,6 @@
 export interface RawGeneratedQuestion {
   targetIndex?: unknown;
+  questionIndex?: unknown;
   distractors?: unknown;
   taskContext?: unknown;
   question?: unknown;

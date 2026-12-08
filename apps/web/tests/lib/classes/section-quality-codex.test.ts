@@ -272,63 +272,83 @@ suite('section review through the Codex provider', () => {
       question: `Am ${day} _____ wir einen Kuchen gebacken. Welches Hilfsverb passt im Perfekt?`,
     }));
     let rewritten = false;
-    execute.mockImplementation(async (system: string, user: string) => {
-      if (system.includes('teaching content for')) {
+    execute.mockImplementation(
+      async (
+        system: string,
+        user: string,
+        options?: {
+          jsonSchema?: {
+            schema?: {
+              properties?: {
+                questions?: { items?: { properties?: { questionIndex?: { enum?: number[] } } } };
+              };
+            };
+          };
+        }
+      ) => {
+        if (system.includes('teaching content for')) {
+          return {
+            content: JSON.stringify({
+              items: Array.from({ length: 5 }, (_, index) => ({
+                index,
+                ...(system.includes('Teaching review role: critic.')
+                  ? { findings: [] }
+                  : { newFindings: [], criticDecisions: [] }),
+              })),
+            }),
+            model: 'fixture-model',
+          };
+        }
+        if (system.includes('independently evaluate')) {
+          const input = JSON.parse(user);
+          expect(input.questions[0].completedOptions[0]).toBe(
+            `${GRAMMAR_TASK_CONTEXT}\n` +
+              (rewritten
+                ? 'Lea erzählt von sich und ihrem Bruder. Sie sagt: „Am Samstag haben wir einen kleinen Kuchen für Oma gebacken.“ Welches Hilfsverb passt im Perfekt?'
+                : 'Lea erzählt von sich und ihrem Bruder. Sie sagt: „Am Samstag haben gebacken wir einen kleinen Kuchen für Oma.“ Welche Form passt im Perfekt?')
+          );
+          expect(user).not.toContain('correctIndex');
+          expect(user).not.toContain(initial.explanation);
+          return {
+            content: JSON.stringify({
+              passageFindings: [],
+              issues: [],
+              questions: Array.from({ length: 5 }, (_, index) => ({
+                index,
+                acceptableOptionIndices: index === 0 && !rewritten ? [] : [0],
+                issues: index === 0 && !rewritten ? ['incorrect'] : [],
+              })),
+            }),
+            model: 'fixture-model',
+          };
+        }
+        if (user.includes('Blind review feedback:')) {
+          const feedback = JSON.parse(user.split('Blind review feedback: ')[1].split('\n')[0]);
+          expect(feedback.questions[0]).toMatchObject({
+            index: 0,
+            acceptableOptionIndices: [],
+            issues: ['incorrect'],
+          });
+          rewritten = true;
+        }
+        const repairIndices =
+          options?.jsonSchema?.schema?.properties?.questions?.items?.properties?.questionIndex
+            ?.enum;
+        const all = [rewritten ? replacement : initial, ...otherQuestions].map((question) => ({
+          ...question,
+          taskContext: GRAMMAR_TASK_CONTEXT,
+        }));
         return {
           content: JSON.stringify({
-            items: Array.from({ length: 5 }, (_, index) => ({
-              index,
-              ...(system.includes('Teaching review role: critic.')
-                ? { findings: [] }
-                : { newFindings: [], criticDecisions: [] }),
-            })),
+            passage: '',
+            questions: repairIndices
+              ? repairIndices.map((questionIndex) => ({ questionIndex, ...all[questionIndex] }))
+              : all,
           }),
           model: 'fixture-model',
         };
       }
-      if (system.includes('independently evaluate')) {
-        const input = JSON.parse(user);
-        expect(input.questions[0].completedOptions[0]).toBe(
-          `${GRAMMAR_TASK_CONTEXT}\n` +
-            (rewritten
-              ? 'Lea erzählt von sich und ihrem Bruder. Sie sagt: „Am Samstag haben wir einen kleinen Kuchen für Oma gebacken.“ Welches Hilfsverb passt im Perfekt?'
-              : 'Lea erzählt von sich und ihrem Bruder. Sie sagt: „Am Samstag haben gebacken wir einen kleinen Kuchen für Oma.“ Welche Form passt im Perfekt?')
-        );
-        expect(user).not.toContain('correctIndex');
-        expect(user).not.toContain(initial.explanation);
-        return {
-          content: JSON.stringify({
-            passageFindings: [],
-            issues: [],
-            questions: Array.from({ length: 5 }, (_, index) => ({
-              index,
-              acceptableOptionIndices: index === 0 && !rewritten ? [] : [0],
-              issues: index === 0 && !rewritten ? ['incorrect'] : [],
-            })),
-          }),
-          model: 'fixture-model',
-        };
-      }
-      if (user.includes('Blind review feedback:')) {
-        const feedback = JSON.parse(user.split('Blind review feedback: ')[1].split('\n')[0]);
-        expect(feedback.questions[0]).toMatchObject({
-          index: 0,
-          acceptableOptionIndices: [],
-          issues: ['incorrect'],
-        });
-        rewritten = true;
-      }
-      return {
-        content: JSON.stringify({
-          passage: '',
-          questions: [rewritten ? replacement : initial, ...otherQuestions].map((question) => ({
-            ...question,
-            taskContext: GRAMMAR_TASK_CONTEXT,
-          })),
-        }),
-        model: 'fixture-model',
-      };
-    });
+    );
     const result = await generateSectionQuestions({
       userId,
       execution,

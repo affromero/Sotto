@@ -53,4 +53,4 @@ Independently authored meanings, notes and tips must use grammatical explanatory
 
 Aim for about 80 raw words in a structural repair. The complete rendered brief must have no more than 180 words across purpose, about, focus, tips and every example's target, meaning and note, including every quote added by the application. The complete brief has at most ten review addresses: two for purpose and about, one per focus point, tip and complete example, and one for optional visuals. During structural repair, remove redundant whole entries to satisfy measured word-limit or address-limit diagnostics. An invalid example reference requires a valid zero-based index; an unusable example requires a useful complete replacement. A visual-scope diagnostic requires omitting visuals, which are absent from this repair schema. In semantic replacement, limits apply to the complete merged brief, including every preserved entry, rather than just the returned patch. Return only a JSON object matching this schema. Do not return visuals, prose outside JSON, markdown fences, comments, or trailing commas.
 
-{{INTRO_SCHEMA}}
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

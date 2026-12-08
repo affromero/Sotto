@@ -4,6 +4,11 @@ import { OptimisticStateStore } from 'thesidedoor-core/storage/optimistic';
 import type { AtomicStateBackend } from 'thesidedoor-core/storage/optimistic';
 import { delegationBindingSchema } from 'thesidedoor-core/runtime/delegation';
 import { randomUUID } from 'node:crypto';
+import {
+  normalizePreparationReviewMode,
+  preparationReviewEffortSchema,
+  preparationReviewModeSchema,
+} from './preparation/review-policy';
 
 // Version 8 keeps the admission decision in the existing durable identity, so
 // older web instances can read the strict preparation record during cutover.
@@ -65,6 +70,8 @@ export const preparationSchema = z
     deferAudio: z.boolean(),
     maxProviderRequests: z.number().int().min(1).max(256).nullable(),
     subscriptionReservePercent: z.number().int().min(1).max(99).optional(),
+    reviewMode: preparationReviewModeSchema.optional(),
+    reviewEffort: preparationReviewEffortSchema.optional(),
     subscriptionReplayRoot: z.uuid().optional(),
     requirements: skillRequirementsSchema.optional(),
     initialA1Class: z.boolean().optional(),
@@ -195,6 +202,9 @@ export function admitPreparation(current: ClassPreparation | null, proposed: Cla
     current.deferAudio === next.deferAudio &&
     current.maxProviderRequests === next.maxProviderRequests &&
     current.subscriptionReservePercent === next.subscriptionReservePercent &&
+    normalizePreparationReviewMode(current.reviewMode) ===
+      normalizePreparationReviewMode(next.reviewMode) &&
+    current.reviewEffort === next.reviewEffort &&
     current.timeZone === next.timeZone &&
     JSON.stringify(current.selection) === JSON.stringify(next.selection) &&
     (next.deferAudio

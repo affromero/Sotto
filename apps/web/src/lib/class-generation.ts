@@ -22,6 +22,7 @@ import { logUsage } from './usage-logger';
 import { logger } from './logger';
 import {
   authenticTeachingFailure,
+  hasReadingPassageTextFailure,
   reviewTeachingContent,
   TeachingQualityRejectionError,
   hasSupportedReadingPassageFailure,
@@ -41,6 +42,7 @@ import {
 } from './classes/quality/vocabulary-repair/coverage';
 import { classLanguagePolicy } from './classes/class-language-policy';
 import { createSectionReviewAuthority } from './classes/quality/section-review/section-review-proof';
+import { sectionQuizRequirements } from './classes/quality/section-repair/prompt-fragments';
 import {
   isInitialA1ExerciseReview,
   prerequisiteReviewTeaching,
@@ -56,9 +58,20 @@ import {
 } from './classes/section-quality';
 import {
   selectVocabularyRepair,
+  selectVocabularyRepairFromApproved,
   mergeVocabularyRepair,
   type VocabularyRepairSelection,
 } from './classes/quality/vocabulary-repair/selection';
+import {
+  selectSectionQuestionRepair,
+  mergeSectionQuestionRepair,
+  type SectionQuestionRepairSelection,
+} from './classes/quality/section-repair/selection';
+import {
+  QUESTIONS_PER_SECTION,
+  sectionQuizSchema,
+  buildSectionRepairJsonPrompt,
+} from './classes/quality/section-repair/schema';
 import {
   VocabularyDistractorRejectionError,
   captureVocabularyDistractorRepair,
@@ -71,77 +84,8 @@ import {
   captureReviewerProtocolEvidence,
   retainReviewerProtocolEvidence,
 } from './classes/quality/private-protocol-evidence';
-const QUESTIONS_PER_SECTION = 5;
 const MAX_GENERATION_ATTEMPTS = 2;
 const LOGGED_OUTPUT_SNIPPET_CHARS = 500;
-
-const CLASS_SECTION_QUIZ_JSON_SCHEMA = {
-  name: 'class_section_questions',
-  schema: {
-    type: 'object',
-    properties: {
-      passage: { type: 'string' },
-      questions: {
-        type: 'array',
-        minItems: 1,
-        maxItems: QUESTIONS_PER_SECTION,
-        items: {
-          type: 'object',
-          properties: {
-            question: { type: 'string' },
-            options: {
-              type: 'array',
-              minItems: 4,
-              maxItems: 4,
-              items: { type: 'string' },
-            },
-            correctIndex: { type: 'integer', minimum: 0, maximum: 3 },
-            explanation: { type: 'string' },
-            passageRef: { type: 'string' },
-          },
-          required: ['question', 'options', 'correctIndex', 'explanation', 'passageRef'],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ['passage', 'questions'],
-    additionalProperties: false,
-  },
-} as const;
-
-function sectionQuizSchema(requireTaskContext: boolean, vocabularyTargets: readonly number[]) {
-  if (!requireTaskContext) return CLASS_SECTION_QUIZ_JSON_SCHEMA;
-  const question = CLASS_SECTION_QUIZ_JSON_SCHEMA.schema.properties.questions.items;
-  const properties: Record<string, unknown> = {
-    ...question.properties,
-    taskContext: { type: 'string', minLength: 1, maxLength: 400, pattern: '^[^_]+$' },
-  };
-  const required: string[] = [...question.required, 'taskContext'];
-  if (vocabularyTargets.length) {
-    delete properties.options;
-    required.splice(required.indexOf('options'), 1);
-    properties.targetIndex = { type: 'integer', enum: vocabularyTargets };
-    properties.distractors = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'string' } };
-    required.push('targetIndex', 'distractors');
-  }
-  return {
-    ...CLASS_SECTION_QUIZ_JSON_SCHEMA,
-    schema: {
-      ...CLASS_SECTION_QUIZ_JSON_SCHEMA.schema,
-      properties: {
-        ...CLASS_SECTION_QUIZ_JSON_SCHEMA.schema.properties,
-        questions: {
-          ...CLASS_SECTION_QUIZ_JSON_SCHEMA.schema.properties.questions,
-          items: {
-            ...question,
-            properties,
-            required,
-          },
-        },
-      },
-    },
-  };
-}
 
 export interface GeneratedQuestion {
   question: string;
@@ -191,7 +135,8 @@ function buildUserPrompt(
   immutablePassage = false,
   teachingFeedback: TeachingQualityRejectionError['feedback'] = [],
   sectionFeedback?: SectionReviewFeedback,
-  vocabularyFeedback?: VocabularyCoverageFeedback
+  vocabularyFeedback?: VocabularyCoverageFeedback,
+  preserveReadingPassage = false
 ): string {
   const base = `Generate ${count} ${skill.toLowerCase()} questions.`;
   if (attempt === 1) return base;
@@ -206,7 +151,9 @@ function buildUserPrompt(
             ? [
                 immutablePassage
                   ? 'Keep the supplied source passage unchanged. Correct only the questions and options against that source.'
-                  : 'For reading, retain supported passage facts and correct only defective wording or meaning. Preserve valid questions, options and explanations; revise them when a corrected passage changes their support. Use level-appropriate supporting vocabulary when needed for natural phrasing.',
+                  : preserveReadingPassage
+                    ? 'Keep the approved reading passage unchanged. Correct only the requested questions and options against that passage.'
+                    : 'For reading, retain supported passage facts and correct only defective wording or meaning. Preserve valid questions, options and explanations; revise them when a corrected passage changes their support. Use level-appropriate supporting vocabulary when needed for natural phrasing.',
                 'Every reading answer and explanation must be supported by the resulting passage.',
                 'Check assumptions in the question itself: do not turn general travel into an unstated means of transport or add other details absent from the passage. Preserve natural paraphrases and reasonable inference.',
                 'A later discovery does not establish an earlier motive. For a why question, verify that the passage supports the reason when the action happens; otherwise ask what, where, or when, or make the causal evidence explicit in a generated passage. Keep a supplied source unchanged.',
@@ -249,31 +196,6 @@ function loggedOutputSnippet(content: string): string {
   return sanitizeLlmJson(content).replace(/\s+/g, ' ').slice(0, LOGGED_OUTPUT_SNIPPET_CHARS);
 }
 
-function buildRepairPrompt(
-  content: string,
-  previousError: string,
-  count: number,
-  vocabulary: boolean
-): string {
-  return [
-    'Repair the malformed response below into ONLY valid JSON matching the class_section_questions schema.',
-    `Parser error: ${previousError}`,
-    '',
-    'Rules:',
-    '- Preserve the educational meaning where possible.',
-    '- Return one top-level `passage` string. Use an empty string for grammar.',
-    `- Return exactly ${count} questions.`,
-    vocabulary
-      ? '- Each question must select one targetIndex, include exactly 3 distractors and a correctIndex from 0 to 3, without an options field.'
-      : '- Each question must have exactly 4 options and a 0-based correctIndex.',
-    '- Include passageRef as a short anchor to the reading passage, or an empty string for grammar.',
-    '- No markdown fences, prose, comments, or trailing commas.',
-    '',
-    'Malformed response:',
-    content,
-  ].join('\n');
-}
-
 function normalizeQuestions(
   raw: RawGeneratedQuestion[],
   count: number,
@@ -282,8 +204,27 @@ function normalizeQuestions(
   generatedPassage?: string,
   requireTaskContext = false,
   vocabularyLemmas: readonly string[] = [],
-  vocabularyTargets: readonly number[] = vocabularyLemmas.map((_, index) => index)
-): { questions: GeneratedQuestion[]; duplicateTargets: number[] } {
+  vocabularyTargets: readonly number[] = vocabularyLemmas.map((_, index) => index),
+  sectionRepairIndices: readonly number[] = [],
+  preservedPassageText?: string
+): { questions: GeneratedQuestion[]; duplicateTargets: number[]; questionIndices: number[] } {
+  let questionIndices: number[] = [];
+  if (!vocabularyLemmas.length && sectionRepairIndices.length) {
+    if (
+      raw.length !== sectionRepairIndices.length ||
+      new Set(raw.map((q) => q?.questionIndex)).size !== sectionRepairIndices.length ||
+      raw.some(
+        (q) =>
+          typeof q?.questionIndex !== 'number' ||
+          !Number.isInteger(q.questionIndex) ||
+          !sectionRepairIndices.includes(q.questionIndex)
+      )
+    )
+      throw new Error(
+        'Section repair output must address every requested question index exactly once.'
+      );
+    questionIndices = raw.map((q) => q.questionIndex as number);
+  }
   if (vocabularyLemmas.length) {
     if (
       raw.length !== vocabularyTargets.length ||
@@ -327,9 +268,11 @@ function normalizeQuestions(
   }
   const readingPassage = useSourcePassage
     ? sourceContent
-    : generatedPassage?.trim()
-      ? generatedPassage.trim()
-      : undefined;
+    : preservedPassageText !== undefined
+      ? preservedPassageText
+      : generatedPassage?.trim()
+        ? generatedPassage.trim()
+        : undefined;
   if (
     raw.length !== count ||
     !raw.every(
@@ -362,6 +305,7 @@ function normalizeQuestions(
   }
   return {
     duplicateTargets: duplicateChoices.map((question) => question.targetIndex as number),
+    questionIndices,
     questions: raw.map((q) => ({
       question: requireTaskContext
         ? `${(q.taskContext as string).trim()}\n${(q.question as string).trim()}`
@@ -388,12 +332,17 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
     new Set(vocabularyLemmas).size !== vocabularyLemmas.length
   )
     throw new Error('Vocabulary review requires distinct, nonempty, unpadded target lemmas.');
-  const skill = p.vocabularyReview ? 'vocabulary' : p.skill.toLowerCase();
+  const skill: 'grammar' | 'reading' | 'vocabulary' = p.vocabularyReview
+    ? 'vocabulary'
+    : p.skill === 'READING'
+      ? 'reading'
+      : 'grammar';
   const requireTaskContext = skill === 'grammar' || skill === 'vocabulary';
   const allVocabularyTargets = vocabularyLemmas.map((_, index) => index);
   let activeVocabularyTargets = allVocabularyTargets;
   let vocabularyRepair: VocabularyRepairSelection | undefined;
   let distractorRepair: VocabularyDistractorRepair<RawGeneratedQuestion> | undefined;
+  let sectionRepair: SectionQuestionRepairSelection | undefined;
   const retainedApprovedQuestions = new Map<number, GeneratedQuestion>();
   const ai = await resolveCapturedLearningAi(p.userId, p.execution);
 
@@ -419,12 +368,23 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
           ),
         }
       : {
-          generationSchema: sectionQuizSchema(requireTaskContext, activeVocabularyTargets),
-          requestCount: p.vocabularyReview ? activeVocabularyTargets.length : count,
+          generationSchema: sectionQuizSchema(
+            requireTaskContext,
+            activeVocabularyTargets,
+            sectionRepair?.rejectedIndices ?? []
+          ),
+          requestCount: p.vocabularyReview
+            ? activeVocabularyTargets.length
+            : (sectionRepair?.rejectedIndices.length ?? count),
           systemPrompt:
             loadAndRender('class/generate-section-quiz.md', {
-              COUNT: String(p.vocabularyReview ? activeVocabularyTargets.length : count),
+              COUNT: String(
+                p.vocabularyReview
+                  ? activeVocabularyTargets.length
+                  : (sectionRepair?.rejectedIndices.length ?? count)
+              ),
               SKILL: skill,
+              SKILL_REQUIREMENTS: sectionQuizRequirements(skill),
               LEVEL: p.level,
               NATIVE: p.nativeLang,
               TARGET: p.targetLang,
@@ -453,12 +413,16 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
                 : '',
               CHOICES_FIELDS: p.vocabularyReview
                 ? `"targetIndex": ${activeVocabularyTargets[0]},\n      "distractors": ["…", "…", "…"],`
-                : '"options": ["…", "…", "…", "…"],',
+                : sectionRepair
+                  ? `"questionIndex": ${sectionRepair.rejectedIndices[0]},\n      "options": ["…", "…", "…", "…"],`
+                  : '"options": ["…", "…", "…", "…"],',
             }) +
             buildQuizRetryPrompt(p.retry) +
             (vocabularyRepair
               ? `\nGenerate only the requested original target indices ${JSON.stringify(activeVocabularyTargets)}. Other questions are preserved by the application and must not be returned. The complete merged set will be independently reviewed again.`
-              : ''),
+              : sectionRepair
+                ? `\nGenerate only the requested original question indices ${JSON.stringify(sectionRepair.rejectedIndices)} using the questionIndex field.${sectionRepair.passageText !== undefined ? ' Keep passage empty; the approved reading passage is preserved by the application.' : ''} Other questions are preserved by the application and must not be returned. Do not duplicate any preserved question's sentence, scenario, or tested item. The complete merged set will be independently reviewed again.`
+                : ''),
         };
 
   const provider = createAIProvider(ai.provider);
@@ -481,6 +445,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
   let teachingFailure: TeachingFailure | undefined;
   let terminalBlindFailure: TeachingFailure | undefined;
   let teachingApproved = false;
+  let hasGlobalBlindDefect = false;
   let sectionFeedback: SectionReviewFeedback | undefined;
   let vocabularyFeedback: VocabularyCoverageFeedback | undefined;
   let stage = 'generation';
@@ -493,6 +458,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
     teachingRejection = undefined;
     terminalTeachingRejection = undefined;
     teachingApproved = false;
+    hasGlobalBlindDefect = false;
     sectionFeedback = undefined;
     vocabularyFeedback = undefined;
     blindApprovedQuestionIndices.clear();
@@ -565,6 +531,12 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
       throw error;
     }
     sectionFeedback = assessment.readingPassageReview ? undefined : assessment.feedback;
+    hasGlobalBlindDefect =
+      assessment.issues.length > 0 &&
+      (!sectionFeedback ||
+        !sectionFeedback.passageAcceptable ||
+        sectionFeedback.passageFeedback.length > 0 ||
+        sectionFeedback.issues.length > 0);
     const issues = assessment.questionIssues ?? assessment.issues;
     terminalBlindFailure =
       p.skill !== 'READING' && issues.length && assessment.feedback
@@ -646,7 +618,9 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
       p.skill === 'READING' ? parsed.passage : undefined,
       requireTaskContext,
       vocabularyLemmas,
-      distractorRepair ? allVocabularyTargets : activeVocabularyTargets
+      distractorRepair ? allVocabularyTargets : activeVocabularyTargets,
+      sectionRepair?.rejectedIndices ?? [],
+      sectionRepair?.passageText
     );
     if (normalized.duplicateTargets.length) {
       const error = new VocabularyDistractorRejectionError(normalized.duplicateTargets);
@@ -656,22 +630,28 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
     }
     const questions =
       p.teaching && !p.vocabularyReview
-        ? orderQuizChoices(normalized.questions, p.seed)
+        ? orderQuizChoices(
+            normalized.questions,
+            p.seed,
+            sectionRepair ? normalized.questionIndices : undefined
+          )
         : normalized.questions;
-    if (p.skill === 'READING' && !questions[0].passageText?.trim())
-      throw new Error('reading response omitted the required passage');
     const targetOrder = p.vocabularyReview
       ? parsed.questions.map((question) => question.targetIndex as number)
       : [];
     const composed = vocabularyRepair
       ? mergeVocabularyRepair(vocabularyRepair, questions, targetOrder)
-      : questions;
+      : sectionRepair
+        ? mergeSectionQuestionRepair(sectionRepair, questions, normalized.questionIndices)
+        : questions;
     const composedTargetOrder = vocabularyRepair?.targetOrder ?? targetOrder;
-    const finalQuestions = composed.map(
-      (question, index) =>
-        retainedApprovedQuestions.get(p.vocabularyReview ? composedTargetOrder[index] : index) ??
-        question
-    );
+    const finalQuestions = p.vocabularyReview
+      ? composed.map(
+          (question, index) => retainedApprovedQuestions.get(composedTargetOrder[index]) ?? question
+        )
+      : composed;
+    if (p.skill === 'READING' && !finalQuestions[0].passageText?.trim())
+      throw new Error('reading response omitted the required passage');
     assertFreshQuizQuestions(finalQuestions, p.retry);
     return {
       questions: finalQuestions,
@@ -701,7 +681,8 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
                   useSourcePassage,
                   teachingRejection?.feedback,
                   sectionFeedback,
-                  vocabularyFeedback
+                  vocabularyFeedback,
+                  sectionRepair?.passageText !== undefined
                 ),
           },
         ],
@@ -750,7 +731,23 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
         stage = 'validation';
         if (issues.length === 0 && !duplicateTargets.length)
           return proof ? sectionReviewAuthority.accept(candidate, p, proof) : candidate;
-        if (sectionSkill === 'GRAMMAR' && teachingRejection && attempt < MAX_GENERATION_ATTEMPTS) {
+        if (!p.vocabularyReview && attempt < MAX_GENERATION_ATTEMPTS) {
+          const authentic = teachingRejection
+            ? authenticTeachingFailure(teachingRejection, 'explanations', candidate)
+            : undefined;
+          sectionRepair = selectSectionQuestionRepair({
+            skill: sectionSkill,
+            questions: candidate,
+            blindApprovedIndices: blindApprovedQuestionIndices,
+            hasGlobalBlindDefect,
+            teachingRejection,
+            authenticFailure: authentic,
+            teachingApproved,
+            passageTextDefect: Boolean(
+              teachingRejection && hasReadingPassageTextFailure(teachingRejection)
+            ),
+          });
+        } else if (p.vocabularyReview && teachingRejection && attempt < MAX_GENERATION_ATTEMPTS) {
           const failure = authenticTeachingFailure(teachingRejection, 'explanations', candidate);
           const verdict = failure?.reviews.length === 1 ? failure.reviews[0].verdict : undefined;
           if (
@@ -768,19 +765,9 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
               blindApprovedQuestionIndices.has(item.index)
             )
               retainedApprovedQuestions.set(
-                p.vocabularyReview ? candidateTargetOrder[item.index] : item.index,
+                candidateTargetOrder[item.index],
                 structuredClone(candidate[item.index])
               );
-        } else if (
-          sectionSkill === 'GRAMMAR' &&
-          !p.vocabularyReview &&
-          teachingApproved &&
-          blindApprovedQuestionIndices.size < candidate.length &&
-          attempt < MAX_GENERATION_ATTEMPTS
-        ) {
-          retainedApprovedQuestions.clear();
-          for (const index of blindApprovedQuestionIndices)
-            retainedApprovedQuestions.set(index, structuredClone(candidate[index]));
         }
         qualityFailed = true;
         lastError = `educational quality: ${[...issues, ...(duplicateTargets.length ? ['duplicate_choices'] : [])].join(', ')}`;
@@ -823,9 +810,16 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
                 );
               }));
           if (!duplicatesOnly) distractorRepair = undefined;
-          vocabularyRepair =
-            teachingRejection || distractorRepair
-              ? undefined
+          vocabularyRepair = distractorRepair
+            ? undefined
+            : teachingRejection
+              ? selectVocabularyRepairFromApproved(
+                  candidate,
+                  candidateTargetOrder,
+                  new Set(retainedApprovedQuestions.keys()),
+                  hasGlobalBlindDefect,
+                  duplicateTargets
+                )
               : selectVocabularyRepair(
                   candidate,
                   candidateTargetOrder,
@@ -865,11 +859,13 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
             role: 'user',
             content: distractorRepair
               ? `Repair the malformed response into ONLY the same indexed distractor patch schema. Original question fields remain fixed. Parser error: ${lastError}\nMalformed response:\n${lastMalformedContent}`
-              : buildRepairPrompt(
+              : buildSectionRepairJsonPrompt(
                   lastMalformedContent,
                   lastError,
                   requestCount,
-                  !!p.vocabularyReview
+                  !!p.vocabularyReview,
+                  sectionRepair?.rejectedIndices ?? [],
+                  sectionRepair?.passageText !== undefined
                 ),
           },
         ],

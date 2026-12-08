@@ -4,7 +4,13 @@ import { runClassGenerationStages } from '@/lib/classes/generation/stages';
 import {
   dispatchClassPreparationAgent,
   withClassPreparationUsage,
+  type PreparationStage,
 } from '@/lib/classes/preparation/usage';
+import {
+  isLearningQualityFailure,
+  isLearningSubscriptionFailure,
+} from '@/lib/classes/quality/teaching-failure-store';
+import { TeachingQualityRejectionError } from '@/lib/classes/quality/teaching-quality';
 import { AgentSubscriptionLimitError } from '@/lib/providers/agents/subscription-limit';
 import {
   generationCleanupUnconfirmed,
@@ -199,5 +205,63 @@ describe('class generation stage scheduling', () => {
     release.resolve();
     expect(await observed).toBe(controller.signal.reason);
     expect(writes).toEqual(['settled']);
+  });
+
+  it('records only passed parallel stages in completedStages when a sibling stage fails quality review', async () => {
+    const completedStages = new Set<PreparationStage>();
+    const rejection = new TeachingQualityRejectionError(['incorrect'], []);
+    await expect(
+      withClassPreparationUsage({ id: 'op-quality', completedStages }, () =>
+        runClassGenerationStages(
+          [
+            {
+              stage: 'grammar',
+              run: async () => {
+                throw rejection;
+              },
+            },
+            {
+              stage: 'reading',
+              run: async () => {
+                await Promise.resolve();
+              },
+            },
+            {
+              stage: 'writing',
+              run: async () => {
+                throw new Error('should not start');
+              },
+            },
+          ],
+          context
+        )
+      )
+    ).rejects.toBe(rejection);
+    expect([...completedStages]).toEqual(['reading']);
+    const captured = captureGenerationFailure(rejection);
+    expect(isLearningQualityFailure(captured)).toBe(true);
+    expect(isLearningSubscriptionFailure(captured)).toBe(false);
+  });
+
+  it('keeps mixed quality and transport failures non-resumable while preserving subscription precedence', () => {
+    expect(
+      isLearningQualityFailure({
+        category: 'teaching_rejected',
+        stages: [
+          { stage: 'grammar', category: 'teaching_rejected' },
+          { stage: 'reading', category: 'generation_failed' },
+        ],
+      })
+    ).toBe(false);
+
+    const mixedLimit = {
+      category: 'teaching_rejected' as const,
+      stages: [
+        { stage: 'grammar' as const, category: 'teaching_rejected' as const },
+        { stage: 'reading' as const, category: 'subscription_limit' as const },
+      ],
+    };
+    expect(isLearningSubscriptionFailure(mixedLimit)).toBe(true);
+    expect(isLearningQualityFailure(mixedLimit)).toBe(false);
   });
 });

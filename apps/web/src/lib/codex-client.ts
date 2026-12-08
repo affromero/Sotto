@@ -63,13 +63,14 @@ export function codexEnvironment(): NodeJS.ProcessEnv {
 /** Resolve the model override, stripping the `codex:` routing prefix. The bare
  * provider id "codex" and an empty value both mean "use Codex's configured default". */
 function resolveSelection(opts?: CodexOptions): { model: string; effort?: AgentEffortLevel } {
-  const selected =
-    (opts?.model && opts.model !== 'codex' ? opts.model : process.env.CODEX_MODEL) ?? '';
-  const parsed = parseAgentModelId(selected, 'codex');
-  const model = parsed?.model ?? '';
+  const explicit =
+    opts?.model && opts.model !== 'codex' ? parseAgentModelId(opts.model, 'codex') : null;
+  const envParsed = parseAgentModelId(process.env.CODEX_MODEL, 'codex');
+  const model = explicit?.model ?? envParsed?.model ?? '';
   const effort =
     opts?.effort ??
-    parsed?.effort ??
+    explicit?.effort ??
+    envParsed?.effort ??
     parseAgentModelId(
       `codex${model ? `:${model}` : ''}#effort=${
         process.env.CODEX_MODEL_REASONING_EFFORT ?? process.env.CODEX_EFFORT ?? ''

@@ -5,7 +5,8 @@ import { prismaUnfiltered as prisma } from '@/lib/prisma';
 import { createNextClass, regenerateCurrentClass } from '@/lib/class-service';
 import { ClassSourceError } from '@/lib/class-source';
 import { logger } from '@/lib/logger';
-import { withClassPreparationUsage } from '@/lib/classes/preparation/usage';
+import { withClassPreparationUsage, type PreparationStage } from '@/lib/classes/preparation/usage';
+import { normalizePreparationReviewMode } from '@/lib/classes/preparation/review-policy';
 import { withSubscriptionReserve } from '@/lib/classes/preparation/subscription-reserve';
 import {
   clearPreparationAgentCalls,
@@ -137,6 +138,9 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
         if (
           !isDeepStrictEqual(current.intent, operation.intent) ||
           current.subscriptionReservePercent !== operation.subscriptionReservePercent ||
+          normalizePreparationReviewMode(current.reviewMode) !==
+            normalizePreparationReviewMode(operation.reviewMode) ||
+          current.reviewEffort !== operation.reviewEffort ||
           current.subscriptionReplayRoot !== operation.subscriptionReplayRoot ||
           !isDeepStrictEqual(current.selection, operation.selection)
         )
@@ -195,9 +199,17 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
         )
           throw new PreparationConflictError('The admitted class teaching policy changed.');
       };
+      const completedStages = new Set<PreparationStage>();
       try {
         const replay = await createPreparationAgentJournal(operation, providerExecution);
-        const usageScope = { id: operationId, admission, replay };
+        const usageScope = {
+          id: operationId,
+          admission,
+          replay,
+          completedStages,
+          reviewMode: operation.reviewMode,
+          reviewEffort: operation.reviewEffort,
+        };
         if (operation.intent) {
           const target = operation.intent;
           if (target.kind === 'REPAIR' && !target.retainedQuiz)
@@ -488,7 +500,8 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
             work.fingerprint,
             Boolean(uncertain),
             error instanceof ClassSourceError ? 'source_unreadable' : 'generation_failed',
-            failure
+            failure,
+            [...completedStages]
           )
         );
         if (uncertain) throw error;

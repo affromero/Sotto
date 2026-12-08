@@ -63,5 +63,4 @@ Return ONLY JSON with this shape. Every field is required; use visuals:null when
 
 When a useful visual exists, replace null with an object containing all four fields. Timeline is null or {"title":"exact canonical text","steps":["exact canonical text","exact canonical text"]}. Contrast is null or {"title":"exact canonical text","leftLabel":"exact canonical text","leftItems":["exact canonical text"],"rightLabel":"exact canonical text","rightItems":["exact canonical text"]}. Callouts are an array of {"label":"exact canonical text","text":"exact canonical text","tone":"blue"}, with tone one of blue, teal, rose or amber. Links are an array of {"label":"exact canonical text","url":"https://example.com/relevant-reference"}. Use empty arrays when no callout or link is needed. Do not omit any object field or add other keys.
 
-Required strict JSON Schema:
-{{INTRO_SCHEMA}}
+{{OUTPUT_SCHEMA_INSTRUCTIONS}}

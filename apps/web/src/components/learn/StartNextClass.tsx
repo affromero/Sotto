@@ -36,6 +36,8 @@ interface GenerationProgress {
   canResume?: boolean;
   subscriptionResetAt?: string;
   subscriptionReservePercent?: number;
+  reviewMode?: 'thorough' | 'balanced';
+  reviewEffort?: 'low' | 'medium' | 'high';
 }
 
 interface PreparationActivity {
@@ -76,6 +78,8 @@ function CourseClassPreparation({
   const [scheduledAt, setScheduledAt] = useState('');
   const [requestLimit, setRequestLimit] = useState(128);
   const [subscriptionReserve, setSubscriptionReserve] = useState('');
+  const [reviewMode, setReviewMode] = useState<'thorough' | 'balanced'>('thorough');
+  const [reviewEffort, setReviewEffort] = useState<'' | 'low' | 'medium' | 'high'>('');
   const [activity, setActivity] = useState<PreparationActivity | null>(null);
   const [acknowledgeUnknownOutcome, setAcknowledgeUnknownOutcome] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
@@ -153,6 +157,9 @@ function CourseClassPreparation({
       setError('Enter a reserve between 1% and 99%.');
       return;
     }
+    const selectedReviewMode = startOver ? generation?.reviewMode : reviewMode;
+    const selectedReviewEffort = startOver ? generation?.reviewEffort : reviewEffort || undefined;
+
     if (activeClassId && !resumeOperationId && !startOver) {
       startPolling(true);
       return;
@@ -164,11 +171,15 @@ function CourseClassPreparation({
     setIsSubmitting(true);
 
     try {
-      const preferences = resumeOperationId
-        ? { resumeOperationId }
-        : reserve === undefined
-          ? null
-          : { subscriptionReservePercent: reserve };
+      const nextPreferences: Record<string, unknown> = {};
+      if (resumeOperationId) {
+        nextPreferences.resumeOperationId = resumeOperationId;
+      } else {
+        if (reserve !== undefined) nextPreferences.subscriptionReservePercent = reserve;
+        if (selectedReviewMode === 'balanced') nextPreferences.reviewMode = 'balanced';
+        if (selectedReviewEffort) nextPreferences.reviewEffort = selectedReviewEffort;
+      }
+      const preferences = Object.keys(nextPreferences).length > 0 ? nextPreferences : null;
       const res = await fetch(`${courseEndpoint}/next-class`, {
         method: 'POST',
         headers: {
@@ -319,6 +330,7 @@ function CourseClassPreparation({
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           maxProviderRequests: requestLimit,
           deferAudio: true,
+          ...(reviewMode === 'balanced' ? { reviewMode: 'balanced' } : {}),
         }),
       });
       if (!response.ok) {
@@ -612,21 +624,56 @@ function CourseClassPreparation({
         </p>
       )}
       {!activeClassId && !generation?.canResume && (
-        <details className={styles.schedule}>
-          <summary>Subscription reserve</summary>
-          <label>
-            Percent to leave available
-            <input
-              type="number"
-              min={1}
-              max={99}
-              step={1}
-              value={subscriptionReserve}
-              onChange={(event) => setSubscriptionReserve(event.target.value)}
-            />
-          </label>
-          <p>Optional for Codex and Claude Code. Sotto checks usage before each model request.</p>
-        </details>
+        <>
+          <details className={styles.schedule}>
+            <summary>Subscription reserve</summary>
+            <label>
+              Percent to leave available
+              <input
+                type="number"
+                min={1}
+                max={99}
+                step={1}
+                value={subscriptionReserve}
+                onChange={(event) => setSubscriptionReserve(event.target.value)}
+              />
+            </label>
+            <p>Optional for Codex and Claude Code. Sotto checks usage before each model request.</p>
+          </details>
+          <details className={styles.schedule}>
+            <summary>Review options</summary>
+            <label>
+              Review rigor
+              <select
+                value={reviewMode}
+                onChange={(event) =>
+                  setReviewMode(event.target.value === 'balanced' ? 'balanced' : 'thorough')
+                }
+              >
+                <option value="thorough">Thorough (critic + adjudicator)</option>
+                <option value="balanced">Balanced (skip adjudicator if clean)</option>
+              </select>
+            </label>
+            <label>
+              Review reasoning effort
+              <select
+                value={reviewEffort}
+                onChange={(event) =>
+                  setReviewEffort(event.target.value as '' | 'low' | 'medium' | 'high')
+                }
+              >
+                <option value="">Same as selected model</option>
+                <option value="low">Low effort for reviews</option>
+                <option value="medium">Medium effort for reviews</option>
+                <option value="high">High effort for reviews</option>
+              </select>
+            </label>
+            <p>
+              Blind answer-key verification always runs on multiple-choice questions. Review effort
+              applies to Codex and Claude Code models.
+            </p>
+          </details>
+        </>
       )}
       <div className={styles.actions}>
         <button

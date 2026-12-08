@@ -40,6 +40,8 @@ export function preparationProgress(
     ...(operation.subscriptionReservePercent === undefined
       ? {}
       : { subscriptionReservePercent: operation.subscriptionReservePercent }),
+    ...(operation.reviewMode === undefined ? {} : { reviewMode: operation.reviewMode }),
+    ...(operation.reviewEffort === undefined ? {} : { reviewEffort: operation.reviewEffort }),
     requestBudgetScope: operation.maxProviderRequests === null ? null : 'parent-preparation',
     aiProvider: operation.selection.provider,
     aiModel: operation.selection.model,

@@ -80,7 +80,7 @@ function authored(replacement: boolean) {
         : `Die Situation verlangt „${lemmas[targetIndex]}“.`,
     passageRef: '',
   }));
-  if (replacement && malformed) rows[0].explanation = '';
+  if (replacement && malformed) rows[4].explanation = '';
   if (vocabulary) return replacement ? rows.reverse() : rows;
   return rows.map(({ targetIndex, distractors, correctIndex, ...row }) => {
     const options = [...distractors];
@@ -100,12 +100,36 @@ beforeEach(() => {
     async (
       _system: string,
       messages: Array<{ content: string }>,
-      options: { jsonSchema: { name: string } }
+      options: {
+        jsonSchema: {
+          name: string;
+          schema?: {
+            properties?: {
+              questions?: {
+                items?: {
+                  properties?: {
+                    targetIndex?: { enum?: number[] };
+                    questionIndex?: { enum?: number[] };
+                  };
+                };
+              };
+            };
+          };
+        };
+      }
     ) => {
       const name = options.jsonSchema.name;
       if (name === 'class_section_questions') {
-        const questions = authored(generated);
+        const all = authored(generated);
         generated = true;
+        const itemProps = options.jsonSchema.schema?.properties?.questions?.items?.properties;
+        const targetEnum = itemProps?.targetIndex?.enum;
+        const questionEnum = itemProps?.questionIndex?.enum;
+        const questions = targetEnum
+          ? all.filter((row) => targetEnum.includes((row as { targetIndex: number }).targetIndex))
+          : questionEnum
+            ? questionEnum.map((questionIndex) => ({ questionIndex, ...all[questionIndex] }))
+            : all;
         return {
           content: JSON.stringify({ passage: '', questions }),
           model: 'fixture',
@@ -242,7 +266,7 @@ describe('authenticated whole-question teaching repair', () => {
       ).toEqual(original.content);
   });
 
-  it('rejects an invalid complete replacement even when its malformed row was previously approved', async () => {
+  it('rejects an invalid selective replacement without publishing unreviewed material', async () => {
     vocabulary = true;
     malformed = true;
     await expect(generateSectionQuestions({ ...params, vocabularyReview: true })).rejects.toThrow();

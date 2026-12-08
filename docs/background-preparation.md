@@ -33,10 +33,20 @@ progress can still move the meter past the threshold.
 **Resume preparation** retries the same class and reuses completed model
 responses when the account, model, prompt, and response schema still match.
 The responses pass through the regular validation and teaching reviews.
+When a preparation fails teaching or section quality review after one or more
+stages already passed (for example, intro, teaching, and reading passed while
+grammar failed), Sotto drops only the non-completed stage receipts so
+**Resume preparation** replays the stages that passed and retries the rest.
 Changed inputs require fresh work. An unresolved model call prevents replay
 until it has been reconciled or the preparation is replaced. For Claude
 Code, a replaced local sign-in can invalidate saved responses. Receipt replay
 expires after eight days.
+
+Administrators and self-hosters can inspect the latest failed or unresolved
+preparation per course (including rejected exercises, generator vs blind
+verifier selections, reviewer findings, and logged token counts) at
+`/admin/preparations` or `GET /api/v1/admin/preparation-failures`. Learner
+endpoints continue to return static error text only.
 
 The reserve applies to the local subscription model. Speech, model requests
 outside the current installation, and paid overage have separate accounting.
@@ -55,7 +65,13 @@ Listening assigns the shared passage and four questions to five separate audit i
 
 Grammar and vocabulary generation require a separate task context, compiled above the question before every review and publication. Vocabulary selects an input target index and three distractors; Sotto inserts the exact authoritative lemma at the selected answer position. Each target appears once. The bare cloze must still be meaningful, and independent review must establish that only one option fits the complete task. Reading output stays unchanged.
 
-When a complete vocabulary blind review rejects only some questions without global defects, the existing second generation attempt replaces only those original target indices. Other compiled questions are preserved exactly. The complete merged set still passes through blind and keyed review; preservation does not establish final acceptance. Malformed replacement repair retains the same target subset and existing request bounds.
+When a complete blind or teaching review rejects only some questions without
+global or passage defects, the second generation attempt replaces only those
+original question or target indices (preserving approved grammar, reading, or
+vocabulary questions and the approved reading passage). The complete merged set
+still passes through blind and keyed review; preservation does not establish
+final acceptance. Malformed replacement repair retains the same index subset
+and existing request bounds.
 
 These multiple-choice sections permit two generation attempts and, when needed, one JSON repair. Each structurally valid candidate adds one blind review request. Passing that review adds one teaching review request, including for repaired output. This allows at most seven application-level model calls per section; provider transport retries can consume additional admitted requests. A section that passes both reviews on its first attempt uses three calls. Reviews use the existing request budget and fail when admission is denied; no alternate provider is selected. Allow for these requests when scheduling preparation.
 
@@ -134,7 +150,7 @@ If an isolated container cannot be removed, an operator must reconcile its recor
 ## API
 
 - `POST /api/v1/courses/:courseId/next-class` durably admits immediate work. `Prefer: respond-async` returns 202 with the operation ID. Existing synchronous callers may wait for the worker result, with a 202 response if the wait window expires.
-- For a local subscription, optionally send `subscriptionReservePercent` from 1 through 99 in the next-class body. When generation progress returns `canResume: true`, send its `operationId` as `resumeOperationId` in a new next-class request. Sotto restores the previous source and reserve.
+- For a local subscription, optionally send `subscriptionReservePercent` from 1 through 99 in the next-class body. Optionally send `reviewMode` (`"thorough"` default, or `"balanced"` to skip the second-pass adjudicator on batches where the critic reports zero findings and reading answer support passes while keeping blind answer-key verification and listening adjudication always active) and `reviewEffort` (`"low"`, `"medium"`, or `"high"` for Codex and Claude Code teaching reviews, keeping generation and blind answer-key solving at the selected model's effort). When generation progress returns `canResume: true`, send its `operationId` as `resumeOperationId` in a new next-class request. Sotto restores the previous source, reserve, and review settings.
 - `POST /api/v1/courses/:courseId/preparation` schedules one task. Supply `availableAt` as an ISO timestamp, `timeZone`, `maxProviderRequests` from 1 through 256, and `deferAudio: true`.
 - `GET /api/v1/courses/:courseId/generation` returns progress even before a class exists. `DELETE` requests cancellation.
 - `GET /api/v1/courses/:courseId/preparation` returns sanitized activity. `after` and `limit` page through retained events.
