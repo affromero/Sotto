@@ -103,6 +103,13 @@ extension SottoAppModel {
     /// 401 when no access cookie reached it. Both would read as
     /// nothing but a status code otherwise, so name the actual problem.
     nonisolated static func pairingFailureMessage(for error: Error, host: String, sentPassword: Bool) -> String {
+        if case .localNetworkDenied = error as? SottoAPIError {
+            return error.localizedDescription
+        }
+        if SottoAPIError.isLocalNetworkDenied(error) {
+            return SottoAPIError.localNetworkDenied(host: host).localizedDescription
+        }
+
         let text = error.localizedDescription
 
         if text.localizedCaseInsensitiveContains("wrong password") {

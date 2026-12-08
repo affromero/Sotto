@@ -101,6 +101,7 @@ private struct ProfileCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(SottoTheme.line)
         )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -146,6 +147,7 @@ private struct AddProfileCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(SottoTheme.line)
         )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -263,8 +265,10 @@ private struct AvatarChoice: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(selected ? SottoTheme.primary : SottoTheme.line, lineWidth: selected ? 2 : 1)
             )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

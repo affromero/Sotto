@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { access as fsAccess, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   AccessService,
@@ -11,6 +12,7 @@ import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaClient, type Prisma } from '@/generated/prisma/client';
 import { SottoAccessStore } from '@/lib/sidedoor/access/core/access-store';
+import { selectSottoProfile } from '@/lib/sidedoor/access/core/profiles';
 import { sidedoorStateStore } from '@/lib/sidedoor/access/state/store';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { proxy } from '@/proxy';
@@ -20,7 +22,7 @@ vi.mock('@/lib/prisma', () => ({
   prismaUnfiltered: {
     $transaction: (
       callback: (tx: Prisma.TransactionClient) => Promise<unknown>,
-      options: { isolationLevel: 'Serializable' }
+      options: { isolationLevel: 'Serializable'; maxWait?: number; timeout?: number }
     ) => {
       if (connection.failed || !connection.database) throw new Error('Database unavailable');
       return connection.database.$transaction(callback, options);
@@ -57,7 +59,14 @@ describe('public proxy routes without a database', () => {
     '/avatars/fox.png',
     '/favicon.ico',
     '/icon.svg',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/icon-512-maskable.png',
     '/apple-icon.png',
+    '/apple-touch-icon.png',
+    '/brand/sotto-mark.svg',
+    '/manifest.json',
+    '/sw.js',
     '/sitemap.xml',
     '/robots.txt',
     '/access',
@@ -96,6 +105,51 @@ describe('public proxy routes without a database', () => {
   ])('does not exempt the protected path %s', async (path) => {
     const response = await proxy(request(path, 'opaque-candidate'));
     expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+  });
+  it('serves every manifest and PWA icon asset publicly and keeps maskable/apple icons opaque', async () => {
+    const manifest = JSON.parse(await readFile('public/manifest.json', 'utf8')) as {
+      icons: Array<{ src: string; purpose?: string }>;
+    };
+    expect(manifest.icons.length).toBeGreaterThan(0);
+
+    for (const icon of manifest.icons) {
+      expect(icon.purpose).not.toBe('any maskable');
+      await fsAccess(join('public', icon.src.replace(/^\//, '')));
+      expect((await proxy(request(icon.src))).headers.get('x-middleware-next')).toBe('1');
+    }
+
+    for (const asset of [
+      '/manifest.json',
+      '/sw.js',
+      '/brand/sotto-mark.svg',
+      '/apple-touch-icon.png',
+      '/icon-512-maskable.png',
+    ]) {
+      await fsAccess(join('public', asset.replace(/^\//, '')));
+      expect((await proxy(request(asset))).headers.get('x-middleware-next')).toBe('1');
+    }
+
+    for (const opaquePng of ['public/apple-touch-icon.png', 'public/icon-512-maskable.png']) {
+      const bytes = await readFile(opaquePng);
+      // PNG IHDR color type byte at offset 25: 2 = truecolor RGB (no alpha channel).
+      expect(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))).toBe(
+        true
+      );
+      expect(bytes[25]).toBe(2);
+    }
+
+    // Keep non-allowlisted /brand/* paths protected.
+    expect((await proxy(request('/brand/private.svg'))).status).toBe(503);
+  });
+  it('returns 499 instead of 503 when a protected request is aborted', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('navigation aborted'));
+    const aborted = new NextRequest('http://localhost:3000/dashboard', {
+      signal: controller.signal,
+    });
+    const response = await proxy(aborted);
+    expect(response.status).toBe(499);
     expect(response.headers.get('cache-control')).toContain('no-store');
   });
   it.each(['true', 'false'])(
@@ -333,5 +387,47 @@ suite('proxy admission with real shared PostgreSQL sessions', () => {
       expect(response.status).toBe(503);
       expect(response.headers.get('cache-control')).toContain('no-store');
     }
+  });
+  it('handles concurrent profile switches, proxy checks, and aborted navigations without 503s', async () => {
+    const manager = new HouseholdProfileManagement(access, { allowHouseholdManagement: true });
+    const first = await access.store.transact((state) =>
+      manager.prepareCreate('First Learner').apply(state, { kind: 'session', token: ownerToken })
+    );
+    const second = await access.store.transact((state) =>
+      manager.prepareCreate('Second Learner').apply(state, { kind: 'session', token: ownerToken })
+    );
+
+    const switchTasks = Array.from({ length: 10 }, (_, index) => {
+      const targetId = index % 2 === 0 ? first : second;
+      const req = new Request('http://localhost:3000/api/v1/profiles/switch', {
+        method: 'POST',
+        headers: { cookie: `sotto_session=${ownerToken}`, origin: 'http://localhost:3000' },
+      });
+      return sottoTransaction(database, (tx) => selectSottoProfile(tx, req, targetId));
+    });
+    const proxyTasks = Array.from({ length: 10 }, () => proxy(request('/learn', ownerToken)));
+    const abortedTasks = Array.from({ length: 4 }, () => {
+      const controller = new AbortController();
+      controller.abort(new Error('client navigated'));
+      return proxy(
+        new NextRequest('http://localhost:3000/learn', {
+          headers: { cookie: `sotto_session=${ownerToken}` },
+          signal: controller.signal,
+        })
+      );
+    });
+
+    const [switched, proxied, aborted] = await Promise.all([
+      Promise.all(switchTasks),
+      Promise.all(proxyTasks),
+      Promise.all(abortedTasks),
+    ]);
+
+    expect(switched.every((profile) => profile !== null)).toBe(true);
+    expect(proxied.map((response) => response.status)).not.toContain(503);
+    expect(proxied.every((response) => response.headers.get('x-middleware-next') === '1')).toBe(
+      true
+    );
+    expect(aborted.map((response) => response.status)).toEqual([499, 499, 499, 499]);
   });
 });

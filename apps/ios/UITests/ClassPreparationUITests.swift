@@ -56,7 +56,9 @@ final class ClassPreparationUITests: XCTestCase {
         let questionText = "Which word greets a friend?"
         let question = app.textViews.matching(NSPredicate(format: "label == %@ OR value == %@", questionText, questionText)).firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 15), app.debugDescription)
-        tap(app.buttons["Hallo"].firstMatch, in: app)
+        let hallo = app.buttons["Hallo"].firstMatch
+        tap(hallo, in: app)
+        XCTAssertTrue(hallo.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
         tap(app.buttons["class-section-picker"].firstMatch, in: app)
         tap(app.buttons["Review and submit"].firstMatch, in: app)
         tap(app.buttons["Submit"].firstMatch, in: app)

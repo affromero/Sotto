@@ -19,7 +19,7 @@ extension SottoAPIClient {
         request.setValue(profileId, forHTTPHeaderField: "x-sotto-expected-profile-id")
         request.httpBody = body
         if let partFile {
-            let (data, response) = try await session.upload(for: request, fromFile: partFile,
+            let (data, response) = try await performUpload(request, fromFile: partFile,
                 delegate: SottoAPIRedirectPolicy(serverURL: serverURL))
             return try decodeResponse(data, response: response, acceptedStatuses: [200, 201, 202])
         }

@@ -3,6 +3,7 @@ import { isSelfHosted } from './lib/self-hosted';
 import { prismaUnfiltered } from './lib/prisma';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { resolveSottoRequest } from '@/lib/sidedoor/access/core/request-identity';
+import { isRequestAbortError, logAccessFailure } from '@/lib/sidedoor/access/core/http';
 import { isPublicPlayRequest } from '@/lib/play/perimeter';
 
 const HOSTED_MOCK_ROUTES = [
@@ -33,8 +34,10 @@ const PUBLIC_FILES = new Set([
   '/icon.png',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-512-maskable.png',
   '/apple-icon.png',
   '/apple-touch-icon.png',
+  '/brand/sotto-mark.svg',
   '/manifest.json',
   '/sw.js',
   '/sitemap.xml',
@@ -95,8 +98,11 @@ export async function proxy(request: NextRequest) {
     return privateResponse(NextResponse.next());
 
   try {
-    const identity = await sottoTransaction(prismaUnfiltered, (database) =>
-      resolveSottoRequest(database, request)
+    request.signal.throwIfAborted();
+    const identity = await sottoTransaction(
+      prismaUnfiltered,
+      (database) => resolveSottoRequest(database, request),
+      { signal: request.signal }
     );
     if (!identity) {
       return privateResponse(
@@ -113,7 +119,11 @@ export async function proxy(request: NextRequest) {
     )
       return privateResponse(NextResponse.redirect(new URL('/profiles', request.url)));
     return privateResponse(NextResponse.next());
-  } catch {
+  } catch (error) {
+    if (isRequestAbortError(request, error)) {
+      return privateResponse(new NextResponse(null, { status: 499 }));
+    }
+    logAccessFailure('proxy', error);
     return privateResponse(
       NextResponse.json(
         { error: 'Access is unavailable. Check the instance configuration and access migration.' },

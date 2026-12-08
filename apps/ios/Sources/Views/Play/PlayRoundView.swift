@@ -68,7 +68,9 @@ struct PlayRoundView: View {
                         if value.ownAnswer == card.id.rawValue { Image(systemName: "checkmark.circle.fill") }
                     }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).padding(16)
                         .background(SottoTheme.surface).clipShape(RoundedRectangle(cornerRadius: 14))
+                        .contentShape(RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain).disabled(locked || !round.allowedActions.contains(.choose))
+                    .accessibilityAddTraits(value.ownAnswer == card.id.rawValue ? .isSelected : [])
                     .accessibilityIdentifier("play.choice.\(card.id.rawValue)")
             }
             if value.choices.contains(where: { $0.supportText != nil }) {

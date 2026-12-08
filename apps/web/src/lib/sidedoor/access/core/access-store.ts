@@ -6,20 +6,42 @@ import { INSTALLED_PROFILE_INITIALIZATION } from '@/lib/sidedoor/access/state/st
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { revokeSottoCredentialSharing } from '@/lib/sidedoor/credentials/config/credential-sharing';
 
+export interface SottoAccessStoreOptions {
+  signal?: AbortSignal;
+  onError?: (error: unknown) => void;
+}
+
 /** Runtime operations open fresh transactions against canonical shared state. */
 export class SottoAccessStore implements StateStore<AccessState> {
-  constructor(private readonly database: PrismaClient) {}
+  constructor(
+    private readonly database: PrismaClient,
+    private readonly options: SottoAccessStoreOptions = {}
+  ) {}
 
-  read(): Promise<AccessState> {
-    return sottoTransaction(this.database, async (database) =>
-      (await sottoAccessStore(database)).read()
-    );
+  async read(): Promise<AccessState> {
+    try {
+      return await sottoTransaction(
+        this.database,
+        async (database) => (await sottoAccessStore(database)).read(),
+        { signal: this.options.signal }
+      );
+    } catch (error) {
+      this.options.onError?.(error);
+      throw error;
+    }
   }
 
-  transact<Result>(operation: (state: AccessState) => Result): Promise<Result> {
-    return sottoTransaction(this.database, async (database) =>
-      (await sottoAccessStore(database)).transact(operation)
-    );
+  async transact<Result>(operation: (state: AccessState) => Result): Promise<Result> {
+    try {
+      return await sottoTransaction(
+        this.database,
+        async (database) => (await sottoAccessStore(database)).transact(operation),
+        { signal: this.options.signal }
+      );
+    } catch (error) {
+      this.options.onError?.(error);
+      throw error;
+    }
   }
 }
 

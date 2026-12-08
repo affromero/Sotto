@@ -38,4 +38,54 @@ describe('installed game privacy', () => {
       });
     expect(intercepted).toEqual([]);
   });
+
+  it('caches public PWA icon assets without intercepting authenticated API or page traffic', async () => {
+    type FetchEvent = {
+      request: { url: string; method: string; mode: string };
+      respondWith: (response: unknown) => void;
+    };
+    const handlers = new Map<string, (event: FetchEvent) => void>();
+    const interceptedPaths: string[] = [];
+    runInNewContext(await readFile('public/sw.js', 'utf8'), {
+      URL,
+      self: {
+        location: { origin: 'https://sotto.example' },
+        addEventListener: (name: string, handler: (event: FetchEvent) => void) =>
+          handlers.set(name, handler),
+      },
+      caches: {
+        match: async () => ({ status: 200 }),
+      },
+    });
+    for (const path of [
+      '/brand/sotto-mark.svg',
+      '/icon-192.png',
+      '/icon-512.png',
+      '/icon-512-maskable.png',
+      '/apple-touch-icon.png',
+      '/manifest.json',
+      '/api/v1/profiles',
+      '/api/v1/courses',
+      '/brand/private.svg',
+    ]) {
+      handlers.get('fetch')!({
+        request: { url: `https://sotto.example${path}`, method: 'GET', mode: 'no-cors' },
+        respondWith: () => interceptedPaths.push(path),
+      });
+    }
+    for (const pagePath of ['/learn', '/dashboard']) {
+      handlers.get('fetch')!({
+        request: { url: `https://sotto.example${pagePath}`, method: 'GET', mode: 'navigate' },
+        respondWith: () => interceptedPaths.push(pagePath),
+      });
+    }
+    expect(interceptedPaths).toEqual([
+      '/brand/sotto-mark.svg',
+      '/icon-192.png',
+      '/icon-512.png',
+      '/icon-512-maskable.png',
+      '/apple-touch-icon.png',
+      '/manifest.json',
+    ]);
+  });
 });

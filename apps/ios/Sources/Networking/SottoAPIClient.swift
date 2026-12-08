@@ -14,8 +14,8 @@ struct SottoAPIClient {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             request.setValue(profileId, forHTTPHeaderField: "X-Sotto-Profile-Id")
         }
-        let (temporary, response) = try await session.download(
-            for: request, delegate: WorkbookDownloadRedirectPolicy(serverURL: serverURL)
+        let (temporary, response) = try await performDownload(
+            request, delegate: WorkbookDownloadRedirectPolicy(serverURL: serverURL)
         )
         do {
             try Task.checkCancellation()
@@ -54,8 +54,8 @@ struct SottoAPIClient {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             request.setValue(profileId, forHTTPHeaderField: "X-Sotto-Profile-Id")
         }
-        let (data, response) = try await session.data(
-            for: request, delegate: WorkbookDownloadRedirectPolicy(serverURL: serverURL)
+        let (data, response) = try await performData(
+            request, delegate: WorkbookDownloadRedirectPolicy(serverURL: serverURL)
         )
         guard let response = response as? HTTPURLResponse else {
             throw SottoAPIError.message("The workbook server returned a non-HTTP response.")
@@ -316,7 +316,7 @@ struct SottoAPIClient {
     func downloadCourseMaterial(_ material: SottoCourseMaterial) async throws -> URL {
         guard UUID(uuidString: material.id) != nil else { throw SottoAPIError.message("The material identifier is invalid.") }
         let request = try makeRequest(path: "/api/v1/materials/\(material.id)/file", method: "GET", authorized: true)
-        let (temporary, response) = try await session.download(for: request, delegate: WorkbookDownloadRedirectPolicy(serverURL: serverURL))
+        let (temporary, response) = try await performDownload(request, delegate: WorkbookDownloadRedirectPolicy(serverURL: serverURL))
         defer { try? FileManager.default.removeItem(at: temporary) }
         guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
             throw SottoAPIError.message("Could not download the original material.")
@@ -726,7 +726,7 @@ struct SottoAPIClient {
         acceptedStatuses: Set<Int>,
         policy: SottoAPIRequestPolicy = .standard
     ) async throws -> Response {
-        let (data, response) = try await session.data(for: request, delegate: SottoAPIRedirectPolicy(serverURL: serverURL, policy: policy))
+        let (data, response) = try await performData(request, delegate: SottoAPIRedirectPolicy(serverURL: serverURL, policy: policy))
         return try decodeResponse(data, response: response, acceptedStatuses: acceptedStatuses, policy: policy)
     }
 
@@ -762,7 +762,7 @@ struct SottoAPIClient {
     /// For routes that answer 204: there is no body to decode, only a status
     /// to check.
     private func sendIgnoringBody(_ request: URLRequest, acceptedStatuses: Set<Int>) async throws {
-        let (data, response) = try await session.data(for: request, delegate: SottoAPIRedirectPolicy(serverURL: serverURL))
+        let (data, response) = try await performData(request, delegate: SottoAPIRedirectPolicy(serverURL: serverURL))
         guard let http = response as? HTTPURLResponse else {
             throw SottoAPIError.message("Sotto returned a non-HTTP response.")
         }

@@ -2,8 +2,8 @@
 // Handles offline caching, push notifications, and background sync
 // for the Sotto interactive episode platform.
 
-const CACHE_VERSION = 'sotto-v2';
-const RUNTIME_CACHE = 'sotto-runtime-v2';
+const CACHE_VERSION = 'sotto-v3';
+const RUNTIME_CACHE = 'sotto-runtime-v3';
 const MAX_RUNTIME_CACHE_ITEMS = 100;
 
 // Core app shell files to cache on install.
@@ -148,7 +148,12 @@ function isStaticAsset(pathname) {
     pathname.startsWith('/_next/static/') ||
     pathname.startsWith('/fonts/') ||
     pathname === '/manifest.json' ||
-    pathname === '/favicon.ico'
+    pathname === '/favicon.ico' ||
+    pathname === '/brand/sotto-mark.svg' ||
+    pathname === '/icon-192.png' ||
+    pathname === '/icon-512.png' ||
+    pathname === '/icon-512-maskable.png' ||
+    pathname === '/apple-touch-icon.png'
   );
 }
 

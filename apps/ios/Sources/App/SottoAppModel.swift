@@ -97,7 +97,7 @@ final class SottoAppModel: ObservableObject {
         errorMessage = nil
 
         do {
-            let client = SottoAPIClient(serverURL: pairing.serverURL, apiKey: nil)
+            let client = SottoAPIClient(serverURL: pairing.serverURL, apiKey: nil, session: session)
             let response = try await client.redeemPairingToken(pairing.token)
             let nextCredentials = SottoCredentials(
                 serverURL: pairing.serverURL,

@@ -168,8 +168,10 @@ struct PlacementView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(SottoTheme.paper)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(answers[question.id] == index ? .isSelected : [])
     }
 
     private var submitRow: some View {

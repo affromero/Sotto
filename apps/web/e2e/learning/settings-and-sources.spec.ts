@@ -116,6 +116,47 @@ test('a mobile learner saves appearance and switches audio off and back on acros
   await page.screenshot({ path: test.info().outputPath('mobile-settings-375.png') });
 });
 
+test('unauthenticated PWA manifest, service worker, and icons load without auth redirects', async ({
+  page,
+  request,
+}) => {
+  const manifestRes = await request.get('/manifest.json', { maxRedirects: 0 });
+  expect(manifestRes.status()).toBe(200);
+  expect(manifestRes.headers()['content-type']).toContain('application/json');
+  const manifest = (await manifestRes.json()) as {
+    short_name: string;
+    display: string;
+    icons: Array<{ src: string; type?: string; purpose?: string }>;
+  };
+  expect(manifest).toMatchObject({ short_name: 'Sotto', display: 'standalone' });
+  expect(manifest.icons.length).toBeGreaterThan(0);
+
+  const swRes = await request.get('/sw.js', { maxRedirects: 0 });
+  expect(swRes.status()).toBe(200);
+  expect(swRes.headers()['content-type']).toMatch(/javascript/);
+
+  const assetPaths = new Set([
+    '/brand/sotto-mark.svg',
+    '/apple-touch-icon.png',
+    ...manifest.icons.map((icon) => icon.src),
+  ]);
+  for (const assetPath of assetPaths) {
+    const assetRes = await request.get(assetPath, { maxRedirects: 0 });
+    expect(assetRes.status(), `Expected 200 OK for public asset ${assetPath}`).toBe(200);
+    const contentType = assetRes.headers()['content-type'] ?? '';
+    expect(contentType, `Unexpected HTML response for ${assetPath}`).not.toContain('text/html');
+    expect((await assetRes.body()).byteLength).toBeGreaterThan(0);
+  }
+
+  await page.goto('/access');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.json');
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    'href',
+    '/apple-touch-icon.png'
+  );
+});
+
 test('mobile Chromium recognizes the app manifest as installable', async ({
   page,
   browserName,
