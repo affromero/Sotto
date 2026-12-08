@@ -2,12 +2,48 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
+import re
 import subprocess
 import unittest
+from pathlib import Path
 
 from images.fixtures import ROOT, ReceiptFixture
+
+
+def _dockerignore_excludes(rules: list[str], rel_path: str) -> bool:
+    excluded = False
+    parts = rel_path.split('/')
+    for raw in rules:
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        negated = line.startswith('!')
+        pattern = line[1:].strip('/') if negated else line.strip('/')
+        candidates = [
+            '/'.join(parts[:index]) for index in range(1, len(parts) + 1)
+        ]
+        matched = any(
+            fnmatch.fnmatch(candidate, pattern)
+            or (
+                pattern.startswith('**/')
+                and fnmatch.fnmatch(candidate, pattern[3:])
+            )
+            for candidate in candidates
+        )
+        if matched:
+            excluded = not negated
+    return excluded
+
+
+def _package_deps(manifest: Path) -> set[str]:
+    data = json.loads(manifest.read_text())
+    deps: set[str] = set()
+    for section in ('dependencies', 'devDependencies', 'optionalDependencies'):
+        deps.update(data.get(section, {}).keys())
+    return deps
 
 
 class ImageWorkflowTests(ReceiptFixture):
@@ -122,6 +158,62 @@ class ImageWorkflowTests(ReceiptFixture):
             self.assertIn('PLAYWRIGHT_VERSION=${{ env.PLAYWRIGHT_VERSION }}',
                           source)
             self.assertIn('playwright-version.cjs', source)
+
+    def test_web_docker_context_excludes_omitted_workspace_imports(
+        self,
+    ) -> None:
+        rules = (ROOT / '.dockerignore').read_text().splitlines()
+        dockerfile = (ROOT / 'apps/web/Dockerfile').read_text()
+        copied_manifests = {
+            'package.json',
+            *re.findall(r'^COPY\s+(\S+/package\.json)\s+', dockerfile, re.M),
+        }
+        installed_deps: set[str] = set()
+        for rel in copied_manifests:
+            installed_deps.update(_package_deps(ROOT / rel))
+
+        omitted_deps: set[str] = set()
+        for manifest in sorted((ROOT / 'packages').glob('*/package.json')):
+            rel = manifest.relative_to(ROOT).as_posix()
+            if rel not in copied_manifests:
+                omitted_deps.update(_package_deps(manifest) - installed_deps)
+        self.assertIn('@modelcontextprotocol/sdk', omitted_deps)
+
+        import_re = re.compile(
+            r"""(?:from|import)\s+['"]([^'"]+)['"]"""
+            r"""|require\(\s*['"]([^'"]+)['"]\s*\)"""
+        )
+        leaked: list[str] = []
+        for root_dir, dirs, files in os.walk(ROOT / 'apps/web'):
+            rel_dir = Path(root_dir).relative_to(ROOT).as_posix()
+            dirs[:] = [
+                name for name in sorted(dirs)
+                if name not in ('node_modules', '.next', 'dist')
+                and not _dockerignore_excludes(rules, f'{rel_dir}/{name}')
+            ]
+            for filename in sorted(files):
+                if not filename.endswith(('.ts', '.tsx')):
+                    continue
+                rel_file = f'{rel_dir}/{filename}'
+                if _dockerignore_excludes(rules, rel_file):
+                    continue
+                text = (Path(root_dir) / filename).read_text(errors='ignore')
+                for match in import_re.finditer(text):
+                    spec = match.group(1) or match.group(2)
+                    for dep in omitted_deps:
+                        if spec == dep or spec.startswith(f'{dep}/'):
+                            leaked.append(f'{rel_file}: {spec}')
+        self.assertEqual(leaked, [])
+
+        for path in (
+            'apps/web/tests/sample.test.ts',
+            'apps/web/e2e/terminal.spec.ts',
+            'e2e/run.mjs',
+        ):
+            self.assertTrue(
+                _dockerignore_excludes(rules, path),
+                f'.dockerignore must exclude {path}',
+            )
 
 
 if __name__ == '__main__':
