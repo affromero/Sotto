@@ -158,7 +158,7 @@ describe('targeted section question repair', () => {
       { minItems: 1, maxItems: 5, repairIndices: undefined },
       { minItems: 1, maxItems: 1, repairIndices: [2] },
     ]);
-    expect(userPrompts[1]).toContain('Generate 1 grammar question.');
+    expect(userPrompts[1]).toContain('Generate 1 grammar questions.');
     expect(result).toHaveLength(5);
     expect(result[2].question).toContain('repaired');
     for (const index of [0, 1, 3, 4]) {

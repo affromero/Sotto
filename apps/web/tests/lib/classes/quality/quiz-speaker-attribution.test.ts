@@ -207,7 +207,7 @@ describe('grammar speaker attribution at the provider boundary', () => {
             options.jsonSchema.schema?.properties?.questions?.items?.properties?.questionIndex
               ?.enum;
           expect(messages[0].content).toContain(
-            repairIndices ? 'Generate 1 grammar question.' : 'Generate 5 grammar questions.'
+            repairIndices ? 'Generate 1 grammar questions.' : 'Generate 5 grammar questions.'
           );
           return {
             content: JSON.stringify({

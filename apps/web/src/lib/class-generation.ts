@@ -137,7 +137,7 @@ function buildUserPrompt(
   vocabularyFeedback?: VocabularyCoverageFeedback,
   preserveReadingPassage = false
 ): string {
-  const base = `Generate ${count} ${skill.toLowerCase()} ${count === 1 ? 'question' : 'questions'}.`;
+  const base = `Generate ${count} ${skill.toLowerCase()} questions.`;
   if (attempt === 1) return base;
   return [
     base,
