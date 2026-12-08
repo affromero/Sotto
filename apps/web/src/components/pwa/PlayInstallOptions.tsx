@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { PlayDistribution } from '@/lib/play/install/distribution';
+import { isStandaloneDisplayMode } from './standalone';
 import styles from './PlayInstallOptions.module.css';
 
 interface InstallEvent extends Event {
@@ -28,7 +29,7 @@ export function PlayInstallOptions({
     if (!allowWeb) return;
     let stopped = false;
     const timer = setTimeout(() => {
-      setInstalled(window.matchMedia('(display-mode: standalone)').matches);
+      setInstalled(isStandaloneDisplayMode());
       setIos(
         /iphone|ipad|ipod/i.test(navigator.userAgent) ||
           (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)

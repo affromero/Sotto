@@ -218,6 +218,10 @@ export async function checkAssessmentWritingRecovery({
   });
   const { captureAssessmentWritingEvidence } =
     await import('@/lib/learning/classes/writing/assessment-writing-evidence');
+  const { captureAssessmentForEvaluation: captureEvaluation } =
+    await import('@/lib/learning/classes/material/assessment-read');
+  const { AssessmentFenceConflict } =
+    await import('@/lib/learning/classes/lifecycle/assessment-fence');
   const evidenceInput = {
     classId,
     assessmentId: fence.assessmentId,
@@ -229,14 +233,23 @@ export async function checkAssessmentWritingRecovery({
   );
   expect(
     await Promise.all([
-      sottoTransaction(instance.database, (tx) =>
-        captureAssessmentWritingEvidence(tx, evidenceInput)
-      ),
+      sottoTransaction(instance.database, async (tx) => {
+        const evaluation = await captureEvaluation(tx, evidenceInput);
+        return captureAssessmentWritingEvidence(tx, evidenceInput, evaluation);
+      }),
       sottoTransaction(instance.database, (tx) =>
         captureAssessmentWritingEvidence(tx, evidenceInput)
       ),
     ])
   ).toEqual([evidence, evidence]);
+  const previousEvaluation = await sottoTransaction(instance.database, (tx) =>
+    captureEvaluation(tx, evidenceInput)
+  );
+  await expect(
+    sottoTransaction(instance.database, (tx) =>
+      captureAssessmentWritingEvidence(tx, evidenceInput, previousEvaluation)
+    )
+  ).rejects.toThrow(AssessmentFenceConflict);
   expect(evidence.evidence).toMatchObject({
     assessmentId: fence.assessmentId,
     itemId: heldOutWriting.id,

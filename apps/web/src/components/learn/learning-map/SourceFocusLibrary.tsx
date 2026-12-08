@@ -404,7 +404,10 @@ function CourseSourceFocusLibrary({ map, source, onPractice, onVerifiedFocus }: 
             </p>
           )}
           <details>
-            <summary>Source evidence ({detail.focus.citations.length} excerpts)</summary>
+            <summary>
+              Source evidence ({detail.focus.citations.length}{' '}
+              {detail.focus.citations.length === 1 ? 'excerpt' : 'excerpts'})
+            </summary>
             {detail.focus.citations.map((citation, index) => (
               <blockquote key={index}>
                 <p>{citation.quote}</p>

@@ -337,9 +337,14 @@ export function registerQuizRetryAdmissionTests(
       }
     );
 
-    it('captures historical questions and missed concepts once while preserving other learner work', async () => {
+    it('admits a complete quiz despite a malformed historical answer and preserves saved work', async () => {
       const { instance, courseId, execution } = context();
-      const { cls, target, retained, answers, input } = await fixture();
+      const { cls, target, previous, retained, answers, input } = await fixture();
+      const retainedAnswers = { ...answers, [previous.questions[0].id]: null };
+      await instance.database.courseClass.update({
+        where: { id: cls.id },
+        data: { learnerAnswers: retainedAnswers },
+      });
       const operation = await requestClassPreparation(courseId, execution, input);
       expect(operation.intent).toMatchObject({
         skills: ['GRAMMAR'],
@@ -358,7 +363,7 @@ export function registerQuizRetryAdmissionTests(
       ).toMatchObject({
         status: 'GENERATING',
         attempt: 3,
-        learnerAnswers: answers,
+        learnerAnswers: retainedAnswers,
         writingDrafts: cls.writingDrafts,
       });
       expect(
@@ -400,13 +405,17 @@ export function registerQuizRetryAdmissionTests(
       'historical',
       'incomplete',
       'passing',
-      'invalid-answer',
+      'negative-answer',
+      'fractional-answer',
+      'non-numeric-answer',
+      'out-of-range-answer',
       'malformed-history',
     ] as const)(
       'rejects %s work without claiming the class or admitting a provider job',
       async (condition) => {
         const { instance, courseId, execution } = context();
-        const { cls, target, previous, answers, input } = await fixture();
+        const { cls, target, previous, answers: savedAnswers, input } = await fixture();
+        const answers: Record<string, number | string> = { ...savedAnswers };
         if (condition === 'revision') input.intent.retry.expectedRevision--;
         if (condition === 'historical') input.intent.retry.sectionId = previous.id;
         if (condition === 'incomplete') delete answers[target.questions[0].id];
@@ -414,7 +423,10 @@ export function registerQuizRetryAdmissionTests(
           Object.keys(answers).forEach((id) => {
             answers[id] = 0;
           });
-        if (condition === 'invalid-answer') answers[target.questions[0].id] = 4;
+        if (condition === 'negative-answer') answers[target.questions[0].id] = -1;
+        if (condition === 'fractional-answer') answers[target.questions[0].id] = 0.5;
+        if (condition === 'non-numeric-answer') answers[target.questions[0].id] = '0';
+        if (condition === 'out-of-range-answer') answers[target.questions[0].id] = 4;
         if (condition === 'malformed-history')
           await instance.database.lessonQuestion.update({
             where: { id: previous.questions[0].id },

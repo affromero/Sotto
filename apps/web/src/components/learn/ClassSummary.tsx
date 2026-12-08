@@ -180,6 +180,59 @@ export function ClassSummary({
   );
 }
 
+export type ClassQuizCompletion = { sectionId: string; complete: boolean; passed: boolean };
+
+export function ActiveClassFeedback({
+  section,
+  notes,
+  vocabulary,
+  completion,
+  score,
+  retrying,
+  onRetrySection,
+}: {
+  section?: ClassSection;
+  notes: ClassFeedbackNote[];
+  vocabulary: ClassVocabularyItem[];
+  completion: ClassQuizCompletion | null;
+  score: number;
+  retrying: boolean;
+  onRetrySection: () => void;
+}) {
+  if (!section) return null;
+  const liveSection =
+    completion?.sectionId === section.id
+      ? { id: section.id, skill: section.skill, score: score / 100, ...completion }
+      : null;
+  const feedbackNotes = [
+    ...new Map(
+      notes
+        .filter((note) => note.skill === section.skill)
+        .map((note) => [JSON.stringify([note.title, note.body, note.tone, note.score]), note])
+    ).values(),
+  ];
+  const hasLiveFeedback =
+    Boolean(liveSection?.complete) ||
+    feedbackNotes.length > 0 ||
+    section.prompts.some((prompt) => prompt.latestRecording?.status === 'SCORED') ||
+    section.writingPrompts.some((prompt) => prompt.response);
+  if (!hasLiveFeedback) return null;
+
+  return (
+    <FeedbackClinic
+      result={null}
+      sections={[section]}
+      vocabulary={vocabulary}
+      feedbackNotes={feedbackNotes}
+      liveSection={liveSection}
+      retrying={retrying}
+      onRetrySection={onRetrySection}
+      returnHref="#class-active-stage"
+      returnLabel={`Back to ${skillLabel(section.skill)}`}
+    />
+  );
+}
+
 export function FeedbackClinic({
   result,
   sections,

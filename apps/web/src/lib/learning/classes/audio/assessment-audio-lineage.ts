@@ -17,7 +17,6 @@ import {
   requireAssessmentSettlementWork,
   requirePendingAssessmentWork,
 } from '../generation/assessment-work';
-import { stageAssessmentSection } from '../generation/assessment-draft';
 import { requireAssessmentReviewCapacity } from '../review/assessment-review-capacity';
 
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
@@ -227,7 +226,7 @@ async function verify(
       ))
   )
     throw new AssessmentFenceConflict();
-  await stageAssessmentSection(database, lineage.identity, execution, draft);
+  // Review capacity revalidates the stored drafts, including the listening script and questions.
   if (
     !lineage.reviewDigest ||
     (await requireAssessmentReviewCapacity(database, lineage.identity, execution)) !==

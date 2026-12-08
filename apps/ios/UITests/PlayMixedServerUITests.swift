@@ -34,7 +34,13 @@ final class PlayMixedServerUITests: XCTestCase {
         }
         let invitation = try XCTUnwrap(configuration.invitation)
         app.open(invitation)
-        try fill(app.textFields["play.newName"], configuration.name, app)
+        let conduct = app.switches["play.conductConsent"]
+        try reveal(conduct, app)
+        XCTAssertTrue(conduct.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        conduct.tap()
+        let name = app.textFields["play.newName"]
+        XCTAssertTrue(name.wait(for: \.isEnabled, toEqual: true, timeout: 15), app.debugDescription)
+        try fill(name, configuration.name, app)
         let consent = app.switches["Create my learner profile on this server"]
         try reveal(consent, app); consent.tap()
         try tap("Ask to join as a new learner", app)

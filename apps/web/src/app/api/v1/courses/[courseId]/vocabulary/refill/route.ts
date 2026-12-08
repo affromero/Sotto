@@ -104,8 +104,20 @@ export function POST(request: NextRequest, params: Params) {
         async (database) => {
           await execution.authorize(database);
           if (input.triggerSessionId)
-            await database.$queryRaw`SELECT id FROM "PracticeSession" WHERE id = ${input.triggerSessionId} FOR UPDATE`;
-          await database.$queryRaw`SELECT id FROM "Course" WHERE id = ${courseId} FOR UPDATE`;
+            await database.$queryRaw`
+              SELECT session.id
+              FROM "PracticeSession" AS session
+              JOIN "Course" AS course ON course.id = session."courseId"
+              WHERE session.id = ${input.triggerSessionId}
+                AND session."courseId" = ${courseId}
+                AND course."userId" = ${identity.userId}
+              FOR UPDATE OF session
+            `;
+          await database.$queryRaw`
+            SELECT id FROM "Course"
+            WHERE id = ${courseId} AND "userId" = ${identity.userId}
+            FOR UPDATE
+          `;
           const value = await inspect(database);
           if (
             value.response.status === 'PENDING' ||

@@ -58,6 +58,34 @@ final class WorkbookTests: XCTestCase {
         XCTAssertNotEqual(short.digest, long.digest)
     }
 
+    func testWorkbookPencilScrollPolicyRemovesOnlyPencilAndRestoresTouchTypes() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 1000))
+        let scrollView = UIScrollView(frame: window.bounds)
+        window.addSubview(scrollView)
+        let pan = scrollView.panGestureRecognizer
+        let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
+        let direct = NSNumber(value: UITouch.TouchType.direct.rawValue)
+        let initialTypes = pan.allowedTouchTypes
+        XCTAssertTrue(initialTypes.contains(pencil))
+        XCTAssertTrue(initialTypes.contains(direct))
+
+        let marker = WorkbookPencilScrollPolicy.Marker()
+        scrollView.addSubview(marker)
+        XCTAssertEqual(pan.allowedTouchTypes, initialTypes)
+
+        marker.enabled = true
+        XCTAssertFalse(pan.allowedTouchTypes.contains(pencil))
+        XCTAssertTrue(pan.allowedTouchTypes.contains(direct))
+
+        marker.enabled = false
+        XCTAssertEqual(pan.allowedTouchTypes, initialTypes)
+
+        marker.enabled = true
+        XCTAssertFalse(pan.allowedTouchTypes.contains(pencil))
+        marker.removeFromSuperview()
+        XCTAssertEqual(pan.allowedTouchTypes, initialTypes)
+    }
+
     private func recognizedText(_ image: UIImage) throws -> String {
         let request = VNRecognizeTextRequest()
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])

@@ -130,6 +130,12 @@ export default async function SettingsPage() {
   const selectedTtsProvider = isSpeechDisabled(user)
     ? 'disabled'
     : selectTtsProviderId(user.preferredTtsProvider, configuredTtsProvider);
+  const usesConfiguredSpeech =
+    !user.preferredTtsProvider?.trim() && !user.preferredTtsModel?.trim();
+  const speechMode =
+    selectedTtsProvider === 'disabled' || (selectedTtsProvider === 'local' && !usesConfiguredSpeech)
+      ? selectedTtsProvider
+      : 'configured';
   const configuredTtsMeta = configuredTtsProvider
     ? getTtsProviderMeta(configuredTtsProvider)
     : null;
@@ -246,24 +252,18 @@ export default async function SettingsPage() {
 
       <LocalSpeechSettings
         canManageSharedSpeech={session?.isOwner === true}
-        key={`${selectedTtsProvider}:${user.preferredTtsModel ?? ''}:${selectedLocalModel}:${infra.ttsBaseUrl ?? ''}`}
+        key={`${speechMode}:${selectedTtsProvider}:${user.preferredTtsModel ?? ''}:${selectedLocalModel}:${infra.ttsBaseUrl ?? ''}`}
         initialEndpoint={infra.ttsBaseUrl ?? ''}
         initialModel={selectedLocalModel}
         initialVoices={(infra.ttsVoices ?? '')
           .split(',')
           .map((voice) => voice.trim())
           .filter(Boolean)}
-        initialMode={
-          selectedTtsProvider === 'local' || selectedTtsProvider === 'disabled'
-            ? selectedTtsProvider
-            : 'configured'
-        }
+        initialMode={speechMode}
         configuredProviderLabel={configuredTtsMeta?.displayName ?? null}
         configuredModelLabel={configuredModelLabel}
         selectedProviderLabel={selectedTtsMeta?.displayName ?? null}
-        initialUsesConfiguredProvider={
-          !user.preferredTtsProvider?.trim() && !user.preferredTtsModel?.trim()
-        }
+        initialUsesConfiguredProvider={usesConfiguredSpeech}
       />
 
       <CourseManagement courses={managedCourses} />

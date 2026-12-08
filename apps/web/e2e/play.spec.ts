@@ -147,6 +147,35 @@ test('two learners play all six rounds, keep private phrases and discover the sa
         await partner.getByRole('button', { name: 'Yes, got it' }).click();
         await partner.getByRole('button', { name: 'Yes, understood', exact: true }).click();
         await expect(learner.getByText('You understood each other.')).toBeVisible();
+        const mission = learner.getByRole('region', { name: 'Secret mission' });
+        await expect(mission.getByText(/messages? left between you/)).toHaveCount(0);
+        await expect(mission.getByText(/you have six messages together/i)).toHaveCount(0);
+        await expect(mission.getByText(/your language turn|partner turn/i)).toHaveCount(0);
+        await expect(mission.getByText('Language tip', { exact: true })).toHaveCount(0);
+        const hostMission = host.getByRole('region', { name: 'Secret mission' });
+        const outcome = hostMission.getByRole('heading', { name: 'You understood each other.' });
+        const next = host.getByRole('button', {
+          name: index === 5 ? 'See your recap' : 'Next round. Swap turns.',
+        });
+        const disclosure = hostMission.getByText('Mission details and transcript', { exact: true });
+        const firstLine = hostMission.getByText('Mensaje 1: vamos juntos.', { exact: true });
+        await expect(disclosure).toBeVisible();
+        await hostMission.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        await expect(outcome).toBeInViewport({ ratio: 1 });
+        await expect(next).toBeInViewport({ ratio: 1 });
+        await expect(firstLine).toBeHidden();
+        if (index === 4) {
+          await host.screenshot({
+            path: test.info().outputPath('mission-finished-375.png'),
+            animations: 'disabled',
+          });
+        }
+        await disclosure.click();
+        await expect(hostMission.getByRole('list')).toHaveCount(1);
+        await expect(firstLine).toHaveCount(1);
+        await expect(firstLine).toBeVisible();
+        await expect(hostMission.getByText('Plot twist', { exact: true })).toBeVisible();
+        await disclosure.click();
       }
       await noHorizontalOverflow(host);
       await noHorizontalOverflow(guest);

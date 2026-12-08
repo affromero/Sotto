@@ -199,6 +199,11 @@ export function SourcedClassEntry({ courseId, activeClassId }: SourcedClassEntry
                 </svg>
               </button>
             </div>
+            {error && (
+              <p id={`sourced-error-${courseId}`} className={styles.error} role="alert">
+                {error}
+              </p>
+            )}
           </form>
 
           {topics.length > 0 && (
@@ -219,12 +224,6 @@ export function SourcedClassEntry({ courseId, activeClassId }: SourcedClassEntry
             </div>
           )}
         </>
-      )}
-
-      {error && (
-        <p id={`sourced-error-${courseId}`} className={styles.error} role="alert">
-          {error}
-        </p>
       )}
     </div>
   );

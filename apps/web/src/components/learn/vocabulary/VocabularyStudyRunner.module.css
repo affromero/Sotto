@@ -48,20 +48,46 @@
 .swipeCard {
   touch-action: pan-y;
 }
+.studyAids {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.5rem;
+  align-items: start;
+}
+.card .studyAids button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.25rem;
+  border-color: transparent;
+  color: var(--color-primary);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .ratingActions {
   display: grid;
   gap: 0.75rem;
 }
 .ratingButtons {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
   gap: 0.75rem;
 }
 .ratingActions small {
   color: var(--color-text-secondary);
 }
+.ratingButtons button.primary {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-text-inverse);
+}
+.ratingActions .secondary {
+  background: var(--color-primary-lighter);
+  border-color: var(--color-primary);
+}
 .examples {
   display: grid;
+  grid-column: 1 / -1;
   gap: 0.5rem;
   border-top: 1px solid var(--color-border);
   padding-top: 1rem;

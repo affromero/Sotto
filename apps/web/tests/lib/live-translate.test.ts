@@ -56,7 +56,7 @@ describe('getLiveTranslateModel', () => {
   });
 
   it('defaults to a documented Gemini Live model when unset', async () => {
-    await expect(getLiveTranslateModel()).resolves.toBe('gemini-live-2.5-flash-preview');
+    await expect(getLiveTranslateModel()).resolves.toBe('gemini-4-live-translate');
   });
 
   it('uses the configured Gemini Live model', async () => {
@@ -72,7 +72,7 @@ describe('resolveLiveTranslate', () => {
     mockGetAiKey.mockResolvedValue({ apiKey: 'g-key', provider: 'google' });
     await expect(resolveLiveTranslate('u1')).resolves.toEqual({
       apiKey: 'g-key',
-      model: 'gemini-live-2.5-flash-preview',
+      model: 'gemini-4-live-translate',
     });
     expect(mockGetAiKey).toHaveBeenCalledWith('u1', 'google');
   });
@@ -134,11 +134,11 @@ describe('mintLiveToken', () => {
     expect(cfg.translationConfig.targetLanguageCode).toBe('en');
   });
 
-  it('mints on the v1alpha surface with the resolved BYOK key', async () => {
+  it('mints on the v1beta surface with the resolved BYOK key', async () => {
     await mintLiveToken('u1', 'c1', 'native_to_target');
     expect(mockGenAiCtor).toHaveBeenCalledWith({
       apiKey: 'g-key',
-      httpOptions: { apiVersion: 'v1alpha' },
+      httpOptions: { apiVersion: 'v1beta' },
     });
   });
 

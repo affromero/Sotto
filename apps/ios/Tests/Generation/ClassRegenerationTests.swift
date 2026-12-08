@@ -528,6 +528,68 @@ final class ClassRegenerationTests: XCTestCase {
     }
 
     @MainActor
+    func testStatusChecksKeepTheCurrentClassOpenWhileRegenerationAdmissionIsPending() async throws {
+        let session = makeSession()
+        let model = model(session: session)
+        await model.loadCourses(showLoading: false)
+        await model.openClass("class")
+        let course = try XCTUnwrap(model.courses.first)
+        let detail = try XCTUnwrap(model.selectedClass)
+        let client = try XCTUnwrap(model.makeClient())
+        let serverHost = host(model)
+        let arrival = expectation(description: "The regeneration POST is awaiting its response")
+        await ClassRegenerationServer.shared.holdAdmission(host: serverHost, arrival: arrival)
+        addTeardownBlock {
+            await ClassRegenerationServer.shared.releaseAdmission(host: serverHost)
+            session.invalidateAndCancel()
+        }
+        let regeneration = Task { await model.regenerateSelectedClass() }
+        await fulfillment(of: [arrival], timeout: 5)
+
+        model.checkClassGenerationStatus(for: course)
+        model.startClassGeneration(for: course)
+        model.observePreparingClass(detail, client: client)
+        await model.regenerateSelectedClass()
+        XCTAssertEqual(model.selectedClass?.id, detail.id)
+
+        await ClassRegenerationServer.shared.releaseAdmission(host: serverHost)
+        await regeneration.value
+        await waitForState(model) { $0[course.id]?.progress == 0.2 && $1[course.id] == nil }
+        XCTAssertNil(model.selectedClass)
+        model.signOut()
+    }
+
+    @MainActor
+    func testStoppingARetryBeforeItsStatusArrivesAllowsAnotherStatusCheck() async throws {
+        let session = makeSession()
+        let model = model(session: session)
+        await model.loadCourses(showLoading: false)
+        let course = try XCTUnwrap(model.courses.first)
+        let serverHost = host(model)
+        model.startClassGeneration(for: course)
+        await waitForState(model) { operations, _ in operations[course.id]?.progress == 0.2 }
+        await ClassRegenerationServer.shared.set("FAILED", host: serverHost)
+        await waitForState(model) { $1[course.id]?.contains("FAILED") == true }
+        let arrival = expectation(description: "The retry is awaiting a status response")
+        await ClassRegenerationServer.shared.holdGenerationStatus(host: serverHost, arrival: arrival)
+        addTeardownBlock {
+            await ClassRegenerationServer.shared.releaseGenerationStatus(host: serverHost)
+            session.invalidateAndCancel()
+        }
+        model.retryClassGeneration(for: course)
+        await fulfillment(of: [arrival], timeout: 5)
+        let retry = try XCTUnwrap(model.classGenerationTasks[course.id])
+        retry.cancel()
+        await ClassRegenerationServer.shared.releaseGenerationStatus(host: serverHost)
+        await retry.task.value
+
+        await ClassRegenerationServer.shared.set("RUNNING", host: serverHost)
+        model.checkClassGenerationStatus(for: course)
+        await waitForState(model) { $0[course.id]?.progress == 0.2 && $1[course.id] == nil }
+        model.signOut()
+    }
+
+    @MainActor
     func testClearingProfileDuringAdmissionRemovesOverlayAndRejectsLateCompletion() async throws {
         let session = makeSession()
         let model = model(session: session)
@@ -717,6 +779,8 @@ private actor ClassRegenerationServer {
     private var admissionReleases: [String: CheckedContinuation<Void, Never>] = [:]
     private var progressArrivals: [String: XCTestExpectation] = [:]
     private var progressReleases: [String: CheckedContinuation<Void, Never>] = [:]
+    private var generationStatusArrivals: [String: XCTestExpectation] = [:]
+    private var generationStatusReleases: [String: CheckedContinuation<Void, Never>] = [:]
 
     func set(_ phase: String, host: String) { phases[host] = phase }
     func setSubmittedAssessment(host: String) { submittedAssessmentClasses.insert(host) }
@@ -738,6 +802,11 @@ private actor ClassRegenerationServer {
     func postPayloads(host: String) -> [PostPayload] { payloads[host] ?? [] }
     func holdAdmission(host: String, arrival: XCTestExpectation) { admissionArrivals[host] = arrival }
     func holdProgress(host: String, arrival: XCTestExpectation) { progressArrivals[host] = arrival }
+    func holdGenerationStatus(host: String, arrival: XCTestExpectation) { generationStatusArrivals[host] = arrival }
+    func releaseGenerationStatus(host: String) {
+        generationStatusArrivals[host] = nil
+        generationStatusReleases.removeValue(forKey: host)?.resume()
+    }
     func releaseProgress(host: String) {
         progressArrivals[host] = nil
         progressReleases.removeValue(forKey: host)?.resume()
@@ -814,6 +883,12 @@ private actor ClassRegenerationServer {
                 """)
         }
         if request.url?.path.hasSuffix("/generation") == true {
+            if let arrival = generationStatusArrivals.removeValue(forKey: host) {
+                await withCheckedContinuation { continuation in
+                    generationStatusReleases[host] = continuation
+                    arrival.fulfill()
+                }
+            }
             if phase == "UNAVAILABLE" { return (503, #"{"error":"Progress unavailable."}"#) }
             let operationId = phase == "REPLACED" ? "another-operation" : (admitted.contains(host) ? "new-operation" : "old-operation")
             let initial = initialSources[host].flatMap { try? JSONEncoder().encode($0) }

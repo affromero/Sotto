@@ -117,7 +117,9 @@ struct ClassAssessmentView: View {
                             } label: {
                                 Label(option, systemImage: work.choices[item.id] == index ? "largecircle.fill.circle" : "circle")
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
+                            .accessibilityAddTraits(work.choices[item.id] == index ? .isSelected : [])
                             .disabled(busy || work.pending != nil)
                         }
                     } else if section.skill == "WRITING", let task = item.task {

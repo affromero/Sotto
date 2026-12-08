@@ -55,7 +55,10 @@ export function MaterialCoverage({ analysis }: { analysis: MaterialAnalysisProje
       )}
       {coverage.unresolvedPages.length > 0 && (
         <details>
-          <summary>{coverage.unresolvedPages.length} unresolved page entries</summary>
+          <summary>
+            {coverage.unresolvedPages.length} unresolved page{' '}
+            {coverage.unresolvedPages.length === 1 ? 'entry' : 'entries'}
+          </summary>
           <ul>
             {coverage.unresolvedPages.map((page, index) => (
               <li key={`${page.sourceId}:${page.pageNumber}:${index}`}>

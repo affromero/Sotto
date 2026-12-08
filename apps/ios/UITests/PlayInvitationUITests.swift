@@ -16,7 +16,7 @@ final class PlayInvitationUITests: XCTestCase {
         try tap("Open camera", app: app)
         XCTAssertTrue(openCamera.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(cameraAlert.waitForExistence(timeout: 5))
-        let allow = cameraAlert.buttons["Allow"]
+        let allow = cameraAlert.buttons.matching(identifier: "Allow").firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
         allow.tap()
         XCTAssertTrue(cameraAlert.waitForNonExistence(timeout: 5))
@@ -108,6 +108,21 @@ final class PlayInvitationUITests: XCTestCase {
         try tap("Send line", app: app)
         try tap("Yes, mission done", app: app)
         try tap("Understood", app: app)
+        XCTAssertTrue(app.staticTexts["2 points"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["2 messages left together"].exists)
+        XCTAssertTrue(app.staticTexts["Plan an evening together."].exists)
+        XCTAssertFalse(app.staticTexts["Use your partner’s target language. You share six messages and each have a secret objective."].exists)
+        XCTAssertFalse(app.staticTexts["Use a short sentence. Ask your partner for a word or a hint when you need one."].exists)
+        let firstLine = app.staticTexts.matching(NSPredicate(format: "label == %@", "Gemeinsame Zeile 1"))
+        XCTAssertEqual(firstLine.count, 1, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Partner, Gemeinsame Zeile 1"].exists)
+        XCTAssertGreaterThanOrEqual(app.buttons["Leave game"].frame.height, 44)
+        try tap("Leave game", app: app)
+        let keepPlaying = app.buttons["Keep playing"].firstMatch
+        XCTAssertTrue(keepPlaying.waitForExistence(timeout: 5), app.debugDescription)
+        keepPlaying.tap()
+        XCTAssertTrue(app.buttons["Next round"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(server.requests.contains { $0.contains(#""type":"LEAVE""#) })
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "native-three-game-recap"
         attachment.lifetime = .keepAlways

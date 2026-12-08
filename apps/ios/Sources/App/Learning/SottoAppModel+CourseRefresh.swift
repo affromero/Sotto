@@ -51,7 +51,14 @@ extension SottoAppModel {
         } catch {
             guard isCurrentLearningClient(client), !(error is CancellationError),
                   (error as? URLError)?.code != .cancelled else { return }
-            courseRefreshError = "Could not refresh courses. Showing the last loaded data."
+            if SottoAPIError.isLocalNetworkDenied(error) {
+                let host = client.serverURL.host(percentEncoded: false) ?? "your local server"
+                let message = (error as? SottoAPIError)?.errorDescription
+                    ?? SottoAPIError.localNetworkDenied(host: host).localizedDescription
+                setCourseRefreshError(message, localNetworkDenied: true)
+            } else {
+                setCourseRefreshError("Could not refresh courses. Showing the last loaded data.")
+            }
             if showLoading { report(error) }
         }
     }

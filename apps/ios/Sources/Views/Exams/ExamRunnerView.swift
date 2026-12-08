@@ -320,8 +320,10 @@ private struct ExamQuestionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(SottoTheme.paper)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
                 .disabled(revealsAnswer)
             }
 

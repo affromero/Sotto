@@ -19,8 +19,10 @@ export async function POST(request: NextRequest) {
     const parsed = createProfileSchema.safeParse(await readAccessJson(request));
     if (!parsed.success) return errorResponse(parsed.error.flatten(), 400);
     const prepared = prepareSottoProfile(parsed.data.name);
-    const profile = await sottoTransaction(prismaUnfiltered, (database) =>
-      createSottoProfile(database, request, prepared, parsed.data.avatarSlug)
+    const profile = await sottoTransaction(
+      prismaUnfiltered,
+      (database) => createSottoProfile(database, request, prepared, parsed.data.avatarSlug),
+      { signal: request.signal }
     );
     return NextResponse.json(profile, { status: 201 });
   });

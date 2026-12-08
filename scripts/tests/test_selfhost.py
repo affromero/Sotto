@@ -222,7 +222,12 @@ class SelfHostTests(unittest.TestCase):
     def run_script(self, script, *args, **extra):
         return subprocess.run(
             ["bash", str(ROOT / "scripts" / script), *args],
-            env={**self.env, **extra}, capture_output=True, text=True, timeout=30,
+            env={**self.env, **extra},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            start_new_session=True,
         )
 
     def assert_unchanged(self):

@@ -7,6 +7,7 @@ import {
   clearPlayInvitationIntent,
   readPlayInvitationIntent,
 } from '@/components/play/client/intent';
+import { isStandaloneDisplayMode } from './standalone';
 import styles from './PlayInvitationReturn.module.css';
 
 export function PlayInvitationReturn() {
@@ -22,7 +23,7 @@ export function PlayInvitationReturn() {
           !saved ||
           saved.serverUrl !== location.origin ||
           !['/', '/access'].includes(pathname) ||
-          !window.matchMedia('(display-mode: standalone)').matches
+          !isStandaloneDisplayMode()
         )
           return;
         const link = new URL(createPlayInviteLink(saved.serverUrl, saved.code));

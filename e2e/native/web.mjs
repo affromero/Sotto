@@ -15,6 +15,15 @@ export async function webHost(browser, server) {
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: /Browser learner/ }).click();
   await expect(page).toHaveURL(/\/(welcome|dashboard|learn)$/);
+  await page.goto('/play/safety');
+  const conduct = page.getByRole('checkbox', { name: /I accept this server/ });
+  const accepted = page.getByText('Conduct accepted for this profile.');
+  await expect(conduct.or(accepted)).toBeVisible();
+  if (await conduct.isVisible()) {
+    await conduct.check();
+    await page.getByRole('button', { name: 'Accept game conduct' }).click();
+    await expect(accepted).toBeVisible();
+  }
   await page.goto('/play');
   await page.getByRole('button', { name: 'Make a game for two' }).click();
   await expect(page).toHaveURL(/\/play\/rooms\//);

@@ -183,6 +183,7 @@ private struct ActionButton: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(SottoTheme.primary)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -234,6 +235,7 @@ private struct SecondaryActionLabel: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .stroke(SottoTheme.line.opacity(0.65))
         )
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
 
@@ -268,6 +270,7 @@ struct SourcedClassPanel: View {
                     Image(systemName: "arrow.right")
                         .font(.headline)
                         .frame(width: 44, height: 44)
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(SottoTheme.onPrimary)

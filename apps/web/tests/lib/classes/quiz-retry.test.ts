@@ -38,4 +38,18 @@ describe('fresh question identity', () => {
       )
     ).toThrow(QuizRetryRepetitionError);
   });
+
+  it('accepts distinct questions that share a punctuation-only answer blank', () => {
+    expect(() =>
+      assertFreshQuizQuestions(
+        [{ question: 'Was hast du am Samstag gemacht?\n___?', options: shown.options }],
+        {
+          previousQuestions: [
+            { question: 'Was hast du gestern gelesen?\n___?', options: shown.options },
+          ],
+          missedQuestions: [],
+        }
+      )
+    ).not.toThrow();
+  });
 });

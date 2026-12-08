@@ -27,8 +27,10 @@ import {
 } from '@/lib/learning/classes/formative/class-material';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 
-export async function seedClass() {
-  const user = await database.user.findFirstOrThrow();
+export async function seedClass(userId?: string) {
+  const user = userId
+    ? await database.user.findUniqueOrThrow({ where: { id: userId } })
+    : await database.user.findFirstOrThrow({ where: { name: 'Browser learner' } });
   const execution: SottoProviderExecution = {
     userId: user.id,
     authorize: async (transaction) => {
@@ -113,6 +115,15 @@ export async function seedClass() {
       order: 1,
       status: 'AVAILABLE',
       adaptiveSeed: {
+        intro: {
+          purpose: 'Greet a friend in German.',
+          about: 'Practise opening a conversation with a greeting and a name.',
+          focus: ['Start with the greeting and follow it with the person’s name.'],
+          examples: [
+            { target: 'Hallo, Alex!', meaning: 'Hello, Alex!', note: 'Use Hallo to greet Alex.' },
+          ],
+          tips: ['Put the greeting first.'],
+        },
         teaching: {
           version: 1,
           title: 'Greet a friend in German',

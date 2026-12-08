@@ -187,8 +187,12 @@
 }
 
 @keyframes slideUp {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
 }
 
 /* Dark mode: glass effect + amber progress glow */
@@ -202,7 +206,9 @@
 }
 
 :global([data-theme='dark']) .seekFill {
-  box-shadow: 0 0 12px rgba(232, 137, 15, 0.35), 0 0 4px rgba(232, 137, 15, 0.2);
+  box-shadow:
+    0 0 12px rgba(232, 137, 15, 0.35),
+    0 0 4px rgba(232, 137, 15, 0.2);
 }
 
 :global([data-theme='dark']) .time {
@@ -225,10 +231,6 @@
 }
 
 @media (max-width: 768px) {
-  .miniPlayer {
-    height: var(--mini-player-height);
-  }
-
   .content {
     padding: 0 var(--spacing-md);
     gap: var(--spacing-sm);

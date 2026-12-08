@@ -1,7 +1,11 @@
 import type { Prisma } from '@/generated/prisma/client';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { AssessmentFenceConflict } from '../lifecycle/assessment-fence';
-import { captureAssessmentForEvaluation } from '../material/assessment-read';
+import {
+  captureAssessmentForEvaluation,
+  requireAssessmentEvaluationCapture,
+  type AssessmentEvaluationCapture,
+} from '../material/assessment-read';
 
 /** Capture private grading inputs only from the current reviewed assessment. */
 export async function captureAssessmentWritingTask(
@@ -11,9 +15,12 @@ export async function captureAssessmentWritingTask(
     assessmentId: string;
     promptId: string;
     execution: SottoProviderExecution;
-  }
+  },
+  assessment?: AssessmentEvaluationCapture
 ) {
-  const captured = await captureAssessmentForEvaluation(database, input);
+  const captured = assessment
+    ? requireAssessmentEvaluationCapture(database, input, assessment)
+    : await captureAssessmentForEvaluation(database, input);
   const section = captured.material.sections.find((entry) => entry.skill === 'WRITING');
   if (!section || section.skill !== 'WRITING') throw new AssessmentFenceConflict();
   const prompts = section.items.filter((item) => item.id === input.promptId);

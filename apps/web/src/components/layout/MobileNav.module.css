@@ -15,7 +15,8 @@
 }
 
 .mobileNavWithPlayer {
-  bottom: var(--mini-player-height);
+  bottom: calc(var(--mini-player-height) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 0;
 }
 
 .tab {
@@ -25,6 +26,7 @@
   justify-content: center;
   gap: 2px;
   flex: 1;
+  min-height: 44px;
   padding: var(--spacing-sm) 0;
   background: none;
   border: none;

@@ -8,10 +8,36 @@ import { captureSealedAssessmentCandidate } from './assessment-snapshot';
 import { requireAssessmentPracticeComplete } from '../practice/assessment-practice';
 import { requireReadAloudAssessmentMaterial } from '../speaking/assessment-speaking-policy';
 
+type AssessmentEvaluationInput = {
+  classId: string;
+  assessmentId: string;
+  execution: SottoProviderExecution;
+};
+export type AssessmentEvaluationCapture = Awaited<
+  ReturnType<typeof captureAssessmentForEvaluation>
+>;
+const evaluationTransactions = new WeakMap<object, Prisma.TransactionClient>();
+
+/** Reuse a private assessment capture only in the transaction that authenticated it. */
+export function requireAssessmentEvaluationCapture(
+  database: Prisma.TransactionClient,
+  input: AssessmentEvaluationInput,
+  captured: AssessmentEvaluationCapture
+) {
+  if (
+    evaluationTransactions.get(captured) !== database ||
+    captured.scope.id !== input.assessmentId ||
+    captured.scope.classId !== input.classId ||
+    captured.scope.userId !== input.execution.userId
+  )
+    throw new AssessmentFenceConflict();
+  return captured;
+}
+
 /** Capture the private material and its verified scope for server-side evaluation. */
 export async function captureAssessmentForEvaluation(
   database: Prisma.TransactionClient,
-  input: { classId: string; assessmentId: string; execution: SottoProviderExecution }
+  input: AssessmentEvaluationInput
 ) {
   const actor = await input.execution.authorize(database);
   if (actor.userId !== input.execution.userId) throw new AssessmentFenceConflict();
@@ -119,12 +145,14 @@ export async function captureAssessmentForEvaluation(
         : null,
     ownedSpeakingReferences,
   };
-  return {
+  const captured = {
     material: candidate.material,
     scope,
     audioSources: candidate.audioSources,
     ...(fence.speakingPolicy ? { speakingPolicy: fence.speakingPolicy } : {}),
   };
+  evaluationTransactions.set(captured, database);
+  return captured;
 }
 
 /** Read only the current owned, sealed material after authenticating its durable outcome. */

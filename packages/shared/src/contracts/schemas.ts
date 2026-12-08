@@ -10,6 +10,8 @@ import { skillRequirementsSchema } from '../learning-requirements';
 export * from './learner-views';
 import { learningSkillSchema } from '../learning-map/catalog';
 import { classPreludeResponseSchema, classTeachingSchema } from './class-teaching';
+import { cefrLevelSchema, classStatusSchema } from './course-summary';
+export * from './course-summary';
 import {
   placementSessionPublicSchema,
   placementSubmitRequestSchema,
@@ -32,12 +34,6 @@ import {
 // ---------------------------------------------------------------------------
 // Shared primitives
 // ---------------------------------------------------------------------------
-
-export const cefrLevelSchema = z.enum(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
-
-// How a course's level was established (null on legacy courses placed before the
-// field existed). Mirrors the Prisma PlacementSource enum.
-export const placementSourceSchema = z.enum(['TEST', 'NOTES', 'NOTES_VERIFIED', 'MANUAL']);
 
 export const practiceKindSchema = z.enum([
   'FULL',
@@ -91,27 +87,6 @@ export const healthResponseSchema = z.object({
   oauth: z.record(z.string(), z.boolean()).optional(),
   vapid: z.boolean().optional(),
   env: z.record(z.string(), z.boolean()).optional(),
-});
-
-// ---------------------------------------------------------------------------
-// GET /api/v1/courses  (auth: bearer)
-// Mirrors the GET select in apps/web/src/app/api/v1/courses/route.ts.
-// ---------------------------------------------------------------------------
-
-export const courseSummarySchema = z.object({
-  id: z.string(),
-  nativeLang: z.string(),
-  targetLang: z.string(),
-  currentLevel: cefrLevelSchema,
-  startLevel: cefrLevelSchema,
-  placementSource: placementSourceSchema.nullable(),
-  activeClassId: z.string().nullable(),
-  curriculum: z.object({ title: z.string() }),
-  placement: z.object({ level: cefrLevelSchema, createdAt: z.string() }).nullable(),
-});
-
-export const coursesListResponseSchema = z.object({
-  courses: z.array(courseSummarySchema),
 });
 
 // ---------------------------------------------------------------------------
@@ -425,17 +400,6 @@ export const speakingPollResponseSchema = z
 
 // Mirrors the Prisma `SkillType` enum (gates the four class section skills).
 export const skillTypeSchema = z.enum(['GRAMMAR', 'READING', 'LISTENING', 'SPEAKING', 'WRITING']);
-
-// Mirrors the Prisma `ClassStatus` enum.
-export const classStatusSchema = z.enum([
-  'LOCKED',
-  'GENERATING',
-  'AVAILABLE',
-  'IN_PROGRESS',
-  'SUBMITTED',
-  'PASSED',
-  'FAILED',
-]);
 
 export const classProgressRecoverySchema = z
   .object({

@@ -6,21 +6,29 @@ struct PlayRoundView: View {
     let round: PlayRound
     @State private var showMeanings = false
     private var locked: Bool { coordinator.gameControlsDisabled }
+    private var showsRoundInstructions: Bool {
+        if case .mission = round.content { return round.result == nil }
+        return true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("ROUND \(round.order + 1) · \(round.targetLang.uppercased()) · \(round.level.rawValue)")
                 .font(.caption.monospaced()).foregroundStyle(SottoTheme.muted)
             Text(round.prompt).font(.system(.title2, design: .serif)).textSelection(.enabled)
-            Text(round.instruction).foregroundStyle(SottoTheme.muted)
-            Text(round.guidance).font(.caption).foregroundStyle(SottoTheme.muted)
+            if showsRoundInstructions {
+                Text(round.instruction).foregroundStyle(SottoTheme.muted)
+                Text(round.guidance).font(.caption).foregroundStyle(SottoTheme.muted)
+            }
             switch round.content {
             case let .prediction(value): prediction(value)
             case let .describe(value): describe(value)
             case let .mission(value): mission(value)
             }
-            ForEach(Array(round.hints.enumerated()), id: \.offset) { _, hint in
-                Label(hint.text, systemImage: "lightbulb").textSelection(.enabled)
+            if showsRoundInstructions {
+                ForEach(Array(round.hints.enumerated()), id: \.offset) { _, hint in
+                    Label(hint.text, systemImage: "lightbulb").textSelection(.enabled)
+                }
             }
             if round.allowedActions.contains(.feedback) {
                 Text("Did you understand your partner?").font(.headline)
@@ -33,7 +41,7 @@ struct PlayRoundView: View {
                         label: "A short hint", submitLabel: "Send hint")
                 }
             }
-            if round.result != nil { PlayRoundRecap(round: round) }
+            if round.result != nil { PlayRoundRecap(round: round, ownSeat: room.ownSeat) }
             if round.allowedActions.contains(.skip) {
                 Button("Skip this round") { coordinator.run { try await coordinator.command(.skip, in: room) } }
                     .frame(minHeight: 44).disabled(locked)
@@ -60,7 +68,9 @@ struct PlayRoundView: View {
                         if value.ownAnswer == card.id.rawValue { Image(systemName: "checkmark.circle.fill") }
                     }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).padding(16)
                         .background(SottoTheme.surface).clipShape(RoundedRectangle(cornerRadius: 14))
+                        .contentShape(RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain).disabled(locked || !round.allowedActions.contains(.choose))
+                    .accessibilityAddTraits(value.ownAnswer == card.id.rawValue ? .isSelected : [])
                     .accessibilityIdentifier("play.choice.\(card.id.rawValue)")
             }
             if value.choices.contains(where: { $0.supportText != nil }) {
@@ -98,17 +108,14 @@ struct PlayRoundView: View {
             Label("Your secret objective", systemImage: "eye.slash").font(.caption.monospaced())
             Text(value.ownObjective).font(.headline)
         }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(SottoTheme.surface)
-        ForEach(Array(value.messages.enumerated()), id: \.offset) { _, message in
-            VStack(alignment: .leading, spacing: 4) {
-                Text(message.seat == room.ownSeat ? "You" : "Partner").font(.caption).foregroundStyle(SottoTheme.muted)
-                Text(message.text).textSelection(.enabled)
-            }.accessibilityElement(children: .combine)
-        }
+        if round.result == nil { PlayMissionTranscript(messages: value.messages, ownSeat: room.ownSeat) }
         if let twist = value.twist {
             Label("Plot twist", systemImage: "sparkles").font(.headline).foregroundStyle(SottoTheme.primary)
             Text(twist)
         }
-        Text("\(value.remainingMessages) messages left together").font(.caption).foregroundStyle(SottoTheme.muted)
+        if round.phase == .exchange {
+            Text("\(value.remainingMessages) messages left together").font(.caption).foregroundStyle(SottoTheme.muted)
+        }
         if round.allowedActions.contains(.message) {
             PlayDraftField(coordinator: coordinator, room: room, round: round, action: .message,
                 label: "Your next line", submitLabel: "Send line")
@@ -125,6 +132,20 @@ struct PlayRoundView: View {
         }
         if let other = value.otherObjective { Text("Your partner's objective: \(other)") }
         if value.ownOutcome != nil, value.otherOutcome == nil { Text("Waiting for your partner's outcome.").foregroundStyle(SottoTheme.muted) }
+    }
+}
+
+struct PlayMissionTranscript: View {
+    let messages: [PlayMessage]
+    let ownSeat: PlaySeat
+
+    var body: some View {
+        ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message.seat == ownSeat ? "You" : "Partner").font(.caption).foregroundStyle(SottoTheme.muted)
+                Text(message.text).textSelection(.enabled)
+            }.accessibilityElement(children: .combine)
+        }
     }
 }
 

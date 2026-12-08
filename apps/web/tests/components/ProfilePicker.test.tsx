@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
 
 const push = vi.fn();
@@ -39,6 +40,18 @@ describe('ProfilePicker', () => {
     vi.restoreAllMocks();
     push.mockClear();
     refresh.mockClear();
+  });
+
+  it('renders a waiting status and disables profile actions before hydration', () => {
+    const renderedPage = document.createElement('div');
+    renderedPage.innerHTML = renderToStaticMarkup(
+      <ProfilePicker profiles={[owner, member]} activeId="local-user" canCreateProfiles />
+    );
+    const initialPicker = within(renderedPage);
+    expect(initialPicker.getByRole('status')).toHaveTextContent('Getting profiles ready');
+    expect(initialPicker.getByRole('button', { name: 'Switch to Lena' })).toBeDisabled();
+    expect(initialPicker.getByRole('button', { name: /Add learner/ })).toBeDisabled();
+    expect(initialPicker.getByRole('button', { name: 'Manage profiles' })).toBeDisabled();
   });
 
   it('renders every profile with its course summary plus an add tile', () => {

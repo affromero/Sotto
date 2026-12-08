@@ -357,8 +357,10 @@ private struct PracticeItemView: View {
                     .padding(14)
                     .background(selectedIndex == index ? SottoTheme.primary.opacity(0.08) : SottoTheme.paper)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
             }
         }
         .padding(.vertical, 8)

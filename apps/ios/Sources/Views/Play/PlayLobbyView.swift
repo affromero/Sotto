@@ -55,7 +55,7 @@ struct PlayLobbyView: View {
                                 }
                                 Spacer()
                                 Text(room.status.rawValue.capitalized).font(.caption)
-                            }.frame(minHeight: 52)
+                            }.frame(minHeight: 52).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                         Divider()
                     }

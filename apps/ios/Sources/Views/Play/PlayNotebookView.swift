@@ -1,13 +1,14 @@
 import SwiftUI
 
 struct PlayPhraseCapture: View {
+    @Environment(\.sottoLayout) private var layout
     @ObservedObject var coordinator: PlayCoordinator
     let round: PlayRound
     @State private var context = ""
     @State private var text = ""
     @State private var kind: PlayPhraseKind = .phrase
     var body: some View {
-        DisclosureGroup("Keep a word or sentence") {
+        DisclosureGroup {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Only you can see your notebook.").font(.caption).foregroundStyle(SottoTheme.muted)
                 Picker("From this round", selection: $context) {
@@ -24,7 +25,17 @@ struct PlayPhraseCapture: View {
                 }.buttonStyle(SottoSecondaryButtonStyle())
                     .disabled(!coordinator.active || coordinator.busy || coordinator.state?.pending != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.padding(.top, 12)
-        }.onChange(of: context) { _, value in text = value }
+        } label: {
+            Text("Keep a word or sentence").frame(minHeight: 44)
+        }
+        .padding(.horizontal, 12)
+        .background(SottoTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10).stroke(SottoTheme.line).allowsHitTesting(false)
+        }
+        .frame(maxWidth: layout == .compact ? .infinity : 420)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: context) { _, value in text = value }
     }
 }
 

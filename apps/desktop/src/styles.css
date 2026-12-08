@@ -7,6 +7,7 @@
   --surface: #ffffff;
   --border: #ece7df;
   --good: #1f8a5b;
+  --error: #a33625;
 }
 
 * {
@@ -61,6 +62,7 @@ body {
 .dot {
   width: 10px;
   height: 10px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--muted);
 }
@@ -72,6 +74,13 @@ body {
 }
 .dot-idle {
   background: var(--muted);
+}
+.dot-error {
+  background: var(--error);
+}
+.dot-error + #status-text {
+  color: var(--error);
+  overflow-wrap: anywhere;
 }
 
 .actions {
@@ -96,7 +105,7 @@ body {
 }
 .btn-primary {
   background: var(--amber);
-  color: #fff;
+  color: var(--ink);
 }
 .btn-secondary {
   background: var(--navy);

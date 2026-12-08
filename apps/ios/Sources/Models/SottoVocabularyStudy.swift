@@ -87,6 +87,15 @@ struct SottoVocabularyRefillResponse: Decodable {
     let nextSessionId: String?
     let wordIds: [String]?
     let error: String?
+
+    func continuation() throws -> (requestId: UUID, wordIds: [String]) {
+        guard status == "READY", let nextSessionId,
+              let requestId = UUID(uuidString: nextSessionId),
+              let wordIds, !wordIds.isEmpty else {
+            throw SottoAPIError.message("The new words could not be verified.")
+        }
+        return (requestId, wordIds)
+    }
 }
 struct SottoVocabularyImportResult: Decodable { let status: String }
 

@@ -11,11 +11,19 @@ import { seedLearningMapCourse } from './learning-map-fixture';
 test.afterAll(async () => database.$disconnect());
 
 async function signIn(page: Page) {
+  const profile = await database.user.findFirstOrThrow({ where: { name: 'Browser learner' } });
   await page.goto('/access');
   await page.getByLabel(/password/i).fill('browser test household password');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: /Browser learner/ }).click();
-  await expect(page).toHaveURL(/\/(dashboard|learn)$/);
+  await expect(page).toHaveURL(/\/profiles$/);
+  const switchProfile = () =>
+    page.request.post('/api/v1/profiles/switch', {
+      data: { profileId: profile.id },
+      headers: { Origin: process.env.NEXT_PUBLIC_APP_URL! },
+    });
+  let selected = await switchProfile();
+  if (selected.status() === 503) selected = await switchProfile();
+  expect(selected.status(), await selected.text()).toBe(200);
 }
 
 async function readMap(page: Page, courseId: string, level?: string) {
@@ -146,19 +154,52 @@ test('future preview cannot practise and lower review saves its explicit A1 diff
   const response = await admitted;
   expect(response.status()).toBe(202);
   const receipt = startPracticeResponseSchema.parse(await response.json());
-  expect(receipt.status).toBe('preparing');
+  if (receipt.status !== 'preparing')
+    throw new Error(`Expected preparation, got ${receipt.status}`);
   await expect(
     page.getByText('Focused practice at A1. Your course level stays the same.').first()
   ).toBeVisible();
-  const saved = await database.practiceSession.findFirstOrThrow({ where: { courseId: course.id } });
+  const firstQuestion = page.getByText('田中さん_____先生です。', { exact: false });
+  await expect(firstQuestion.or(page.getByText(/Practice generation failed/)).first()).toBeVisible({
+    timeout: 90_000,
+  });
+  await expect(firstQuestion).toBeVisible();
+  const saved = await database.practiceSession.findUniqueOrThrow({
+    where: { id: receipt.sessionId },
+  });
+  expect(saved.status).toBe('ACTIVE');
   expect(saved.practiceLevel).toBe('A1');
   expect(saved.learningSelection).toMatchObject({
     level: 'A1',
     nodeIds: [objective.id],
     objectives: [expect.objectContaining({ id: objective.id })],
   });
+  expect(await database.learningObservation.count({ where: { courseId: course.id } })).toBe(0);
+  const answers = [
+    'は',
+    '私の部屋は小さいです。',
+    '父は医者です。',
+    '妹は会社員です。',
+    'あやさん',
+  ];
+  const next = page.getByRole('button', { name: 'Next question' });
+  for (const [index, answer] of answers.entries()) {
+    const choice = page.getByRole('button', { name: new RegExp(`^Option \\d+: ${answer}$`) });
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    if (index < answers.length - 1) await next.click();
+  }
+  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect(
+    page.getByRole('region', { name: 'Practice result' }).getByText('5 of 5 choices correct.')
+  ).toBeVisible();
+  expect(
+    await database.practiceSession.findUniqueOrThrow({ where: { id: saved.id } })
+  ).toMatchObject({
+    status: 'COMPLETED',
+    score: 1,
+  });
   expect((await database.course.findUniqueOrThrow({ where: { id: course.id } })).currentLevel).toBe(
     'A2'
   );
-  expect(await database.learningObservation.count({ where: { courseId: course.id } })).toBe(0);
 });

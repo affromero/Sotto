@@ -11,6 +11,53 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PlayAdmissionTest {
+    @Test fun anInFlightJoinCanWaitForItsFirstServerStatus() = runBlocking {
+        PlayScenario().use { server ->
+            val intakeStarted = CompletableDeferred<Unit>()
+            val releaseIntake = java.util.concurrent.CountDownLatch(1)
+            val committed = AtomicBoolean(false)
+            val invite = PlayInvitation(server.origin, "ABCDEFGH2345")
+            val disk = MemoryVault(Vault(invitation = invite))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            server.respond = { request -> when {
+                request.path == "/api/v1/play/invitations" && request.method == "GET" ->
+                    HttpReply(200, SottoJson.encodeToString(Preview("fixture-room", "Alex", GameKind.MIXED,
+                        Theme.EVERYDAY, QuestionStyle.CHOICES, true, "2099-01-01T00:00:00Z", "2026-10-20T00:00:00Z")))
+                request.path == "/api/v1/play/invitations" && request.method == "POST" -> {
+                    intakeStarted.complete(Unit)
+                    check(releaseIntake.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    val id = SottoJson.parseToJsonElement(request.body).jsonObject.getValue("requestId").jsonPrimitive.content
+                    committed.set(true)
+                    HttpReply(201, SottoJson.encodeToString(JoinStatusView(id, JoinStatus.WAITING_FOR_HOST,
+                        "2099-01-01T00:00:00Z", "2026-10-20T00:00:00Z")))
+                }
+                request.path.startsWith("/api/v1/play/join-requests/") ->
+                    if (!committed.get()) HttpReply(401, "{\"error\":\"unauthorized\"}")
+                    else HttpReply(200, SottoJson.encodeToString(JoinStatusView(
+                        request.path.substringAfterLast('/'), JoinStatus.WAITING_FOR_HOST,
+                        "2099-01-01T00:00:00Z", "2026-10-20T00:00:00Z")))
+                else -> server.normal(request)
+            } }
+            try {
+                val coordinator = PlayCoordinator(disk, scope, "Android test")
+                coordinator.setForeground(true)
+                coordinator.awaitState { it.preview != null && !it.checking }
+                coordinator.run { join(Settings(), "Sam", existing = false, acceptedConduct = true) }
+                withTimeout(5_000) { intakeStarted.await() }
+                assertNotNull(disk.load().admission)
+                coordinator.refresh(coordinator.epoch)
+                assertNull(coordinator.state.value.error)
+                releaseIntake.countDown()
+                assertEquals(JoinStatus.WAITING_FOR_HOST, coordinator.awaitState { !it.busy }.joinStatus)
+                coordinator.refresh(coordinator.epoch)
+                assertNull(coordinator.state.value.error)
+            } finally {
+                releaseIntake.countDown()
+                scope.cancel()
+            }
+        }
+    }
+
     private fun configure(server: PlayScenario, delivery: Delivery, failAck: AtomicBoolean = AtomicBoolean(false), broad: Boolean = false) {
         server.respond = { request -> when {
             request.path == "/api/v1/play/invitations" && request.method == "GET" -> HttpReply(200,

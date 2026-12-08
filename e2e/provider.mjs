@@ -1,9 +1,45 @@
 import { createServer } from 'node:http';
+import { classQuizProviderFixture } from './class-quiz-provider.mjs';
+import { courseMaterialProviderFixture } from './course-material-provider.mjs';
+import { mockExamProviderFixture } from './mock-exam-provider.mjs';
+import { sourceClassProviderFixture } from './source-class-provider.mjs';
 import {
   vocabularyInventoryFixture,
   vocabularyCoverageFixture,
   vocabularyMetadataFixture,
+  vocabularyRefillFixture,
 } from './vocabulary-provider.mjs';
+
+function placementFixture(system, messages) {
+  if (
+    !system.includes('native language is "en"') ||
+    !system.includes('is learning "it"') ||
+    !messages.includes('Generate exactly 24 placement questions (4 per CEFR level).')
+  )
+    throw new Error('Unexpected placement source');
+  const exercises = [
+    ['grammar', 'Complete the greeting: Ciao, ___ chiamo Luca.', ['mi', 'ti', 'si', 'vi']],
+    ['vocab', 'What does «grazie» mean?', ['Thank you', 'Good night', 'Excuse me', 'See you']],
+    [
+      'reading',
+      'Maria prende un caffè. Che cosa prende Maria?',
+      ['Un caffè', 'Un tè', 'Pane', 'Acqua'],
+    ],
+    ['grammar', 'Complete: Noi ___ a Roma.', ['abitiamo', 'abito', 'abita', 'abitano']],
+  ];
+  return {
+    questions: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].flatMap((cefr) =>
+      exercises.map(([skill, prompt, options]) => ({
+        cefr,
+        skill,
+        prompt,
+        options,
+        correctIndex: 0,
+        explanation: 'Placement fixture private grading explanation.',
+      }))
+    ),
+  };
+}
 
 export function fixtureAudio() {
   const samples = 16000 * 8;
@@ -28,7 +64,8 @@ export function fixtureAudio() {
 export async function startProvider() {
   const unexpected = [];
   const audio = fixtureAudio();
-  let expectedConnection = { token: 'local', model: 'browser-fixture' };
+  const defaultConnection = { token: 'local', model: 'browser-fixture' };
+  let reviewedConnection = defaultConnection;
   let transcription = 'Guten Morgen.';
   const server = createServer(async (request, response) => {
     try {
@@ -39,6 +76,18 @@ export async function startProvider() {
         response.end(JSON.stringify(body));
       };
       if (request.method === 'GET' && request.url === '/health') return send({ status: 'ok' });
+      if (request.method === 'POST' && request.url === '/v1beta/auth_tokens') {
+        const token = JSON.parse(Buffer.concat(chunks).toString());
+        const setup = token.bidiGenerateContentSetup;
+        if (
+          request.headers['x-goog-api-key'] !== 'fixture-live-key' ||
+          token.uses !== 1 ||
+          setup?.model !== 'models/gemini-4-live-translate' ||
+          !['de', 'en'].includes(setup.generationConfig?.translationConfig?.targetLanguageCode)
+        )
+          throw new Error('Invalid Live translation token request');
+        return send({ name: 'auth_tokens/sotto-live-translation-fixture' });
+      }
       if (request.method === 'POST' && request.url === '/fixture/connection') {
         const proposed = JSON.parse(Buffer.concat(chunks).toString());
         if (
@@ -48,7 +97,7 @@ export async function startProvider() {
           !proposed.model
         )
           throw new Error('Invalid fixture connection expectation');
-        expectedConnection = { token: proposed.token, model: proposed.model };
+        reviewedConnection = { token: proposed.token, model: proposed.model };
         return send({ configured: true });
       }
       if (request.method === 'POST' && request.url === '/fixture/transcription') {
@@ -58,10 +107,15 @@ export async function startProvider() {
         transcription = input.text;
         return send({ configured: true });
       }
-      if (request.method === 'GET' && request.url === '/v1/models') {
-        if (request.headers.authorization !== `Bearer ${expectedConnection.token}`)
+      if (
+        request.method === 'GET' &&
+        (request.url === '/v1/models' || request.url === '/reviewed/v1/models')
+      ) {
+        const expected =
+          request.url === '/reviewed/v1/models' ? reviewedConnection : defaultConnection;
+        if (request.headers.authorization !== `Bearer ${expected.token}`)
           throw new Error('Model discovery did not match the fixture expectation');
-        return send({ object: 'list', data: [{ id: expectedConnection.model }] });
+        return send({ object: 'list', data: [{ id: expected.model }] });
       }
       if (request.method === 'GET' && request.url === '/voices')
         return send({ voices: [{ id: 'fixture-voice', name: 'Fixture voice' }] });
@@ -71,17 +125,60 @@ export async function startProvider() {
       }
       if (request.method === 'POST' && request.url === '/v1/audio/transcriptions')
         return send({ text: transcription });
-      if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      if (
+        request.method === 'POST' &&
+        (request.url === '/v1/chat/completions' || request.url === '/reviewed/v1/chat/completions')
+      ) {
         const body = JSON.parse(Buffer.concat(chunks).toString());
+        const expected =
+          request.url === '/reviewed/v1/chat/completions' ? reviewedConnection : defaultConnection;
         if (
-          request.headers.authorization !== `Bearer ${expectedConnection.token}` ||
-          body.model !== expectedConnection.model
+          request.headers.authorization !== `Bearer ${expected.token}` ||
+          body.model !== expected.model
         )
           throw new Error('Generation did not match the fixture connection expectation');
         const messages = body.messages.map((message) => message.content).join('\n');
         const system = body.messages.find((message) => message.role === 'system')?.content || '';
+        const user = body.messages.find((message) => message.role === 'user')?.content;
+        const fixture =
+          classQuizProviderFixture(system, user) ??
+          mockExamProviderFixture(system, user) ??
+          sourceClassProviderFixture(system, user) ??
+          courseMaterialProviderFixture(system, user);
+        if (
+          system.startsWith('You are a vocabulary scout') &&
+          typeof user === 'string' &&
+          user.includes('Schmetterling im Garten')
+        ) {
+          const content = JSON.stringify([
+            { lemma: 'Schmetterling', gloss: 'butterfly', pos: 'noun' },
+          ]);
+          return send({
+            id: 'live-vocabulary-fixture',
+            object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+          });
+        }
         let content;
-        if (system.startsWith('Write an independent ')) {
+        if (fixture) {
+          content = typeof fixture === 'string' ? fixture : JSON.stringify(fixture);
+        } else if (system.startsWith('You are a CEFR placement-test author.')) {
+          content = JSON.stringify(placementFixture(system, messages));
+        } else if (
+          system.startsWith("You are an examiner giving feedback on a learner's practice exam.")
+        ) {
+          if (
+            !system.includes('Goethe-Zertifikat A1') ||
+            !system.includes('READING: 100%') ||
+            !system.includes('WRITING: 100%') ||
+            !system.includes('Overall: 50%.')
+          )
+            throw new Error('Unexpected mock exam feedback source');
+          content = JSON.stringify({
+            overall: 'You completed the reading and writing sections successfully.',
+            sections: [{ skill: 'READING', feedback: 'You understood the greeting.' }],
+          });
+        } else if (system.startsWith('Write an independent ')) {
           const input = JSON.parse(
             body.messages.find((message) => message.role === 'user').content
           );
@@ -270,6 +367,16 @@ export async function startProvider() {
             targetExamplesPreserved: true,
             issues: [],
           });
+        } else if (
+          system.startsWith('Choose eight useful, distinct target-language words') ||
+          system.startsWith('Independently check the proposed language-learning words')
+        ) {
+          const input = JSON.parse(
+            body.messages.find((message) => message.role === 'user').content
+          );
+          content = JSON.stringify(
+            vocabularyRefillFixture(input, system.startsWith('Independently check'))
+          );
         } else if (system.startsWith('Inventory every ')) {
           content = JSON.stringify(
             vocabularyInventoryFixture(

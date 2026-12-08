@@ -39,18 +39,23 @@ extension SottoAppModel {
             return nil
         }
 
-        let client = SottoAPIClient(serverURL: serverURL, apiKey: nil, session: URLSession(configuration: .ephemeral))
+        let pairingSession = makeEphemeralSession()
+        let client = SottoAPIClient(serverURL: serverURL, apiKey: nil, session: pairingSession)
         isLoading = true
-        errorMessage = nil
+        clearError()
         defer { isLoading = false }
 
         do {
             return try await HouseholdPairing.open(client: client, password: password)
         } catch {
-            errorMessage = SottoAppModel.pairingFailureMessage(
-                for: error,
-                host: serverURL.host() ?? "that server",
-                sentPassword: !password.isEmpty
+            pairingSession.invalidateAndCancel()
+            setError(
+                SottoAppModel.pairingFailureMessage(
+                    for: error,
+                    host: serverURL.host() ?? "that server",
+                    sentPassword: !password.isEmpty
+                ),
+                localNetworkDenied: SottoAPIError.isLocalNetworkDenied(error)
             )
             return nil
         }
@@ -103,6 +108,13 @@ extension SottoAppModel {
     /// 401 when no access cookie reached it. Both would read as
     /// nothing but a status code otherwise, so name the actual problem.
     nonisolated static func pairingFailureMessage(for error: Error, host: String, sentPassword: Bool) -> String {
+        if case .localNetworkDenied = error as? SottoAPIError {
+            return error.localizedDescription
+        }
+        if SottoAPIError.isLocalNetworkDenied(error) {
+            return SottoAPIError.localNetworkDenied(host: host).localizedDescription
+        }
+
         let text = error.localizedDescription
 
         if text.localizedCaseInsensitiveContains("wrong password") {

@@ -49,8 +49,17 @@ export async function submitAssessment(input: {
       input.execution.signal?.throwIfAborted();
       const actor = await input.execution.authorize(database);
       if (actor.userId !== input.execution.userId) throw new AssessmentFenceConflict();
-      await database.$queryRaw`SELECT id FROM "CourseClass" WHERE id = ${input.classId} FOR UPDATE`;
-      await database.$queryRaw`SELECT id FROM "ClassAssessment" WHERE id = ${input.assessmentId} FOR UPDATE`;
+      const classes = await database.$queryRaw<{ id: string }[]>`
+        SELECT c.id FROM "CourseClass" c JOIN "Course" o ON o.id = c."courseId"
+        WHERE c.id = ${input.classId} AND o."userId" = ${actor.userId}
+        FOR UPDATE OF c`;
+      if (!classes.length) throw new AssessmentFenceConflict();
+      const assessments = await database.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "ClassAssessment"
+        WHERE id = ${input.assessmentId} AND "classId" = ${input.classId}
+          AND "userId" = ${actor.userId}
+        FOR UPDATE`;
+      if (!assessments.length) throw new AssessmentFenceConflict();
       const assessment = await database.classAssessment.findFirst({
         where: {
           id: input.assessmentId,
@@ -184,14 +193,22 @@ export async function submitAssessment(input: {
       const productive = [];
       for (const prompt of writing)
         productive.push(
-          await captureAssessmentWritingEvidence(database, { ...input, promptId: prompt.id })
+          await captureAssessmentWritingEvidence(
+            database,
+            { ...input, promptId: prompt.id },
+            captured
+          )
         );
       const speaking = captured.material.sections
         .filter((section) => section.skill === 'SPEAKING')
         .flatMap((section) => section.items);
       for (const prompt of speaking)
         productive.push(
-          await captureAssessmentSpeakingEvidence(database, { ...input, promptId: prompt.id })
+          await captureAssessmentSpeakingEvidence(
+            database,
+            { ...input, promptId: prompt.id },
+            captured
+          )
         );
       const evaluated = evaluateAssessmentMaterial(
         captured.material,

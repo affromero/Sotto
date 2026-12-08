@@ -271,12 +271,56 @@ export function ClassAssessment({
   }, [storageKey, choices, drafts, pending, canUnlock]);
 
   useEffect(() => {
-    if (status?.status !== 'PENDING' && !Object.values(writing).includes('RUNNING')) return;
+    if (status?.status !== 'PENDING') return;
     const timer = window.setTimeout(() => {
       if (lifetime.current) void refresh(lifetime.current.signal);
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [status, writing, refresh]);
+  }, [status, refresh]);
+
+  useEffect(() => {
+    const promptIds = Object.keys(writing).filter((id) => writing[id] === 'RUNNING');
+    if (!promptIds.length || status?.status !== 'READY' || !activeOwnerId || checking || busy)
+      return;
+    const signal = lifetime.current?.signal;
+    if (!signal) return;
+    const sequence = generation.current;
+    let stopped = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const results: Record<string, WritingStatus> = {};
+        for (const promptId of promptIds) {
+          const response = await fetch(
+            `${base}/${encodeURIComponent(status.assessmentId)}/writing/${encodeURIComponent(promptId)}`,
+            {
+              cache: 'no-store',
+              headers: { 'x-sotto-expected-profile-id': activeOwnerId },
+              signal,
+            }
+          );
+          if (!response.ok) throw new Error('Saved writing could not be checked.');
+          const result = classAssessmentWritingStatusSchema.parse(await response.json());
+          if (result.status === 'NOT_STARTED')
+            throw new Error('Saved writing could not be checked.');
+          results[promptId] = result.status;
+        }
+        if (Object.values(results).some((result) => result !== 'RUNNING')) {
+          if (!stopped && !signal.aborted && sequence === generation.current) await refresh(signal);
+          return;
+        }
+        if ((await readOwner(signal)) !== activeOwnerId)
+          throw new Error('The active profile changed. Return to the original profile.');
+        if (stopped || signal.aborted || sequence !== generation.current) return;
+        setWriting((previous) => ({ ...previous, ...results }));
+      } catch {
+        if (!stopped && !signal.aborted && sequence === generation.current) await refresh(signal);
+      }
+    }, 3000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeOwnerId, base, busy, checking, refresh, status, writing]);
 
   async function prepare() {
     if (status?.status !== 'AVAILABLE' || !lifetime.current || busy) return;
@@ -308,23 +352,41 @@ export function ClassAssessment({
   }
 
   async function saveWriting(promptId: string) {
-    if (!material || !lifetime.current || busy) return;
+    if (!material || !lifetime.current || !activeOwnerId || busy) return;
     const signal = lifetime.current.signal;
+    const sequence = generation.current;
     setBusy(true);
+    setError('');
     try {
       const response = await fetch(
         `${base}/${encodeURIComponent(material.id)}/writing/${encodeURIComponent(promptId)}`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-sotto-expected-profile-id': activeOwnerId,
+          },
           signal,
           body: JSON.stringify({ text: drafts[promptId] ?? '' }),
         }
       );
       if (!response.ok) throw new Error('Writing could not be confirmed. Check the saved status.');
-      await refresh(signal);
+      const saved = classAssessmentWritingStatusSchema.parse(await response.json());
+      if (saved.status === 'NOT_STARTED')
+        throw new Error('Writing could not be confirmed. Check the saved status.');
+      if (saved.status !== 'RUNNING') {
+        if (!signal.aborted && sequence === generation.current) await refresh(signal);
+        return;
+      }
+      if ((await readOwner(signal)) !== activeOwnerId) {
+        await refresh(signal);
+        return;
+      }
+      if (signal.aborted || sequence !== generation.current) return;
+      setSavedWriting((previous) => ({ ...previous, [promptId]: saved.text }));
+      setWriting((previous) => ({ ...previous, [promptId]: saved.status }));
     } catch (cause) {
-      if (!signal.aborted) {
+      if (!signal.aborted && sequence === generation.current) {
         setWriting((previous) => ({ ...previous, [promptId]: 'UNRESOLVED' }));
         setError(cause instanceof Error ? cause.message : 'Writing could not be confirmed.');
       }

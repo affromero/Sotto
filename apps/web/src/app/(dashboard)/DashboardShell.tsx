@@ -6,6 +6,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { usePlayer } from '@/components/providers/AudioPlayerProvider';
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown';
+import { NotificationProvider } from '@/components/providers/NotificationProvider';
 import { AvatarMenu } from '@/components/layout/AvatarMenu';
 import { PushPrompt } from '@/components/notifications/PushPrompt';
 import { usePushSubscription } from '@/lib/hooks/usePushSubscription';
@@ -35,62 +36,79 @@ export function DashboardShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pushDismissed, setPushDismissed] = useState(() => {
     if (typeof window === 'undefined') return true;
-    return localStorage.getItem('sotto:push-prompt-dismissed') === 'true';
+    try {
+      return localStorage.getItem('sotto:push-prompt-dismissed') === 'true';
+    } catch {
+      return false;
+    }
   });
   const player = usePlayer();
   const hasActivePlayer = !!player.episodeId;
   const { pushState, subscribe } = usePushSubscription();
 
   return (
-    <div className={styles.layout}>
-      <Sidebar
-        currentPath={pathname}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        hasEpisodes={hasEpisodes}
-        hasActivePlayer={hasActivePlayer}
-        showAgentUsageStatus={showAgentUsageStatus}
-        user={user}
-      />
+    <NotificationProvider key={user.id}>
+      <div className={styles.layout}>
+        <Sidebar
+          currentPath={pathname}
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          hasEpisodes={hasEpisodes}
+          hasActivePlayer={hasActivePlayer}
+          showAgentUsageStatus={showAgentUsageStatus}
+          user={user}
+        />
 
-      <div className={styles.main}>
-        <header className={styles.topBar}>
-          <button
-            className={styles.menuButton}
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Open navigation menu"
-            type="button"
+        <div className={styles.main}>
+          <header className={styles.topBar}>
+            <button
+              className={styles.menuButton}
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation menu"
+              type="button"
+            >
+              <Menu size={24} aria-hidden="true" />
+            </button>
+            <span className={styles.logo}>Sotto</span>
+            <div className={styles.headerRight}>
+              <NotificationDropdown />
+              <AvatarMenu user={user} />
+            </div>
+          </header>
+
+          <div
+            key={pathname}
+            className={`${styles.content} ${hasActivePlayer ? styles.contentWithPlayer : ''}`}
           >
-            <Menu size={24} aria-hidden="true" />
-          </button>
-          <span className={styles.logo}>Sotto</span>
-          <div className={styles.headerRight}>
-            <NotificationDropdown />
-            <AvatarMenu user={user} />
-          </div>
-        </header>
-
-        <div key={pathname} className={styles.content}>
-          {pushState === 'prompt' && !pushDismissed && (
-            <PushPrompt
-              onEnable={async () => {
-                const ok = await subscribe();
-                if (ok) {
-                  localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+            {pushState === 'prompt' && !pushDismissed && (
+              <PushPrompt
+                onEnable={async () => {
+                  const ok = await subscribe();
+                  if (ok) {
+                    try {
+                      localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                    } catch {
+                      // ignore storage failures (private mode or restricted WebView)
+                    }
+                    setPushDismissed(true);
+                  }
+                }}
+                onDismiss={() => {
+                  try {
+                    localStorage.setItem('sotto:push-prompt-dismissed', 'true');
+                  } catch {
+                    // ignore storage failures (private mode or restricted WebView)
+                  }
                   setPushDismissed(true);
-                }
-              }}
-              onDismiss={() => {
-                localStorage.setItem('sotto:push-prompt-dismissed', 'true');
-                setPushDismissed(true);
-              }}
-            />
-          )}
-          {children}
+                }}
+              />
+            )}
+            {children}
+          </div>
         </div>
-      </div>
 
-      <MobileNav currentPath={pathname} hasActivePlayer={hasActivePlayer} />
-    </div>
+        <MobileNav currentPath={pathname} hasActivePlayer={hasActivePlayer} />
+      </div>
+    </NotificationProvider>
   );
 }

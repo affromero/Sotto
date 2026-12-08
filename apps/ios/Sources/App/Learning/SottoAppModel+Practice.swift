@@ -24,6 +24,7 @@ extension SottoAppModel {
         let response = try await client.startVocabularyStudy(courseId: courseId, requestId: requestId, mode: mode, wordIds: wordIds)
         guard isCurrentLearningClient(client), courses.contains(where: { $0.id == courseId }) else { throw CancellationError() }
         guard response.isVocabularyStudy, response.courseId == courseId,
+              let profileId = client.profileId, response.profileId == profileId,
               response.sessionId.lowercased() == requestId.uuidString.lowercased(), response.mode == mode.rawValue,
               response.cards?.isEmpty == false, response.progressRevision != nil else {
             throw SottoAPIError.message("The saved vocabulary session could not be verified. Retry the same request.")

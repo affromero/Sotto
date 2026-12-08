@@ -14,7 +14,10 @@ import {
   assessmentFenceStore,
 } from '@/lib/learning/classes/lifecycle/assessment-fence';
 import { AssessmentSourceConflict } from '@/lib/learning/classes/material/assessment-source';
-import { readAssessmentStatus } from '@/lib/learning/classes/lifecycle/assessment-status';
+import {
+  readAssessmentStatus,
+  readPendingAssessmentStatus,
+} from '@/lib/learning/classes/lifecycle/assessment-status';
 import {
   admitLearnerAssessmentWork,
   AssessmentSpeakingPolicyUnavailable,
@@ -73,11 +76,18 @@ export function GET(request: NextRequest, params: Params) {
       if (!identity) return errorResponse('Unauthorized', 401);
       const { classId } = await params.params;
       const execution = sottoRequestExecution(request, identity);
-      const status = await sottoTransaction(
+      const pending = await sottoTransaction(
         prisma,
-        (database) => readAssessmentStatus(database, classId, execution),
+        (database) => readPendingAssessmentStatus(database, classId, execution),
         { signal: request.signal }
       );
+      const status =
+        pending ??
+        (await sottoTransaction(
+          prisma,
+          (database) => readAssessmentStatus(database, classId, execution),
+          { signal: request.signal }
+        ));
       return NextResponse.json(classAssessmentStatusSchema.parse(status));
     } catch (error) {
       return failure(error);

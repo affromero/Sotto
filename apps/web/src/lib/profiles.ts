@@ -26,7 +26,13 @@ export interface HouseholdProfile {
 export async function getHouseholdProfiles(
   request: Request
 ): Promise<(HouseholdProfile & { isActive: boolean })[]> {
-  return sottoTransaction(prismaUnfiltered, (database) => listHouseholdProfiles(database, request));
+  return sottoTransaction(
+    prismaUnfiltered,
+    (database) => listHouseholdProfiles(database, request),
+    {
+      signal: request.signal,
+    }
+  );
 }
 
 /** Profile visibility follows shared admission, independently of content selection. */

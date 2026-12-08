@@ -110,6 +110,13 @@ describe('optional lesson language help', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Help in your language' }));
     expect(await screen.findByText(help.explanation)).toBeVisible();
+    const comparison = screen.getByRole('region', {
+      name: 'Correction explanation in your language',
+    });
+    expect(within(comparison).getByText('Incorrect', { exact: true })).toBeVisible();
+    expect(within(comparison).getByText(lesson.commonMistake.incorrect)).toBeVisible();
+    expect(within(comparison).getByText('Correct', { exact: true })).toBeVisible();
+    expect(within(comparison).getByText(lesson.commonMistake.correction)).toBeVisible();
   });
 
   it('keeps the guided answer concealed while beginner help is opened and reopened', async () => {

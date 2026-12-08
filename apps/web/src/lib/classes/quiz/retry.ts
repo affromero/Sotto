@@ -29,13 +29,15 @@ export function buildQuizRetryPrompt(retry?: QuizRetryContext): string {
 function questionKeys(question: string): string[] {
   // Grammar task context is prepended as a separate line by the canonical compiler.
   const lines = question.trim().split(/\n+/);
-  return [question, lines.at(-1) ?? question].map((text) =>
-    text
-      .normalize('NFKC')
-      .toLocaleLowerCase('und')
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim()
-  );
+  return [question, lines.at(-1) ?? question]
+    .map((text) =>
+      text
+        .normalize('NFKC')
+        .toLocaleLowerCase('und')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+    )
+    .filter(Boolean);
 }
 
 /** Changing answer positions or the task-context prefix cannot recycle a shown item. */

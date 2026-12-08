@@ -20,7 +20,12 @@ final class PlayCoordinator: ObservableObject {
     @Published var preview: PlayInvitationPreview?
     @Published var joinStatus: PlayJoinStatus?
     @Published var state: PlayProtectedState?
-    @Published var error: String?
+    @Published var error: String? {
+        didSet {
+            isLocalNetworkDeniedError = false
+        }
+    }
+    @Published private(set) var isLocalNetworkDeniedError = false
     @Published var notice: String?
     @Published var busy = false
     @Published var safetyBusy = false
@@ -88,6 +93,7 @@ final class PlayCoordinator: ObservableObject {
     func report(_ failure: Error) {
         guard !(failure is CancellationError), (failure as? URLError)?.code != .cancelled else { return }
         error = failure.localizedDescription
+        isLocalNetworkDeniedError = SottoAPIError.isLocalNetworkDenied(failure)
     }
     func run(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy, !safetyBusy, state?.pendingSafety == nil, active, !accessRevoked,

@@ -143,6 +143,7 @@ struct ExamHubView: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(SottoTheme.line)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }

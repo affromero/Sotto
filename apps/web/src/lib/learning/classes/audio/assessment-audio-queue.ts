@@ -51,7 +51,6 @@ export async function queueAssessmentAudio(input: {
         !isValidProviderId(current.requirements.ttsProvider)
       )
         throw new AssessmentFenceConflict();
-      await stageAssessmentSection(database, identity, execution, draft);
       await requireAssessmentReviewCapacity(database, identity, execution);
       const user = await database.user.findUniqueOrThrow({
         where: { id: current.userId },

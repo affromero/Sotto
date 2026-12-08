@@ -11,6 +11,7 @@ import styles from './StartNextClass.module.css';
 
 interface StartNextClassProps {
   courseId: string;
+  profileId: string;
   activeClassId: string | null;
   children?: ReactNode;
 }
@@ -53,19 +54,25 @@ interface PreparationActivity {
   latest?: number;
 }
 
-export function StartNextClass({ courseId, activeClassId, children }: StartNextClassProps) {
+export function StartNextClass(props: StartNextClassProps) {
   return (
-    <CourseClassPreparation key={courseId} courseId={courseId} activeClassId={activeClassId}>
-      {children}
-    </CourseClassPreparation>
+    <CourseClassPreparation key={JSON.stringify([props.profileId, props.courseId])} {...props} />
   );
 }
 
-function CourseClassPreparation({ courseId, activeClassId, children }: StartNextClassProps) {
+function CourseClassPreparation({
+  courseId,
+  profileId,
+  activeClassId,
+  children,
+}: StartNextClassProps) {
   const router = useRouter();
+  const courseEndpoint = `/api/v1/courses/${encodeURIComponent(courseId)}`;
+  const profileHeaders = { 'x-sotto-expected-profile-id': profileId };
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState('');
   const [generation, setGeneration] = useState<GenerationProgress | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isMonitoringExisting, setIsMonitoringExisting] = useState(false);
   const [scheduledAt, setScheduledAt] = useState('');
@@ -77,8 +84,11 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
   const [acknowledgeUnknownOutcome, setAcknowledgeUnknownOutcome] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
   const activeController = useRef<AbortController | null>(null);
+  const submissionController = useRef<AbortController | null>(null);
   const inspectionController = useRef<AbortController | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
+  const [statusChecked, setStatusChecked] = useState(false);
+  const canStart = statusChecked && !statusUnavailable;
   const buttonLabel = generation?.canResume
     ? 'Resume preparation'
     : activeClassId
@@ -88,20 +98,24 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
   useEffect(() => {
     const controller = new AbortController();
     inspectionController.current = controller;
-    void fetch(`/api/v1/courses/${courseId}/generation`, {
+    void fetch(`${courseEndpoint}/generation`, {
       cache: 'no-store',
       signal: controller.signal,
+      headers: { 'x-sotto-expected-profile-id': profileId },
     })
       .then(async (response) => {
         if (!response.ok) throw new Error('Preparation status is unavailable');
         const progress = (await response.json()) as GenerationProgress;
-        if (!controller.signal.aborted) setGeneration(progress);
+        if (!controller.signal.aborted) {
+          setGeneration(progress);
+          setStatusChecked(true);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setStatusUnavailable(true);
       });
     return () => controller.abort();
-  }, [courseId]);
+  }, [courseEndpoint, profileId]);
 
   useEffect(() => {
     return () => {
@@ -130,12 +144,13 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
   }
 
   async function handleContinue(startOver = false) {
+    if (!canStart) return;
     setError('');
     const resumeOperationId =
       generation?.canResume && !startOver ? generation.operationId : undefined;
     const reserve = startOver
       ? generation?.subscriptionReservePercent
-      : resumeOperationId || subscriptionReserve === ''
+      : resumeOperationId || subscriptionReserve.trim() === ''
         ? undefined
         : Number(subscriptionReserve);
     if (reserve !== undefined && (!Number.isInteger(reserve) || reserve < 1 || reserve > 99)) {
@@ -144,7 +159,6 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
     }
     const selectedReviewMode = startOver ? generation?.reviewMode : reviewMode;
     const selectedReviewEffort = startOver ? generation?.reviewEffort : reviewEffort || undefined;
-    if (!resumeOperationId) setGeneration(null);
 
     if (activeClassId && !resumeOperationId && !startOver) {
       startPolling(true);
@@ -153,6 +167,8 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
 
     const controller = startPolling(false, false);
     let keepPolling = false;
+    submissionController.current = controller;
+    setIsSubmitting(true);
 
     try {
       const nextPreferences: Record<string, unknown> = {};
@@ -164,17 +180,20 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
         if (selectedReviewEffort) nextPreferences.reviewEffort = selectedReviewEffort;
       }
       const preferences = Object.keys(nextPreferences).length > 0 ? nextPreferences : null;
-      const res = await fetch(`/api/v1/courses/${courseId}/next-class`, {
+      const res = await fetch(`${courseEndpoint}/next-class`, {
         method: 'POST',
         headers: {
+          ...profileHeaders,
           Prefer: 'respond-async',
           ...(preferences ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(preferences ? { body: JSON.stringify(preferences) } : {}),
         signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
 
       if (res.status === 201 || res.status === 202) {
+        setGeneration(null);
         keepPolling = true;
         void pollGenerationProgress(controller.signal, false);
         return;
@@ -196,6 +215,7 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
           stopPolling(controller);
           setPhase('idle');
           setGeneration(null);
+          setError(data.error ?? 'Class preparation was cancelled.');
           return;
         }
         if (data.activeClassId) {
@@ -232,7 +252,8 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
     } catch (err) {
       if (isAbortError(err)) return;
 
-      const progress = await fetchGenerationProgress().catch(() => null);
+      const progress = await fetchGenerationProgress(controller.signal).catch(() => null);
+      if (controller.signal.aborted) return;
       if (progress?.status === 'GENERATING') {
         keepPolling = true;
         setError('');
@@ -244,6 +265,10 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
       setError('Sotto request timed out. Retry the class or cancel and start again.');
       setPhase('idle');
     } finally {
+      if (submissionController.current === controller) {
+        submissionController.current = null;
+        setIsSubmitting(false);
+      }
       if (!keepPolling) {
         stopPolling(controller);
       }
@@ -254,9 +279,14 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
     setIsCancelling(true);
     setError('');
     activeController.current?.abort();
+    submissionController.current = null;
+    setIsSubmitting(false);
 
     try {
-      const res = await fetch(`/api/v1/courses/${courseId}/generation`, { method: 'DELETE' });
+      const res = await fetch(`${courseEndpoint}/generation`, {
+        method: 'DELETE',
+        headers: profileHeaders,
+      });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         setError(body.error ?? 'Could not cancel this class. Please try again.');
@@ -283,6 +313,7 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
 
   async function handleSchedule(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canStart) return;
     inspectionController.current?.abort();
     setError('');
     const date = new Date(scheduledAt);
@@ -291,9 +322,9 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
       return;
     }
     try {
-      const response = await fetch(`/api/v1/courses/${courseId}/preparation`, {
+      const response = await fetch(`${courseEndpoint}/preparation`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...profileHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           availableAt: date.toISOString(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -319,9 +350,9 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
     setIsRecovering(true);
     setError('');
     try {
-      const response = await fetch(`/api/v1/courses/${courseId}/preparation`, {
+      const response = await fetch(`${courseEndpoint}/preparation`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...profileHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ acknowledgeUnknownOutcome }),
       });
       const body = (await response.json()) as { error?: string; status?: string };
@@ -339,28 +370,31 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
   }
 
   async function fetchGenerationProgress(signal?: AbortSignal) {
-    const res = await fetch(`/api/v1/courses/${courseId}/generation`, {
+    const res = await fetch(`${courseEndpoint}/generation`, {
       cache: 'no-store',
       signal,
+      headers: profileHeaders,
     });
     if (!res.ok) throw new Error('Could not read class preparation status.');
 
     const progress = (await res.json()) as GenerationProgress;
     if (signal?.aborted) return null;
     setGeneration(progress);
+    setStatusChecked(true);
     setStatusUnavailable(false);
     if (progress.operationId) {
       try {
-        const result = await fetch(`/api/v1/courses/${courseId}/preparation?limit=100`, {
+        const result = await fetch(`${courseEndpoint}/preparation?limit=100`, {
           cache: 'no-store',
           signal,
+          headers: profileHeaders,
         });
         if (result.ok && !signal?.aborted) {
           const first = (await result.json()) as PreparationActivity;
           if (first.next !== undefined && first.latest !== undefined && first.next < first.latest) {
             const rest = await fetch(
-              `/api/v1/courses/${courseId}/preparation?limit=100&after=${first.next}`,
-              { cache: 'no-store', signal }
+              `${courseEndpoint}/preparation?limit=100&after=${first.next}`,
+              { cache: 'no-store', signal, headers: profileHeaders }
             );
             if (rest.ok) {
               const page = (await rest.json()) as PreparationActivity;
@@ -407,7 +441,9 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
         if (progress && ['FAILED', 'UNRESOLVED', 'CANCELLED'].includes(progress.status)) {
           activeController.current?.abort();
           activeController.current = null;
-          setError(progress.status === 'CANCELLED' ? '' : progress.detail);
+          setError(
+            progress.status === 'CANCELLED' ? 'Class preparation was cancelled.' : progress.detail
+          );
           setPhase('idle');
           return;
         }
@@ -512,18 +548,19 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
   }
 
   if (phase === 'generating') {
-    const progress = generation?.progress ?? null;
-    const title = generation?.lessonTitle
-      ? `${isMonitoringExisting ? 'Preparing' : 'Generating'} ${generation.lessonTitle}`
+    const display = (isSubmitting || isCancelling) && !isMonitoringExisting ? null : generation;
+    const progress = display?.progress ?? null;
+    const title = display?.lessonTitle
+      ? `${isMonitoringExisting ? 'Preparing' : 'Generating'} ${display.lessonTitle}`
       : isMonitoringExisting
         ? 'Preparing this class'
         : 'Composing your class';
     const detail =
-      generation?.detail ?? 'Sotto is preparing the questions, audio, and prompts for this class.';
-    const meta = generation
-      ? `Step ${generation.currentStep || 1} of ${generation.totalSteps}`
+      display?.detail ?? 'Sotto is preparing the questions, audio, and prompts for this class.';
+    const meta = display
+      ? `Step ${display.currentStep || 1} of ${display.totalSteps}`
       : 'Starting generation';
-    const canCancel = !generation || generation.status === 'GENERATING';
+    const canCancel = !display || display.status === 'GENERATING';
 
     return (
       <div className={styles.root}>
@@ -642,6 +679,7 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
         <button
           type="button"
           className={styles.button}
+          disabled={!canStart}
           onClick={() => void handleContinue()}
           aria-label={
             generation?.canResume
@@ -657,6 +695,7 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
           <button
             type="button"
             className={styles.statusButton}
+            disabled={!canStart}
             onClick={() => void handleContinue(true)}
           >
             Start over
@@ -685,7 +724,9 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
                 : isClassReadyToOpen(generation)
                   ? 'Your class is ready.'
                   : generation.detail
-            : 'Checking class preparation status...'}
+            : statusChecked
+              ? 'No class is being prepared.'
+              : 'Checking class preparation status...'}
       </p>
       {children}
       {!activeClassId && (
@@ -724,7 +765,7 @@ function CourseClassPreparation({ courseId, activeClassId, children }: StartNext
               This limits requests, not currency. Provider charges depend on the model and tokens
               used.
             </p>
-            <button className={styles.button} type="submit">
+            <button className={styles.button} type="submit" disabled={!canStart}>
               Schedule preparation
             </button>
           </form>

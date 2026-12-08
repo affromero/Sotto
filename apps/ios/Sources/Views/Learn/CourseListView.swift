@@ -39,6 +39,7 @@ struct CourseListView: View {
                     } label: {
                         Image(systemName: "gearshape")
                             .frame(width: 42, height: 42)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .background(SottoTheme.surface)
@@ -51,6 +52,7 @@ struct CourseListView: View {
                     } label: {
                         Image(systemName: "plus")
                             .frame(width: 42, height: 42)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .background(SottoTheme.surface)
@@ -152,6 +154,7 @@ private struct AgentUsageStatusCard: View {
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(SottoTheme.muted)

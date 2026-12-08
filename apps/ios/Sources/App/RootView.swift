@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @State private var admittedVocabulary: (SottoPracticeStart, String)?
     @EnvironmentObject private var model: SottoAppModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     private var layout: SottoLayoutMode {
@@ -59,13 +61,23 @@ struct RootView: View {
         .environment(\.sottoLayout, layout)
         .safeAreaInset(edge: .top) {
             if !model.showingPlay, let failure = model.courseRefreshError {
-                Text(failure)
-                    .font(.caption)
-                    .foregroundStyle(SottoTheme.muted)
-                    .padding(10)
-                    .frame(maxWidth: .infinity)
-                    .background(SottoTheme.surface)
-                    .accessibilityAddTraits(.updatesFrequently)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(failure)
+                        .font(.caption)
+                        .foregroundStyle(SottoTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    if model.isCourseRefreshLocalNetworkDenied {
+                        Button("Open Settings") {
+                            openAppSettings()
+                        }
+                        .buttonStyle(SottoSecondaryButtonStyle())
+                        .accessibilityIdentifier("courseRefresh.openSettings")
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(SottoTheme.surface)
             }
         }
         .task(id: CourseRefreshLifecycle(scenePhase: scenePhase, identity: model.courseRefreshIdentity, showingPlay: model.showingPlay)) {
@@ -107,12 +119,23 @@ struct RootView: View {
             }
         }
         .alert("Sotto", isPresented: errorBinding) {
-            Button("OK") {
-                model.errorMessage = nil
+            if model.isLocalNetworkDeniedError {
+                Button("Open Settings") {
+                    openAppSettings()
+                    model.clearError()
+                }
+            }
+            Button("OK", role: model.isLocalNetworkDeniedError ? .cancel : nil) {
+                model.clearError()
             }
         } message: {
             Text(model.errorMessage ?? "")
         }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -120,7 +143,7 @@ struct RootView: View {
             model.errorMessage != nil
         } set: { isPresented in
             if !isPresented {
-                model.errorMessage = nil
+                model.clearError()
             }
         }
     }

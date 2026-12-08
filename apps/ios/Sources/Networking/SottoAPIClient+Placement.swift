@@ -15,7 +15,7 @@ extension SottoAPIClient {
             requestId: requestId.uuidString.lowercased(), native: native, target: target,
             analysisId: source?.analysisId.uuidString.lowercased(), analysisRevision: source?.analysisRevision,
             resultDigest: source?.resultDigest, acceptPartial: acceptPartial))
-        let (data, response) = try await session.data(for: request, delegate: SottoAPIRedirectPolicy(serverURL: serverURL))
+        let (data, response) = try await performData(request, delegate: SottoAPIRedirectPolicy(serverURL: serverURL))
         var batch: SottoPlacementBatch
         if (response as? HTTPURLResponse)?.statusCode == 409 {
             let conflict: SottoPlacementConflict = try decodeResponse(data, response: response, acceptedStatuses: [409])

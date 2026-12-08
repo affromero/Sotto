@@ -28,6 +28,44 @@ export async function readAssessmentStatus(
   classId: string,
   execution: SottoProviderExecution
 ) {
+  const status = await inspectAssessmentStatus(database, classId, execution, false);
+  if (!status) throw new AssessmentFenceConflict();
+  if (status.status !== 'READY') return status;
+  return {
+    status: status.status,
+    classAttempt: status.classAttempt,
+    assessmentId: status.assessmentId,
+    revision: status.revision,
+  };
+}
+
+/** Return the learner projection already verified by the status inspection. */
+export async function readReadyAssessmentMaterial(
+  database: Prisma.TransactionClient,
+  classId: string,
+  assessmentId: string,
+  execution: SottoProviderExecution
+) {
+  const status = await inspectAssessmentStatus(database, classId, execution, false);
+  if (status?.status !== 'READY' || status.assessmentId !== assessmentId)
+    throw new AssessmentFenceConflict();
+  return status.material;
+}
+/** Poll in a snapshot. Other states use the normal locked path in a fresh transaction. */
+export function readPendingAssessmentStatus(
+  database: Prisma.TransactionClient,
+  classId: string,
+  execution: SottoProviderExecution
+) {
+  return inspectAssessmentStatus(database, classId, execution, true);
+}
+
+async function inspectAssessmentStatus(
+  database: Prisma.TransactionClient,
+  classId: string,
+  execution: SottoProviderExecution,
+  pendingOnly: boolean
+) {
   execution.signal?.throwIfAborted();
   const isolation = await database.$queryRaw<{ isolation: string }[]>`
     SELECT current_setting('transaction_isolation') AS isolation`;
@@ -35,7 +73,8 @@ export async function readAssessmentStatus(
     throw new Error('Assessment status requires a Serializable transaction');
   const actor = await execution.authorize(database);
   if (actor.userId !== execution.userId) throw new AssessmentFenceConflict();
-  await database.$queryRaw`SELECT c.id FROM "CourseClass" c JOIN "Course" o ON o.id = c."courseId" WHERE c.id = ${classId} AND o."userId" = ${actor.userId} FOR UPDATE OF c`;
+  if (!pendingOnly)
+    await database.$queryRaw`SELECT c.id FROM "CourseClass" c JOIN "Course" o ON o.id = c."courseId" WHERE c.id = ${classId} AND o."userId" = ${actor.userId} FOR UPDATE OF c`;
   const cls = await database.courseClass.findFirst({
     where: { id: classId, course: { userId: actor.userId } },
     select: { id: true, courseId: true, attempt: true, status: true },
@@ -44,6 +83,7 @@ export async function readAssessmentStatus(
     throw new AssessmentFenceConflict();
   const fence = (await assessmentFenceStore(assessmentFenceBackend(database, classId)).read())
     .current;
+  if (pendingOnly && fence?.status !== 'QUEUED' && fence?.status !== 'RUNNING') return null;
   if (!fence) {
     const assessmentAttempt =
       (await database.classAssessment.count({ where: { classId, classAttempt: cls.attempt } })) + 1;
@@ -146,14 +186,15 @@ export async function readAssessmentStatus(
       identity.id,
       identity.fingerprint
     );
+    const pending = { status: 'PENDING' as const, classAttempt: cls.attempt, revision };
+    const unresolved = { status: 'UNRESOLVED' as const, classAttempt: cls.attempt };
     if (grant.status !== 'active' || grant.grant.expiresAt <= Date.now())
-      return blocking === 'active'
-        ? { status: 'PENDING' as const, classAttempt: cls.attempt, revision }
-        : { status: 'UNRESOLVED' as const, classAttempt: cls.attempt };
-    await requirePendingAssessmentWork(database, identity, execution, fence.status);
-    return blocking && blocking !== 'active'
-      ? { status: 'UNRESOLVED' as const, classAttempt: cls.attempt }
-      : { status: 'PENDING' as const, classAttempt: cls.attempt, revision };
+      return pendingOnly ? null : blocking === 'active' ? pending : unresolved;
+    await requirePendingAssessmentWork(database, identity, execution, fence.status, {
+      lockClass: !pendingOnly,
+    });
+    if (blocking && blocking !== 'active') return pendingOnly ? null : unresolved;
+    return pending;
   }
   if (fence.status !== 'COMPLETED' || assessment.status !== 'READY')
     throw new AssessmentFenceConflict();
@@ -165,18 +206,24 @@ export async function readAssessmentStatus(
     return blocking === 'active'
       ? { status: 'PENDING' as const, classAttempt: cls.attempt, revision }
       : { status: 'UNRESOLVED' as const, classAttempt: cls.attempt };
-  if (!(await recoverAssessmentOutcome(database, identity))) throw new AssessmentFenceConflict();
+  if (!record.complete && !(await recoverAssessmentOutcome(database, identity)))
+    throw new AssessmentFenceConflict();
   try {
-    await readPublicAssessment(database, { classId, assessmentId: assessment.id, execution });
+    const material = await readPublicAssessment(database, {
+      classId,
+      assessmentId: assessment.id,
+      execution,
+    });
+    return {
+      status: 'READY' as const,
+      classAttempt: cls.attempt,
+      assessmentId: assessment.id,
+      revision,
+      material,
+    };
   } catch (error) {
     if (error instanceof LearningIncompleteError)
       return { status: 'PRACTICE_REQUIRED' as const, classAttempt: cls.attempt };
     throw error;
   }
-  return {
-    status: 'READY' as const,
-    classAttempt: cls.attempt,
-    assessmentId: assessment.id,
-    revision,
-  };
 }

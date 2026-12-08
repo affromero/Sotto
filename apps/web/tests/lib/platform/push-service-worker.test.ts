@@ -7,7 +7,10 @@ describe('service worker push display', () => {
   it('replaces a replayed notification while keeping different notifications separate', async () => {
     type Event = { data: { json: () => unknown }; waitUntil: (work: Promise<void>) => void };
     const listeners = new Map<string, (event: Event) => void>();
-    const cards = new Map<string, { body: string; renotify: boolean }>();
+    const cards = new Map<
+      string,
+      { body: string; renotify: boolean; icon?: string; badge?: string }
+    >();
     const alerts: string[] = [];
     runInNewContext(await readFile('public/sw.js', 'utf8'), {
       self: {
@@ -16,7 +19,7 @@ describe('service worker push display', () => {
         registration: {
           showNotification: async (
             title: string,
-            options: { tag: string; body: string; renotify: boolean }
+            options: { tag: string; body: string; renotify: boolean; icon?: string; badge?: string }
           ) => {
             if (!cards.has(options.tag) || options.renotify) alerts.push(title);
             cards.set(options.tag, options);
@@ -39,5 +42,6 @@ describe('service worker push display', () => {
     await push('second', 'Second lesson');
     expect([...cards.keys()]).toEqual(['first', 'second']);
     expect(alerts).toEqual(['First lesson', 'Second lesson']);
+    expect(cards.get('first')).toMatchObject({ icon: '/icon-192.png', badge: '/icon-192.png' });
   });
 });

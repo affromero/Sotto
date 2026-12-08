@@ -28,20 +28,46 @@ import {
 } from '../../practice/assessment-practice-execution';
 import { captureAssessmentSpeakingWork } from '../assessment-speaking-work';
 import { verifyFailedSpeakingForDeletion } from './assessment-speaking-failed-verification';
+import type { AssessmentEvaluationCapture } from '../../material/assessment-read';
+
+type SpeakingStatusInput = {
+  classId: string;
+  assessmentId: string;
+  promptId: string;
+  execution: SottoProviderExecution;
+};
 
 /** Read an owned response without disclosing its assessment feedback. */
 export async function readAssessmentSpeakingStatus(
   database: Prisma.TransactionClient,
-  input: {
-    classId: string;
-    assessmentId: string;
-    promptId: string;
-    execution: SottoProviderExecution;
-  }
+  input: SpeakingStatusInput
 ) {
-  await database.$queryRaw`SELECT id FROM "CourseClass" WHERE id = ${input.classId} FOR UPDATE`;
-  await database.$queryRaw`SELECT id FROM "ClassAssessment" WHERE id = ${input.assessmentId} FOR UPDATE`;
-  const captured = await captureAssessmentSpeakingTask(database, input);
+  const result = await inspectAssessmentSpeakingStatus(database, input);
+  if (result.status === 'COMPLETED') return { status: result.status, requestId: result.requestId };
+  return result;
+}
+
+/** Retain private evidence for submission while preserving every status check. */
+export async function inspectAssessmentSpeakingStatus(
+  database: Prisma.TransactionClient,
+  input: SpeakingStatusInput,
+  assessment?: AssessmentEvaluationCapture
+) {
+  input.execution.signal?.throwIfAborted();
+  const owner = await input.execution.authorize(database);
+  if (owner.userId !== input.execution.userId) throw new AssessmentFenceConflict();
+  const classes = await database.$queryRaw<{ id: string }[]>`
+    SELECT c.id FROM "CourseClass" c JOIN "Course" o ON o.id = c."courseId"
+    WHERE c.id = ${input.classId} AND o."userId" = ${owner.userId}
+    FOR UPDATE OF c`;
+  if (!classes.length) throw new AssessmentFenceConflict();
+  const assessments = await database.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "ClassAssessment"
+    WHERE id = ${input.assessmentId} AND "classId" = ${input.classId}
+      AND "userId" = ${owner.userId}
+    FOR UPDATE`;
+  if (!assessments.length) throw new AssessmentFenceConflict();
+  const captured = await captureAssessmentSpeakingTask(database, input, assessment);
   const actor = await input.execution.authorize(database);
   const task = captured.task;
   if (actor.userId !== input.execution.userId || actor.userId !== task.userId)
@@ -103,12 +129,12 @@ export async function readAssessmentSpeakingStatus(
     const verified = await verifyCompletedAssessmentSpeaking(
       database,
       identity,
-      input.execution.signal
+      input.execution.signal,
+      assessment
     );
-    return {
-      status: verified?.record.complete ? ('COMPLETED' as const) : ('UNRESOLVED' as const),
-      requestId: recording.id,
-    };
+    return verified?.record.complete
+      ? { status: 'COMPLETED' as const, requestId: recording.id, verified }
+      : { status: 'UNRESOLVED' as const, requestId: recording.id };
   }
   if (recording.status === 'PENDING' || recording.status === 'GRADING') {
     const grant = await learningPreparationGrant(
@@ -128,7 +154,8 @@ export async function readAssessmentSpeakingStatus(
 export async function verifyCompletedAssessmentSpeaking(
   database: Prisma.TransactionClient,
   identity: { operationId: string; fingerprint: string },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  assessment?: AssessmentEvaluationCapture
 ) {
   signal?.throwIfAborted();
   const record = await sottoJobOutbox(database).read(identity.operationId);
@@ -166,12 +193,16 @@ export async function verifyCompletedAssessmentSpeaking(
       return { userId: input.userId };
     },
   };
-  const task = await captureAssessmentSpeakingTask(database, {
-    classId: input.classId,
-    assessmentId: input.assessmentId,
-    promptId: input.promptId,
-    execution,
-  });
+  const task = await captureAssessmentSpeakingTask(
+    database,
+    {
+      classId: input.classId,
+      assessmentId: input.assessmentId,
+      promptId: input.promptId,
+      execution,
+    },
+    assessment
+  );
   if (
     task.speakingPolicy !== input.speakingPolicy ||
     assessmentSpeakingTaskDigest(task.task) !== input.taskDigest ||

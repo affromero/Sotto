@@ -172,9 +172,11 @@ struct SettingsView: View {
                             )
                             .clipShape(Circle())
                             .overlay(Circle().stroke(SottoTheme.line))
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(slug)
+                    .accessibilityAddTraits(account.image == "/avatars/\(slug).png" ? .isSelected : [])
                 }
             }
         }

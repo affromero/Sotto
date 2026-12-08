@@ -11,8 +11,10 @@ import fm.sotto.app.ui.*
     Text("ROUND ${header.order + 1} · ${header.targetLang.uppercase()} · ${header.level} · ${header.role.name.humanize()}",
         style = MaterialTheme.typography.labelLarge)
     Text(header.prompt, style = MaterialTheme.typography.headlineMedium)
-    Text(header.instruction)
-    Text(header.guidance, style = MaterialTheme.typography.bodyMedium)
+    if (round.content !is Mission || header.phase != Phase.FINISHED) {
+        Text(header.instruction)
+        Text(header.guidance, style = MaterialTheme.typography.bodyMedium)
+    }
     when (val content = round.content) {
         is Prediction -> PredictionGame(coordinator, state, room, round, content, ready)
         is Describe -> DescribeGame(coordinator, state, room, round, content, ready)
@@ -77,7 +79,7 @@ import fm.sotto.app.ui.*
     Text(value.ownObjective)
     value.otherObjective?.let { Text("Your partner's mission: $it") }
     value.twist?.let { Text("A twist: $it", style = MaterialTheme.typography.titleLarge) }
-    Text("${value.remainingMessages} messages left together")
+    if (round.header.phase == Phase.EXCHANGE) Text("${value.remainingMessages} messages left together")
     value.messages.forEach { message ->
         Text("${if (message.seat == room.ownSeat) "You" else "Partner"}: ${message.text}")
     }

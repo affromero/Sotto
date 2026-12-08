@@ -109,13 +109,14 @@ try {
     DIRECT_DATABASE_URL: db.toString(),
     REDIS_URL: `redis://127.0.0.1:${redisPort}/0`,
     SELF_HOSTED: 'true',
-    NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${port}`,
+    NEXT_PUBLIC_APP_URL: `http://${process.env.SOTTO_TEST_PASSKEYS === '1' ? 'localhost' : '127.0.0.1'}:${port}`,
     BYOK_ENCRYPTION_KEY: '1'.repeat(64),
     SIDEDOOR_EXECUTION_DIR: join(directory, 'executions'),
     SIDEDOOR_PASSWORD_ORIGINS: '[]',
     SIDEDOOR_TRUSTED_PROXY: 'false',
     SOTTO_BROWSER_DIRECTORY: directory,
     SOTTO_BROWSER_PROVIDER: provider.url,
+    GOOGLE_GEMINI_BASE_URL: provider.url,
     SOTTO_BROWSER_PORT: String(port),
   };
   await command(
@@ -135,7 +136,7 @@ try {
       ...env,
       WORKER_PROFILE: 'all',
       WORKER_QUEUES:
-        'audio-generation,audio-stitching,learning-writing,speaking-grading,vocabulary-index,vocabulary-audio,material-finalization,material-extraction,interactions',
+        'audio-generation,audio-stitching,class-preparation,learning-writing,speaking-grading,vocabulary-index,vocabulary-audio,material-finalization,material-extraction,material-analysis,interactions,practice-preparation,placement-generation',
     },
     stdio: 'inherit',
     detached: true,

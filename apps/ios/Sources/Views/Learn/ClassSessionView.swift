@@ -77,6 +77,10 @@ struct ClassSessionView: View {
                 classContent
                     .padding(layout == .compact ? 16 : 28)
                     .frame(maxWidth: 980, alignment: .leading)
+                    .background {
+                        WorkbookPencilScrollPolicy(enabled: model.pencilWorkbook && layout.supportsHandwriting)
+                            .allowsHitTesting(false)
+                    }
                     .id("class-content")
             }
             .onChange(of: selectedStage) { _, _ in scroll.scrollTo("class-content", anchor: .top) }
@@ -174,10 +178,6 @@ struct ClassSessionView: View {
         VStack(alignment: .leading, spacing: 26) {
             stageNavigation
             LearningSaveFailureView(progress: progress)
-            if model.pencilWorkbook && layout.supportsHandwriting {
-                Text("Write or mark your answers on each white exercise page with Apple Pencil. Use a finger to scroll. Tap Read my marks, check the interpretation, then Use reviewed answer. Record speaking below and tap Submit at the end for class feedback.")
-                    .font(.callout).foregroundStyle(SottoTheme.muted)
-            }
             pencilReviewStatus
             if let scope = prerequisiteScope {
                 ClassPrerequisiteView(detail: currentClass, scope: scope, saved: $prerequisite)
@@ -222,6 +222,11 @@ struct ClassSessionView: View {
                 ClassFeedbackClinicBlock(classDetail: currentClass, result: model.classResult)
                 workbookSubmissionFooter
             } else if let section = orderedSections.first(where: { $0.id == selectedStage }) {
+                if model.pencilWorkbook && layout.supportsHandwriting &&
+                    (!section.questions.isEmpty || !section.writingPrompts.isEmpty) {
+                    Text("Draw on the white page with Apple Pencil. Scroll with a finger. Tap Read my marks, check the result, then tap Use reviewed answer.")
+                        .font(.callout).foregroundStyle(SottoTheme.muted)
+                }
                 DisclosureGroup("Lesson notes") {
                     if let teaching = currentClass.teaching {
                         ClassTeachingView(classId: currentClass.id, teaching: teaching, intro: currentClass.intro, prerequisite: currentPrerequisite, lessonHelpRevision: currentClass.lessonHelpRevision, onSelectionHelp: openSelectionHelp)
@@ -368,7 +373,11 @@ struct ClassSessionView: View {
                 await model.openWorkbookPDF(for: classId)
             }
         } label: {
-            Label(model.pencilWorkbook ? "Class view" : "Workbook", systemImage: "pencil.and.scribble")
+            if layout.supportsHandwriting {
+                Text(model.pencilWorkbook ? "Class view" : "Workbook")
+            } else {
+                Label("Workbook", systemImage: "doc")
+            }
         }
 
         if layout.supportsHandwriting {

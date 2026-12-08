@@ -141,8 +141,8 @@ final class LiveTranslateTests: XCTestCase {
 
     private func token(
         value: String = "auth_tokens/abc123",
-        model: String = "gemini-live-2.5-flash-preview",
-        apiVersion: String = "v1alpha"
+        model: String = "gemini-4-live-translate",
+        apiVersion: String = "v1beta"
     ) -> LiveTranslateSession.Token {
         LiveTranslateSession.Token(
             token: value,
@@ -161,6 +161,7 @@ final class LiveTranslateTests: XCTestCase {
         let url = try XCTUnwrap(LiveTranslateSession.endpoint(for: token()))
 
         XCTAssertTrue(url.absoluteString.contains("BidiGenerateContentConstrained"))
+        XCTAssertTrue(url.path.contains("google.ai.generativelanguage.v1beta."))
         XCTAssertTrue(url.absoluteString.contains("access_token=auth_tokens/abc123"))
         XCTAssertFalse(url.absoluteString.contains("key=auth_tokens"))
         XCTAssertEqual(url.scheme, "wss")
@@ -181,8 +182,8 @@ final class LiveTranslateTests: XCTestCase {
 
     func testBareModelIdsAreQualified() {
         XCTAssertEqual(
-            LiveTranslateSession.qualifiedModel("gemini-live-2.5-flash-preview"),
-            "models/gemini-live-2.5-flash-preview"
+            LiveTranslateSession.qualifiedModel("gemini-4-live-translate"),
+            "models/gemini-4-live-translate"
         )
         XCTAssertEqual(LiveTranslateSession.qualifiedModel("models/x"), "models/x")
         XCTAssertEqual(LiveTranslateSession.qualifiedModel("tunedModels/y"), "tunedModels/y")
@@ -196,7 +197,7 @@ final class LiveTranslateTests: XCTestCase {
         let generation = try XCTUnwrap(setup["generationConfig"] as? [String: Any])
         let translation = try XCTUnwrap(generation["translationConfig"] as? [String: Any])
 
-        XCTAssertEqual(setup["model"] as? String, "models/gemini-live-2.5-flash-preview")
+        XCTAssertEqual(setup["model"] as? String, "models/gemini-4-live-translate")
         XCTAssertEqual(generation["responseModalities"] as? [String], ["AUDIO"])
         XCTAssertEqual(translation["targetLanguageCode"] as? String, "de")
         XCTAssertNotNil(setup["inputAudioTranscription"])

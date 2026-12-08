@@ -2,6 +2,7 @@ import SwiftUI
 
 struct VocabularyStudyView: View {
     @EnvironmentObject private var model: SottoAppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var progress: LearningProgressStore
     @Binding var blocksDismissal: Bool
     @Binding var draftDurable: Bool
@@ -16,6 +17,7 @@ struct VocabularyStudyView: View {
     @State private var recoveredDrafts = false
     @State private var savedServerDrafts: [String: String] = [:]
     @State private var draftStorageFailed = false
+    @GestureState private var swipeOffset: CGFloat = 0
 
     private var session: SottoPracticeStart {
         model.practiceStart?.sessionId == start.sessionId ? (model.practiceStart ?? start) : start
@@ -23,6 +25,9 @@ struct VocabularyStudyView: View {
     private var mode: SottoVocabularyMode? { SottoVocabularyMode(rawValue: session.mode ?? "") }
     private var cards: [SottoVocabularyCard] { session.cards ?? [] }
     private var actionScope: String { "action/\(start.courseId ?? "")/\(start.sessionId)" }
+    private var canRate: Bool {
+        session.selfRatingSupported == true && !busy && pending == nil && !recoveredDrafts && !draftStorageFailed
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -93,31 +98,20 @@ struct VocabularyStudyView: View {
                                 .disabled(busy || pending != nil || recoveredDrafts || draftStorageFailed || (drafts[card.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                         if mode == .flashcards {
-                            Text("Swipe here: left to keep learning, right if you know it.")
+                            Text("Swipe the card left if you’re still learning or right if you know it.")
                                 .font(.callout).foregroundStyle(SottoTheme.muted)
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                                .background(SottoTheme.primary.opacity(0.06))
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .contentShape(Rectangle())
-                                .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { gesture in
-                                    guard session.selfRatingSupported == true, !busy, pending == nil,
-                                          !recoveredDrafts, !draftStorageFailed,
-                                          abs(gesture.translation.width) >= 80,
-                                          abs(gesture.translation.width) > abs(gesture.translation.height) * 1.5 else { return }
-                                    Task { await act("RATE", card: card, rating: gesture.translation.width > 0 ? "KNOWN" : "UNKNOWN") }
-                                })
                             SottoAdaptiveStack(spacing: 8) {
                                 Button("Still learning") { Task { await act("RATE", card: card, rating: "UNKNOWN") } }
                                     .buttonStyle(.bordered).tint(SottoTheme.primary).controlSize(.large)
                                 Button("Know it") { Task { await act("RATE", card: card, rating: "KNOWN") } }
                                     .buttonStyle(.borderedProminent).tint(SottoTheme.primary).controlSize(.large)
                             }
-                            .disabled(busy || pending != nil || recoveredDrafts || draftStorageFailed || session.selfRatingSupported != true)
+                            .disabled(!canRate)
                             Button { Task { await act("RATE", card: card, rating: "UNKNOWN") } } label: {
                                 Text("Reveal meaning").frame(maxWidth: .infinity)
                             }
                                 .buttonStyle(.bordered).tint(SottoTheme.primary).controlSize(.large)
-                                .disabled(busy || pending != nil || recoveredDrafts || draftStorageFailed || session.selfRatingSupported != true)
+                                .disabled(!canRate)
                             Text("Revealing the meaning counts as still learning.")
                                 .font(.caption).foregroundStyle(SottoTheme.muted)
                             if session.selfRatingSupported != true {
@@ -135,7 +129,16 @@ struct VocabularyStudyView: View {
                 .padding(24)
                 .background(SottoTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(SottoTheme.line))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(swipeOffset == 0 ? SottoTheme.line : swipeOffset > 0 ? SottoTheme.primary : SottoTheme.rose,
+                            lineWidth: swipeOffset == 0 ? 1 : 2)
+                        .allowsHitTesting(false)
+                }
+                .offset(x: reduceMotion ? 0 : swipeOffset)
+                .contentShape(Rectangle())
+                .simultaneousGesture(cardSwipe(card),
+                    including: mode == .flashcards && card.feedback == nil && canRate ? .all : .subviews)
             } else {
                 Text("This vocabulary session could not be read. Reopen it to try again.")
             }
@@ -190,6 +193,22 @@ struct VocabularyStudyView: View {
         }
     }
 
+    private func cardSwipe(_ card: SottoVocabularyCard) -> some Gesture {
+        DragGesture(minimumDistance: 16, coordinateSpace: .global)
+            .updating($swipeOffset) { gesture, offset, _ in
+                let distance = gesture.translation.width
+                guard abs(distance) > abs(gesture.translation.height) * 1.5 else { offset = 0; return }
+                offset = max(-16, min(16, distance * 0.16))
+            }
+            .onEnded { gesture in
+                let distance = gesture.translation.width
+                guard canRate, cards.indices.contains(index), cards[index].id == card.id,
+                      cards[index].feedback == nil, abs(distance) >= 80,
+                      abs(distance) > abs(gesture.translation.height) * 1.5 else { return }
+                Task { await act("RATE", card: card, rating: distance > 0 ? "KNOWN" : "UNKNOWN") }
+            }
+    }
+
     private func saveDrafts() {
         guard mode != .flashcards, let client = model.makeClient() else { return }
         do {
@@ -226,7 +245,7 @@ struct VocabularyStudyView: View {
     }
 
     private func act(_ action: String, card: SottoVocabularyCard, rating: String? = nil) async {
-        guard !recoveredDrafts, !draftStorageFailed else { return }
+        guard !busy, !recoveredDrafts, !draftStorageFailed else { return }
         guard let client = model.makeClient() else { error = "Pair this device to continue."; return }
         busy = true
         defer { busy = false }

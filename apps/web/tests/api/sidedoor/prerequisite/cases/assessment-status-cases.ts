@@ -195,7 +195,12 @@ export function registerAssessmentStatusCases(getContext: () => AssessmentStatus
     const job = await runtime.interactionQueue.getJob(assessments[0]!.generationOperationId!);
     expect(job?.name).toBe('interactions.v6');
     await job!.remove();
-    const reloaded = classAssessmentStatusSchema.parse(await (await read()).json());
+    const reloaded = await instance.database.$transaction(async (database) => {
+      await database.$queryRaw`SELECT id FROM "CourseClass" WHERE id = ${classId} FOR UPDATE`;
+      const response = await read();
+      expect(response.status).toBe(200);
+      return classAssessmentStatusSchema.parse(await response.json());
+    });
     expect(reloaded.status).toBe('PENDING');
     if (reloaded.status !== 'PENDING') throw new Error('Expected pending assessment');
     expect(

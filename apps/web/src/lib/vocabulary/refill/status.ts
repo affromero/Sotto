@@ -127,13 +127,12 @@ export async function readVocabularyRefillStatus(
   }
   if (unseen > 0)
     return { source, row, response: { status: 'NOT_NEEDED' as const, canRetry: false } };
-  const generation = (row?.generation ?? 0) + 1;
-  const next = await readVocabularyRefillSource(database, courseId, userId, generation);
+  const { generation, sourceHash } = source.context;
   const request = {
     operationId: vocabularyRefillOperationId(courseId, generation),
     generation,
     triggerSessionId: sessionId,
-    sourceHash: next.context.sourceHash,
+    sourceHash,
   };
   if (row?.status === 'FAILED') {
     const record = await sottoJobOutbox(database).read(row.operationId);
@@ -150,7 +149,7 @@ export async function readVocabularyRefillStatus(
     );
     const canRetry = outcome?.status === 'FAILED' && !outcome.uncertain && !blocked;
     return {
-      source: next,
+      source,
       row,
       response: {
         status: 'FAILED' as const,
@@ -163,7 +162,7 @@ export async function readVocabularyRefillStatus(
     };
   }
   return {
-    source: next,
+    source,
     row,
     response: { status: 'AVAILABLE' as const, canRetry: false, request },
   };

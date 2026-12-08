@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import styles from './Modal.module.css';
 
@@ -14,6 +14,7 @@ interface ModalProps {
 
 export function Modal({ isOpen, onClose, title, children, size = 'medium' }: ModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (isOpen) {
@@ -40,10 +41,17 @@ export function Modal({ isOpen, onClose, title, children, size = 'medium' }: Mod
       ref={overlayRef}
       onClick={(e) => e.target === overlayRef.current && onClose()}
     >
-      <div className={`${styles.modal} ${styles[size]}`} role="dialog" aria-modal="true">
+      <div
+        className={`${styles.modal} ${styles[size]}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+      >
         {title && (
           <div className={styles.header}>
-            <h2 className={styles.title}>{title}</h2>
+            <h2 id={titleId} className={styles.title}>
+              {title}
+            </h2>
             <button className={styles.closeBtn} onClick={onClose} aria-label="Close">
               <X size={20} />
             </button>

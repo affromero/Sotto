@@ -36,7 +36,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sotto uses the microphone for speaking practice and live translation. Recordings are processed by your server's speech providers, and live audio is sent to Google Gemini after you agree.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sotto connects to your self-hosted server on your local network when you pair this device.</string>
+	<string>Sotto connects to your self-hosted server on your local network to pair this device and sync your courses.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

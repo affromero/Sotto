@@ -33,7 +33,26 @@ describe('new vocabulary', () => {
     });
   });
 
-  it('does not reopen practice after leaving during continuation', async () => {
+  it('shows server guidance when refill admission conflicts with saved words', async () => {
+    const request = {
+      operationId: id,
+      generation: 1,
+      triggerSessionId: null,
+      sourceHash: 'a'.repeat(64),
+    };
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ status: 'AVAILABLE', canRetry: false, request })
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: 'The saved words changed. Open the dictionary.' }, { status: 409 })
+    );
+    render(<VocabularyRefill courseId="course" profileId="learner" onContinue={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The saved words changed. Open the dictionary.'
+    );
+  });
+
+  it.each(['leave', 'switch session'])('discards a pending continuation on %s', async (action) => {
     let resolve: (response: Response) => void = () => {};
     fetchMock.mockResolvedValueOnce(Response.json(ready));
     fetchMock.mockImplementationOnce(
@@ -48,7 +67,19 @@ describe('new vocabulary', () => {
       <VocabularyRefill courseId="course" profileId="learner" onContinue={onContinue} />
     );
     await user.click(await screen.findByRole('button', { name: 'Continue with new words' }));
-    view.unmount();
+    if (action === 'leave') view.unmount();
+    else {
+      fetchMock.mockResolvedValueOnce(Response.json({ status: 'NOT_NEEDED', canRetry: false }));
+      view.rerender(
+        <VocabularyRefill
+          courseId="course"
+          profileId="learner"
+          sessionId="new-session"
+          onContinue={onContinue}
+        />
+      );
+      expect(screen.queryByRole('button', { name: 'Continue with new words' })).toBeNull();
+    }
     await act(async () => {
       resolve(
         Response.json({

@@ -153,6 +153,9 @@ struct AdminOverviewView: View {
                             } label: {
                                 Text(revoking == key.id ? "Revoking" : "Revoke")
                                     .font(.caption.bold())
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 10)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(.red)

@@ -50,26 +50,27 @@ export function captureClassQuizRetry(
     section.passThreshold > 1
   )
     throw new PreparationConflictError('This section is not available for a new quiz attempt.');
-  const parsed = z.record(z.string(), z.number().int().nonnegative()).safeParse(cls.learnerAnswers);
+  const parsed = z.record(z.string(), z.unknown()).safeParse(cls.learnerAnswers);
   const answers = parsed.success ? parsed.data : {};
+  const answerIndex = z.number().int().nonnegative();
   const missedQuestions: QuizRetryContext['missedQuestions'] = [];
   let correct = 0;
   for (const question of section.questions) {
-    const selected = answers[question.id];
+    const selected = answerIndex.safeParse(answers[question.id]);
     const options = z.array(z.string().min(1)).min(2).max(4).safeParse(question.options);
     if (
       !options.success ||
-      selected === undefined ||
-      selected >= options.data.length ||
+      !selected.success ||
+      selected.data >= options.data.length ||
       question.correctIndex < 0 ||
       question.correctIndex >= options.data.length
     )
       throw new PreparationConflictError('Finish and save every answer before retrying.');
-    if (selected === question.correctIndex) correct++;
+    if (selected.data === question.correctIndex) correct++;
     else
       missedQuestions.push({
         question: question.question,
-        selectedAnswer: options.data[selected],
+        selectedAnswer: options.data[selected.data],
         explanation: question.explanation,
       });
   }

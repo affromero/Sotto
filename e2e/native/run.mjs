@@ -134,12 +134,15 @@ export async function runNativeMatrix(root, env) {
     });
     host.link(guest);
     guest.link(host);
-    const android = track(startAndroid(adb, serial, host.url, directory, 'android-ios-host'));
-    const invitation = await checked(host.wait('invitation'), android);
-    guest.configure({ invitation: invitation.invitation, roomId: invitation.roomId });
+    // Let XCTest install and launch while Android prepares the real invitation.
     const ios = track(await startIOS(prepared, guest.url, device, directory, 'android-ios-guest'));
+    const android = track(startAndroid(adb, serial, host.url, directory, 'android-ios-host'));
+    const invitation = await checked(checked(host.wait('invitation'), android), ios);
+    guest.configure({ invitation: invitation.invitation, roomId: invitation.roomId });
+    // Both clients must finish admission, six rounds, notebook checks and the rematch.
+    const completionTimeout = 8 * 60_000;
     await Promise.race([
-      Promise.all([host.wait('done'), guest.wait('done')]),
+      Promise.all([host.wait('done', completionTimeout), guest.wait('done', completionTimeout)]),
       android.completion.then(() => {
         assert.ok(host.events.some((event) => event.type === 'done'));
       }),

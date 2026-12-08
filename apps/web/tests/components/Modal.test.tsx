@@ -33,7 +33,7 @@ describe('Modal', () => {
     expect(screen.getByText('Modal content')).toBeInTheDocument();
   });
 
-  it('renders title when provided', () => {
+  it('uses the visible title as the dialog name', () => {
     render(
       <Modal isOpen={true} onClose={vi.fn()} title="Test Title">
         <p>Content</p>
@@ -41,6 +41,7 @@ describe('Modal', () => {
     );
     expect(screen.getByText('Test Title')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Test Title' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Test Title' })).toBeInTheDocument();
   });
 
   it('renders close button when title is provided', () => {

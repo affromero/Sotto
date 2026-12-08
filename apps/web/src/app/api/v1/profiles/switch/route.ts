@@ -13,8 +13,10 @@ export async function POST(request: NextRequest) {
   return accessOperation(request, browser, async () => {
     const parsed = switchProfileSchema.safeParse(await readAccessJson(request));
     if (!parsed.success) return errorResponse(parsed.error.flatten(), 400);
-    const target = await sottoTransaction(prismaUnfiltered, (database) =>
-      selectSottoProfile(database, request, parsed.data.profileId)
+    const target = await sottoTransaction(
+      prismaUnfiltered,
+      (database) => selectSottoProfile(database, request, parsed.data.profileId),
+      { signal: request.signal }
     );
     if (!target) return errorResponse('Profile not found', 404);
     const response = NextResponse.json({ ok: true, profileId: target.id });
@@ -32,8 +34,10 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   return accessOperation(request, !request.headers.has('authorization'), async () => {
-    await sottoTransaction(prismaUnfiltered, (database) =>
-      selectSottoProfile(database, request, null)
+    await sottoTransaction(
+      prismaUnfiltered,
+      (database) => selectSottoProfile(database, request, null),
+      { signal: request.signal }
     );
     const response = NextResponse.json({ ok: true });
     response.cookies.delete('sotto_profile');

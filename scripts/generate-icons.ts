@@ -94,6 +94,17 @@ async function generatePngIcon(size: number, filename: string): Promise<void> {
   log(`Generated ${filename} (${size}x${size})`);
 }
 
+async function generateOpaqueIcon(size: number, filename: string, markScale = 1): Promise<void> {
+  const markSize = Math.round(size * markScale);
+  await sharp(IOS_ICON_BACKGROUND)
+    .resize(size, size)
+    .composite([{ input: await renderPng(markSize), gravity: 'centre' }])
+    .removeAlpha()
+    .png()
+    .toFile(join(OUTPUT_DIR, filename));
+  log(`Generated ${filename} (${size}x${size}, opaque)`);
+}
+
 async function generateIosIcon(size: number): Promise<void> {
   const filename = `sotto-icon-${size}.png`;
   await sharp(IOS_ICON_BACKGROUND)
@@ -113,7 +124,8 @@ async function main() {
 
   await generatePngIcon(192, 'icon-192.png');
   await generatePngIcon(512, 'icon-512.png');
-  await generatePngIcon(180, 'apple-touch-icon.png');
+  await generateOpaqueIcon(512, 'icon-512-maskable.png', 0.72);
+  await generateOpaqueIcon(180, 'apple-touch-icon.png');
 
   const favicon = createIco([
     { size: 16, data: await renderPng(16) },

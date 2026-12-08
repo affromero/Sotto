@@ -48,13 +48,33 @@ describe('response schemas accept representative payloads', () => {
             currentLevel: 'A1',
             startLevel: 'A1',
             placementSource: 'TEST',
+            pedagogy: 'BALANCED',
             activeClassId: null,
             curriculum: { title: 'Spanish for English speakers' },
             placement: { level: 'A1', createdAt: '2026-06-13T00:00:00.000Z' },
+            classes: [
+              {
+                id: 'class-1',
+                order: 1,
+                status: 'SUBMITTED',
+                attempt: 1,
+                sourceTitle: null,
+                createdAt: '2026-06-13T00:00:00.000Z',
+                submittedAt: '2026-06-13T00:00:00.000Z',
+                passedAt: null,
+                failedAt: null,
+                lesson: { title: 'Greetings', level: 'A1' },
+                submission: {
+                  overallScore: null,
+                  passed: null,
+                  submittedAt: '2026-06-13T00:00:00.000Z',
+                },
+              },
+            ],
           },
         ],
       })
-    ).toBeTruthy();
+    ).toMatchObject({ courses: [{ pedagogy: 'BALANCED', classes: [{ status: 'SUBMITTED' }] }] });
   });
 
   it('practice overview', () => {

@@ -341,10 +341,10 @@
     grid-column: 1 / -1;
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 6px;
     max-width: 100%;
     min-width: 0;
-    overflow-x: auto;
   }
   .cnavItem {
     display: flex;

@@ -121,6 +121,8 @@ export function SettingsForm({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState('');
   const [emailNotifications, setEmailNotifications] = useState(initialEmailNotifications);
   const [pushNotifications, setPushNotifications] = useState(initialPushNotifications);
   const [showAgentUsageStatus, setShowAgentUsageStatus] = useState(initialShowAgentUsageStatus);
@@ -251,11 +253,27 @@ export function SettingsForm({
   };
 
   const handleDeleteAccount = async () => {
-    const response = await fetch('/api/v1/users/me', {
-      method: 'DELETE',
-    });
-    if (response.ok) {
-      router.push('/');
+    if (deletingAccount) return;
+    setDeletingAccount(true);
+    setDeleteAccountError('');
+    try {
+      const response = await fetch('/api/v1/users/me', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE' }),
+      });
+      if (!response.ok) {
+        const result = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        throw new Error(
+          typeof result?.error === 'string' ? result.error : 'Could not delete your account.'
+        );
+      }
+      window.location.replace('/');
+    } catch (error) {
+      setDeleteAccountError(
+        error instanceof Error ? error.message : 'Could not delete your account.'
+      );
+      setDeletingAccount(false);
     }
   };
 
@@ -820,16 +838,28 @@ export function SettingsForm({
         ) : (
           <div className={styles.deleteConfirm}>
             <p className={styles.confirmText}>
-              Are you sure? This will delete all your lessons, data, and cannot be reversed.
+              Your courses, lessons, and progress will be deleted.
             </p>
             <div className={styles.confirmActions}>
-              <Button variant="danger" onClick={handleDeleteAccount}>
+              <Button variant="danger" onClick={handleDeleteAccount} loading={deletingAccount}>
                 Yes, Delete My Account
               </Button>
-              <Button variant="ghost" onClick={() => setShowDeleteConfirm(false)}>
+              <Button
+                variant="ghost"
+                disabled={deletingAccount}
+                onClick={() => {
+                  setDeleteAccountError('');
+                  setShowDeleteConfirm(false);
+                }}
+              >
                 Cancel
               </Button>
             </div>
+            {deleteAccountError && (
+              <p className={styles.errorText} role="alert">
+                {deleteAccountError}
+              </p>
+            )}
           </div>
         )}
       </section>
