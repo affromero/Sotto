@@ -49,13 +49,17 @@ final class PlayInvitationUITests: XCTestCase {
         let name = app.textFields["play.newName"]
         XCTAssertTrue(name.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(cameraAlert.exists)
-        XCTAssertFalse(name.isEnabled, "The proposed name stays local until conduct is accepted.")
-        try tap("play.conductConsent", type: .switch, app: app)
-        XCTAssertEqual(app.switches["play.conductConsent"].value as? String, "1")
-        XCTAssertTrue(name.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
-        try fill("play.newName", value: "Native Sam", app: app)
         let preview = app.staticTexts["Alex invited you to a little of everything."]
         XCTAssertTrue(preview.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(name.isEnabled, "The proposed name stays local until conduct is accepted.")
+        let conductSwitch = app.switches["play.conductConsent"]
+        try tap("play.conductConsent", type: .switch, app: app)
+        let conductAccepted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: conductSwitch
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [conductAccepted], timeout: 10), .completed, app.debugDescription)
+        XCTAssertTrue(name.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
+        try fill("play.newName", value: "Native Sam", app: app)
         let previewReads = server.requests.filter { $0.hasPrefix("GET /api/v1/play/invitations?") }.count
         try tap("Play menu", app: app)
         let joinMenuItem = app.buttons["Join a game"]
@@ -69,7 +73,6 @@ final class PlayInvitationUITests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(name.value as? String, "Native Sam")
         XCTAssertTrue(name.isEnabled)
-        app.swipeUp()
         let consent = app.switches["Create my learner profile on this server"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5))
         let join = app.buttons["Ask to join as a new learner"]
@@ -213,6 +216,16 @@ final class PlayInvitationUITests: XCTestCase {
                         throw InteractionFailure.invisibleButton(title)
                     }
                     control.tap()
+                    if type == .switch, named.value as? String != "1" {
+                        let toggled = XCTNSPredicateExpectation(
+                            predicate: NSPredicate(format: "value == %@", "1"), object: named
+                        )
+                        if XCTWaiter.wait(for: [toggled], timeout: 1) != .completed {
+                            let start = control.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+                            let end = control.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+                            start.press(forDuration: 0.05, thenDragTo: end)
+                        }
+                    }
                     return
                 }
                 let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))

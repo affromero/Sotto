@@ -1,3 +1,7 @@
-Dark mode now uses readable colors throughout the app, including class content, forms, buttons, and pairing instructions. Workbook pages stay white with visible Pencil ink.
+Study vocabulary directly on iPhone and iPad with swipeable flashcards, recall practice, pronunciation audio, a searchable dictionary, and word refill.
 
-Improved layouts for iPhone, iPad, narrow windows, and larger text. Lesson text uses your current text size when opened. Class labels, practice actions, profile controls, and pairing forms have more room and remain reachable when the keyboard is open.
+Classes now open with clearer teaching layouts, illustrations, sentence corrections, worked examples, and language help. Listening shows speaker avatars, transcripts, and separate replay for every turn. Track class preparation progress and retry or remove failed classes.
+
+Practice together with partner games. Invite someone by code, link, or QR to play prediction cards, describe and guess challenges, and secret missions, with a private phrase notebook and safety controls.
+
+Follow a learning map, review beginner prerequisites, and practice from uploaded course materials. On iPad, Apple Pencil workbook input stays responsive while finger scrolling works alongside it. Pairing requests camera access only when you tap Open camera, and local network issues link directly to iOS Settings. Requires an updated Sotto server.
