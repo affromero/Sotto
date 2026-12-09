@@ -295,3 +295,79 @@ class ReviewImageSupersessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires-forward-recovery'):
             require_pre_sql(replacement)
         self.held.verify_marker(self.marker)
+
+    def test_admits_additive_supersession_and_rejects_non_append_migrations(
+        self,
+    ) -> None:
+        base_path = 'apps/web/prisma/migrations/20261108000000_base/migration.sql'
+        added_path = 'apps/web/prisma/migrations/20261205010000_added/migration.sql'
+        earlier_path = 'apps/web/prisma/migrations/20261101000000_old/migration.sql'
+        self.sql = {base_path: 'a' * 64}
+        held = Attempt.create(
+            self.root, 'held-additive',
+            {**self.manifest('a', 'b'), 'retainedRejectedAssessmentFailure': self.rejected},
+            'c' * 64,
+        )
+        for phase in PHASES[1:PHASES.index('EGRESS_GUARDED') + 1]:
+            held.advance(phase)
+        held.unresolved('workload-failed')
+        marker = self.root / 'unresolved-additive.json'
+        held.install_marker(marker)
+        binding = {**private_json(marker), 'stateSha256': checksum(held.state())}
+        retained: dict[str, str] = {}
+        for name in RETAINED_FILES:
+            path = held.directory / name
+            content: dict[str, object] = {'evidence': name}
+            if name == 'settled-rejected-delivery-result.json':
+                content = {**self.rejected, 'completed': True}
+            atomic_json(path, content)
+            retained[name] = file_sha(path)
+
+        def make_additive(
+            name: str, migrations: dict[str, str], *, runtime_only: bool = False,
+        ) -> tuple[HostOperations, dict[str, object]]:
+            manifest = self.manifest('c', 'd')
+            if not runtime_only:
+                manifest.pop('runtimeOnly')
+            manifest['stages'] = [{
+                'receipt': manifest['finalWorker'], 'migrations': migrations,
+            }]
+            attempt = Attempt.create(self.root, name, {
+                **manifest, 'supersedes': binding,
+                'supersessionHistorySha256': checksum(retained),
+                'supersessionHeldSource': 'e' * 40,
+                'supersessionCourse': self.cancelled,
+                'retainedSettledInteractionFailures': [{**self.rejected, 'version': 6}],
+            }, 'd' * 64)
+            return HostOperations(attempt, self.lock), {
+                'version': 1, 'source': manifest['source'],
+                'attemptDirectory': str(attempt.directory),
+                'manifestSha256': attempt.manifest_hash,
+                'evidenceSha256': attempt.evidence_hash,
+                'held': binding, 'heldSource': 'e' * 40,
+                'retainedFiles': retained,
+            }
+
+        prefix = 'scripts.deploy.review.runtime.recovery.supersession.'
+        valid, auth = make_additive(
+            'valid-add', {base_path: 'a' * 64, added_path: 'b' * 64},
+        )
+        with patch(prefix + 'read_authorization', return_value=auth):
+            admitted = admit_supersession(valid)
+            assert admitted is not None
+            self.assertEqual(admitted.attempt.directory, held.directory)
+
+        for label, migrations, rt_only in (
+            ('unchanged-without-runtime-only', {base_path: 'a' * 64}, False),
+            ('added-with-runtime-only', {base_path: 'a' * 64, added_path: 'b' * 64}, True),
+            ('modified-base', {base_path: 'f' * 64, added_path: 'b' * 64}, False),
+            ('out-of-order', {base_path: 'a' * 64, earlier_path: 'b' * 64}, False),
+            ('extra-non-sql', {
+                base_path: 'a' * 64, added_path: 'b' * 64, 'README.md': 'c' * 64,
+            }, False),
+        ):
+            ops, bad_auth = make_additive(label, migrations, runtime_only=rt_only)
+            with (self.subTest(case=label),
+                  patch(prefix + 'read_authorization', return_value=bad_auth),
+                  self.assertRaisesRegex(ValueError, 'supersession-migrations-changed')):
+                admit_supersession(ops)

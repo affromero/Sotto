@@ -14,9 +14,17 @@ from typing import TYPE_CHECKING
 from scripts.deploy.images.metadata import digest, record, source_sha
 from scripts.deploy.review.build_observer import bounded_bytes
 from scripts.deploy.review.runtime.recovery.workload import RECOVERY_ROOT, file_sha
-from scripts.deploy.review.runtime.release.migrations import migration_inventory
+from scripts.deploy.review.runtime.release.migrations import (
+    migration_inventory,
+    validate_review_stage_change,
+)
 from scripts.deploy.review.state import (
-    Attempt, atomic_json, checksum, private_json, sync_directory,
+    Attempt,
+    atomic_json,
+    checksum,
+    private_json,
+    runtime_only_successor,
+    sync_directory,
 )
 from scripts.deploy.review.topology import PROJECT, rows
 
@@ -125,10 +133,30 @@ def admit_supersession(operations: HostOperations) -> HostOperations | None:
         raise ValueError('supersession-queues-changed')
     stages = rows(manifest['stages'], 'replacement migration stage')
     prior_stages = rows(previous['stages'], 'held migration stage')
-    if (len(stages) != 1 or len(prior_stages) != 1
-            or migration_inventory(stages[0])
-            != migration_inventory(prior_stages[0])):
+    if len(stages) != 1 or len(prior_stages) != 1:
         raise ValueError('supersession-migrations-changed')
+    prior_raw = record(prior_stages[0]['migrations'], 'held migration SQL')
+    cand_raw = record(stages[0]['migrations'], 'replacement migration SQL')
+    prior_inv = migration_inventory(prior_stages[0])
+    cand_inv = migration_inventory(stages[0])
+    if (not prior_inv or len(prior_inv) != len(prior_raw)
+            or len(cand_inv) != len(cand_raw)):
+        raise ValueError('supersession-migrations-changed')
+    if runtime_only_successor(manifest):
+        if cand_inv != prior_inv:
+            raise ValueError('supersession-migrations-changed')
+    else:
+        if not prior_inv.items() < cand_inv.items():
+            raise ValueError('supersession-migrations-changed')
+        added = sorted(cand_inv.keys() - prior_inv.keys())
+        if added[0] <= max(prior_inv):
+            raise ValueError('supersession-migrations-changed')
+        try:
+            validate_review_stage_change(
+                prior_stages[0], stages[0], unchanged=False,
+            )
+        except ValueError as error:
+            raise ValueError('supersession-migrations-changed') from error
     operations.lock.validate()
     current = HostOperations(held, operations.lock)
     current.root = RECOVERY_ROOT / held_source / 'source'

@@ -456,11 +456,15 @@ def prepare_successor_queue_policy(
         operations.settle_pending_helpers()
         verify_retained_network(previous, operations, phase='FINAL_SCHEMA_VERIFIED')
         atomic_json(operations.attempt.directory / 'state.json', {**state, 'status': 'active'})
+    manifest = operations.attempt.manifest()
+    unchanged_queues = (
+        runtime_only_successor(manifest) or 'supersedes' in manifest
+    )
     result = operations.runtime_exchange('prepare-successor-queue-policy', {
         'previousQueues': prior,
         'connectionIdentity': original['connectionIdentity'],
         'policyIntent': retained,
-        **({'unchanged': True} if runtime_only_successor(operations.manifest) else {}),
+        **({'unchanged': True} if unchanged_queues else {}),
     }, predecessor=previous)
     if private_json(path) != result:
         raise ValueError('successor-queue-policy-result-changed')

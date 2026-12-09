@@ -220,12 +220,13 @@ class Attempt:
         held = Attempt(directory)
         held_state = held.state()
         held_manifest = held.manifest()
+        runtime_only_successor(manifest)
         if (
             held_state['phase'] != 'EGRESS_GUARDED'
             or held_state['status'] != 'unresolved'
             or not runtime_only_successor(held_manifest)
             or 'supersedes' in held_manifest
-            or not runtime_only_successor(manifest)
+            or 'predecessor' not in manifest
             or manifest['predecessor'] != held_manifest['predecessor']
             or binding != {
                 **held._marker_binding(), 'stateSha256': checksum(held_state),

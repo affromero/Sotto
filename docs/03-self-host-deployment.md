@@ -500,8 +500,10 @@ that the held supervisor has exited, the replacement acquires the shared
 deployment lock, verifies both held containers, and transfers the marker
 without changing the maintenance route. The controller captures the queue and
 storage state, stops those writers, and verifies a new backup before activation.
-Both new images must share a verified source and preserve the migration hashes
-and queue names. Retain the older image protection record and release evidence.
+Both new images must share a verified source and keep queue names unchanged;
+migrations either match the held inventory (`runtimeOnly: true`) or append
+reviewed published migrations in order. Retain the older image protection
+record and release evidence.
 After the verified idle supervisor exits, import the missing images from the
 replacement controller's verified source:
 

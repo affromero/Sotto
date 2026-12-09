@@ -36,7 +36,9 @@ def observe_retained_inventory(
         if field not in successor.manifest:
             continue
         failure = successor.manifest[field]
-        if (not runtime_only_successor(successor.manifest) or not isinstance(failure, str)
+        if (not (runtime_only_successor(successor.manifest)
+                 or 'supersedes' in successor.manifest)
+                or not isinstance(failure, str)
                 or not re.fullmatch(uuid, failure)):
             raise ValueError(f'exact-retained-{kind}-failure-required')
         failures[f'{kind}Failure'] = failure
@@ -45,6 +47,7 @@ def observe_retained_inventory(
         rejected = record(successor.manifest['retainedRejectedAssessmentFailure'],
                           'rejected assessment evidence')
         if (not runtime_only_successor(successor.manifest)
+                or 'supersedes' in successor.manifest
                 or set(rejected) != {'id', 'assessmentId', 'fingerprint', 'reviewSha256'}):
             raise ValueError('exact-retained-rejected-assessment-failure-required')
         job = rejected['id']
@@ -60,7 +63,9 @@ def observe_retained_inventory(
     if 'retainedSettledInteractionFailures' in successor.manifest:
         settled = rows(successor.manifest['retainedSettledInteractionFailures'],
                        'settled interaction failures')
-        if not runtime_only_successor(successor.manifest) or not 1 <= len(settled) <= 16:
+        if (not (runtime_only_successor(successor.manifest)
+                 or 'supersedes' in successor.manifest)
+                or not 1 <= len(settled) <= 16):
             raise ValueError('exact-retained-settled-interaction-failures-required')
         for item in settled:
             if set(item) != {'id', 'version', 'fingerprint'}:
