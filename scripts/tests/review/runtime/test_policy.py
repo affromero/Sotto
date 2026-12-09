@@ -390,3 +390,65 @@ class HelperResourceBindingTests(unittest.TestCase):
                             binding, 'sotto-review-tool-fixture',
                         )
             self.assertEqual(os.fstat(9).st_ino, path.stat().st_ino)
+
+    def test_supersession_helper_budget_and_queue_policy_bind_held_runtime(
+        self,
+    ) -> None:
+        from scripts.deploy.review.runtime.policy import successor_queue_policy_names
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.chmod(0o700)
+            path = root / 'deploy.lock'
+            path.touch(mode=0o600)
+            lock = DeploymentLock(path)
+            self.addCleanup(lock.close)
+            completed = Attempt.create(root, 'completed', {}, 'a' * 64)
+            held = Attempt.create(root, 'held', {}, 'b' * 64)
+            queues = ['class-preparation', 'worksheet-pdf']
+            manifest = {
+                **admitted_runtime_fixture(),
+                'predecessor': {
+                    'directory': str(completed.directory),
+                    'manifestSha256': completed.manifest_hash,
+                },
+                'supersedes': {'attemptDirectory': str(held.directory)},
+                'originalQueues': {
+                    'connectionIdentity': 'a' * 64,
+                    'queues': [{'name': name, 'paused': False} for name in queues],
+                },
+                'queueTransition': {
+                    'previousQueues': queues,
+                    'candidateQueues': queues,
+                    'addedQueues': [],
+                },
+                'finalWorker': {'runtime': {'queueNames': queues}},
+            }
+            attempt = Attempt.create(root, 'replacement', manifest, 'c' * 64)
+            operations = HostOperations(attempt, lock)
+            held_ops = HostOperations(held, lock)
+            completed_ops = HostOperations(completed, lock)
+            self.assertEqual(
+                successor_queue_policy_names(operations), (queues, queues),
+            )
+            with (
+                patch.object(operations, 'docker', return_value=b''),
+                patch(
+                    'scripts.deploy.review.runtime.recovery.supersession.'
+                    'admit_supersession',
+                    return_value=held_ops,
+                ),
+                patch(
+                    'scripts.deploy.review.runtime.policy.'
+                    'live_writer_anonymous_memory',
+                    return_value=256 * 1024 * 1024,
+                ),
+            ):
+                self.assertEqual(
+                    successor_helper_budget(operations, previous=held_ops),
+                    projected_predecessor_memory(manifest, 512 * 1024 * 1024),
+                )
+                with self.assertRaisesRegex(
+                    ValueError, 'exact-live-predecessor-memory-required',
+                ):
+                    successor_helper_budget(operations, previous=completed_ops)

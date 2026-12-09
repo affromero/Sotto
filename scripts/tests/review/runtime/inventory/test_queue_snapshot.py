@@ -223,6 +223,45 @@ class PredecessorQueueSnapshotTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'retained-review-inventory-counts-changed'):
                 observe_retained_inventory(self.previous, self.successor)
 
+    def test_retained_inventory_admits_additive_supersession_without_rejected_replay(
+        self,
+    ) -> None:
+        evidence = {'jobs': [{'id': str(number), 'delivered': True} for number in range(3)]}
+        path = self.path.parent / 'evidence.json'
+        atomic_json(path, evidence)
+        evidence_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.successor.attempt.evidence_hash = evidence_hash
+        marker = self.network.fixture.fixture.host / 'unresolved.json'
+        atomic_json(marker, {**private_json(marker), 'evidenceSha256': evidence_hash})
+        stitch = '845e0948-bca5-4ea2-b40d-589fe3ceec49'
+        settled = [
+            {'id': '97b4ba6d-be6a-4807-b09c-e942cf09f15f', 'version': 6, 'fingerprint': 'b' * 64},
+        ]
+        self.successor.manifest.update({
+            'supersedes': {'attemptDirectory': 'held'},
+            'predecessor': self.previous.attempt.manifest_hash,
+            'retainedStitchingFailure': stitch,
+            'retainedSettledInteractionFailures': settled,
+        })
+        observed = {'server': 'a' * 64, 'fingerprint': 'b' * 64,
+                    'jobsFingerprint': 'c' * 64, 'keys': 16, 'queues': 2,
+                    'completed': 1, 'failed': 5}
+        with patch.object(self.successor, 'runtime_exchange', return_value=observed) as runtime:
+            self.assertEqual(observe_retained_inventory(self.previous, self.successor), observed)
+            runtime.assert_called_once_with(
+                'retained-single-client',
+                {'evidence': evidence, 'queues': ['learning-writing', 'worksheet-pdf'],
+                 'stitchingFailure': stitch, 'settledInteractionFailures': settled},
+                predecessor=self.previous,
+            )
+        self.successor.manifest['retainedRejectedAssessmentFailure'] = {
+            'id': 'a1111111-be6a-4807-b09c-e942cf09f15f',
+            'assessmentId': 'fc12c60b-58a4-4a80-a55d-17396a147ae5',
+            'fingerprint': 'c' * 64, 'reviewSha256': 'd' * 64,
+        }
+        with self.assertRaisesRegex(ValueError, 'exact-retained-rejected-assessment-failure'):
+            observe_retained_inventory(self.previous, self.successor)
+
     def paused_flags(self) -> dict[str, object]:
         return {
             **self.original,

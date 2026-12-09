@@ -92,8 +92,11 @@ def successor_helper_budget(
 ) -> int:
     """Use only the admitted helper allowance during the pre-candidate phase."""
     phase = operations.attempt.state()['phase']
-    manifest = operations.manifest
-    binding = record(manifest.get('predecessor'), 'review predecessor')
+    manifest = operations.attempt.manifest()
+    if any(operations.manifest.get(key) != manifest.get(key) for key in (
+        'predecessor', 'supersedes', 'runtimePolicy', 'resources',
+    )):
+        raise ValueError('successor-helper-budget-admission-changed')
     preparing = phase in {'PRECHECK', 'ADMITTED', 'PREPARED'}
     if not preparing and phase not in {'FENCED', 'QUIESCENT'}:
         raise ValueError('early-review-helper-capacity-required')
@@ -105,10 +108,22 @@ def successor_helper_budget(
         if preparing:
             raise ValueError('live-predecessor-memory-projection-required')
         return helper_memory(manifest)
-    if (not preparing or previous.lock is not operations.lock
-            or str(previous.attempt.directory) != binding['directory']
-            or previous.attempt.manifest_hash != binding['manifestSha256']):
-        raise ValueError('exact-live-predecessor-memory-required')
+    if 'supersedes' in manifest:
+        from scripts.deploy.review.runtime.recovery.supersession import (
+            admit_supersession,
+        )
+
+        held = admit_supersession(operations)
+        if (not preparing or held is None or previous.lock is not operations.lock
+                or previous.attempt.directory != held.attempt.directory
+                or previous.attempt.manifest_hash != held.attempt.manifest_hash):
+            raise ValueError('exact-live-predecessor-memory-required')
+    else:
+        binding = record(manifest.get('predecessor'), 'review predecessor')
+        if (not preparing or previous.lock is not operations.lock
+                or str(previous.attempt.directory) != binding['directory']
+                or previous.attempt.manifest_hash != binding['manifestSha256']):
+            raise ValueError('exact-live-predecessor-memory-required')
     anonymous = sum(live_writer_anonymous_memory(previous, role) for role in ('web', 'workers'))
     return projected_predecessor_memory(manifest, anonymous)
 
@@ -204,13 +219,15 @@ def successor_queue_policy_names(
     from scripts.deploy.review.topology import rows
 
     manifest = operations.attempt.manifest()
-    if any(operations.manifest.get(key) != manifest[key] for key in (
+    if any(operations.manifest.get(key) != manifest.get(key) for key in (
         'predecessor', 'queueTransition', 'originalQueues', 'finalWorker',
+        'supersedes', 'runtimeOnly',
     )):
         raise ValueError('successor-queue-policy-admission-changed')
     guard = import_module('scripts.deploy.compatibility-review')
+    unchanged = runtime_only_successor(manifest) or 'supersedes' in manifest
     transition = cast(dict[str, list[str]], guard.validate_queue_transition(
-        manifest['queueTransition'], unchanged=runtime_only_successor(manifest),
+        manifest['queueTransition'], unchanged=unchanged,
     ))
     original = record(manifest['originalQueues'], 'original queues')
     previous = transition['previousQueues']

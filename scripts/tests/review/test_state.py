@@ -168,6 +168,46 @@ class DurableAttemptTests(unittest.TestCase):
         reopened.clear_marker(self.marker)
         self.assertFalse(self.marker.exists())
 
+    def test_additive_supersession_transfers_marker_and_rejects_invalid_flags(
+        self,
+    ) -> None:
+        runtime_only = {'predecessor': {'dir': 'done'}, 'runtimeOnly': True}
+        held = Attempt.create(self.root, 'held-add', runtime_only, 'a' * 64)
+        for phase in PHASES[1:PHASES.index('EGRESS_GUARDED') + 1]:
+            held.advance(phase)
+        held.unresolved('workload-failed')
+        held.install_marker(self.marker)
+        binding = {
+            **private_json(self.marker),
+            'stateSha256': checksum(held.state()),
+        }
+        lock_path = self.root / 'shared-add.lock'
+        lock_path.touch()
+        lock = DeploymentLock(lock_path)
+        self.addCleanup(lock.close)
+
+        invalid_flag = Attempt.create(self.root, 'bad-flag', {
+            'predecessor': {'dir': 'done'}, 'runtimeOnly': False,
+            'supersedes': binding,
+        }, 'b' * 64)
+        with self.assertRaisesRegex(ValueError, 'runtime-only-successor'):
+            invalid_flag.superseded_attempt()
+
+        wrong_pred = Attempt.create(self.root, 'wrong-pred', {
+            'predecessor': {'dir': 'other'}, 'supersedes': binding,
+        }, 'b' * 64)
+        with self.assertRaisesRegex(ValueError, 'exact-runtime-only'):
+            wrong_pred.superseded_attempt()
+
+        additive = Attempt.create(self.root, 'forward-add', {
+            'predecessor': {'dir': 'done'}, 'supersedes': binding,
+        }, 'c' * 64)
+        for phase in PHASES[1:PHASES.index('PREPARED') + 1]:
+            additive.advance(phase)
+        self.assertEqual(additive.superseded_attempt().directory, held.directory)
+        additive.transfer_held_marker(self.marker, lock)
+        additive.verify_marker(self.marker)
+
     def test_phase_skips_and_secret_failure_text_are_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, 'advance exactly once'):
             self.attempt.advance('SQL_STARTED')

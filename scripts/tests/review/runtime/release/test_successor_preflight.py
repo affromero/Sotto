@@ -520,3 +520,53 @@ class SuccessorPreflightTests(unittest.TestCase):
         (attempt.directory / 'candidate-compose.json').write_bytes(b'{}')
         with self.assertRaisesRegex(ValueError, 'successor-compose-receipt-changed'):
             read_successor_compose(operations)
+
+    def test_additive_supersession_prepares_unchanged_queue_policy(self) -> None:
+        from scripts.deploy.review.runtime.release.successor import (
+            prepare_successor_queue_policy,
+        )
+
+        queues = ['class-preparation', 'worksheet-pdf']
+        conn = 'a' * 64
+        attempt = Attempt.create(
+            self.operations.attempt.directory.parent, 'sup-queue-policy', {
+                'predecessor': {'manifestSha256': self.previous.attempt.manifest_hash},
+                'supersedes': {'attemptDirectory': 'held'},
+                'originalQueues': {
+                    'connectionIdentity': conn,
+                    'queues': [{'name': name, 'paused': False} for name in queues],
+                },
+                'queueTransition': {
+                    'previousQueues': queues, 'candidateQueues': queues,
+                    'addedQueues': [],
+                },
+                'finalWorker': {'runtime': {'queueNames': queues}},
+            }, 'b' * 64,
+        )
+        for phase in ('ADMITTED', 'PREPARED', 'FENCED', 'QUIESCENT',
+                      'BACKED_UP', 'SQL_STARTED', 'FINAL_SCHEMA_VERIFIED'):
+            attempt.advance(phase)
+        operations = HostOperations(attempt, self.operations.lock)
+        expected_intent = {
+            'schemaVersion': 2,
+            'connectionIdentity': conn,
+            'queues': [
+                {'name': name, 'originalConcurrency': 1, 'concurrency': 1}
+                for name in queues
+            ],
+        }
+        runtime = 'scripts.deploy.review.runtime.release.successor.'
+
+        def fake_exchange(mode: str, payload: dict[str, object], **kwargs: object) -> dict[str, object]:
+            self.assertEqual(mode, 'prepare-successor-queue-policy')
+            self.assertIs(payload.get('unchanged'), True)
+            atomic_json(attempt.directory / 'queue-policy-intent.json', expected_intent)
+            return expected_intent
+
+        with (
+            patch.object(operations, 'verify_fence'),
+            patch(runtime + 'observe_retained_inventory'),
+            patch.object(operations, 'runtime_exchange', side_effect=fake_exchange),
+        ):
+            prepare_successor_queue_policy(self.previous, operations, recover=False)
+        self.assertTrue((attempt.directory / 'successor-queue-policy-verified.json').exists())
