@@ -27,7 +27,9 @@ build
 
 # Testing
 coverage
+e2e
 apps/web/tests
+apps/web/e2e
 
 # Debug logs
 npm-debug.log*
