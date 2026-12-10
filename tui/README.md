@@ -18,8 +18,11 @@ server. The TUI just renders the screens and plays/records audio locally.
   answer comprehension questions, and **ask a contextual question** about the
   audio (`a`) for a spoken/text clarification.
 - **Speaking** — record yourself against a target phrase and get graded feedback.
-- **Classes & exams** — work through gated CEFR classes and take mock exams that
-  walk you across listening / speaking / grammar / writing sections.
+- **Classes, teaching preludes & exams:** work through gated CEFR classes with
+  teaching preludes and history replay, and take mock exams across listening,
+  speaking, grammar, and writing sections.
+- **Learning maps:** browse level objectives, launch focused practice, and
+  advance levels with server-confirmed completion receipts.
 - **Placement** — get placed at the right CEFR level when you start a new course.
 - **Memory graph** — a read-only view of everything you've tracked, with due items.
 - **Settings** — see your server's provider/config (edit BYOK keys in the web app).
@@ -46,10 +49,10 @@ it onto your `PATH`. The TUI ships on its own `sotto-v*` tag, so download from t
 explicit tagged URL — do **not** use the repo-wide `/releases/latest/` alias,
 which can point at an unrelated stream (e.g. `desktop-v*`).
 
-Replace `sotto-v0.1.0` below with the latest `sotto-v*` tag:
+Replace `sotto-v0.3.0` below with the latest `sotto-v*` tag:
 
 ```bash
-SOTTO_TAG=sotto-v0.1.0
+SOTTO_TAG=sotto-v0.3.0
 BASE="https://github.com/affromero/Sotto/releases/download/$SOTTO_TAG"
 
 # macOS (Apple Silicon)

@@ -1,6 +1,6 @@
 {
   "name": "@sotto/mcp",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "MCP server for creating and managing private Sotto episodes",
   "keywords": [
     "mcp",

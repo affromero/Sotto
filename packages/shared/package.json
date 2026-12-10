@@ -1,6 +1,6 @@
 {
   "name": "@sotto/shared",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "exports": {
