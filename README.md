@@ -389,6 +389,8 @@ Sotto is built around BYOK from the start, surfaced three ways:
 2. **[MCP](https://modelcontextprotocol.io/) server:** add `packages/mcp` to your Claude Code or Codex config and call `ingest_agent_output` to push content from any agent workflow straight into Sotto.
 3. **BYOK in Settings:** store encrypted per account API keys (LLM, TTS, STT), encrypted at rest with `BYOK_ENCRYPTION_KEY`. You pay your providers; Sotto is the infrastructure layer.
 
+When preparing classes on a Codex or Claude Code subscription, `/learn` includes two controls to manage quota usage: **Subscription reserve** (leave 1% to 99% of your usage window free) and **Review options** (**Thorough** runs a critic and a second-pass adjudicator; **Balanced** skips the adjudicator when the first review is clean while keeping blind answer-key checks active; **Review reasoning effort** can set `low`, `medium`, or `high` for review passes only). Self-hosters can inspect stage failures and token counts at `/admin/preparations`. See [background class preparation](docs/background-preparation.md#review-options).
+
 ---
 
 ## Status

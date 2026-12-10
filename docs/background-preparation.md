@@ -1,6 +1,6 @@
 # Background class preparation
 
-Updated: October 5, 2026
+Updated: December 10, 2026
 
 Durable class and practice preparation preserves learner authority, execution cleanup, and visible outcomes.
 
@@ -50,6 +50,30 @@ endpoints continue to return static error text only.
 
 The reserve applies to the local subscription model. Speech, model requests
 outside the current installation, and paid overage have separate accounting.
+
+## Review options
+
+Before starting **Take a class** on `/learn`, open **Review options** to control
+how much review work runs during class preparation:
+
+- **Review rigor (`reviewMode`)**
+  - **Thorough (critic + adjudicator)** _(default)_: runs a first reviewer
+    (critic) to look for teaching or exercise defects, then a second reviewer
+    (adjudicator) to double-check every stage before accepting it.
+  - **Balanced (skip adjudicator if clean)**: skips the second reviewer whenever
+    the first pass finds zero defects and reading answer support passes. Blind
+    answer-key verification on multiple-choice questions, reading answer-support
+    checks, and listening adjudication always run.
+- **Review reasoning effort (`reviewEffort`)** _(Codex and Claude Code)_
+  - **Same as selected model** _(default)_, **Low effort for reviews**, **Medium
+    effort for reviews**, or **High effort for reviews**. Applies only to
+    teaching review passes; lesson generation and blind answer-key solving keep
+    the selected model's effort.
+
+**Balanced** with **Low effort for reviews** reduces review call count and token
+consumption on subscription plans while keeping blind multiple-choice
+verification active. When resuming a paused or failed preparation, Sotto
+restores the saved review settings for that attempt.
 
 ## Scope and context
 
