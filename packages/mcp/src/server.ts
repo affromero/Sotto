@@ -19,7 +19,7 @@ function errorResult(err: unknown) {
 export function createServer(client: SottoClient): McpServer {
   const server = new McpServer({
     name: 'sotto',
-    version: '0.1.0',
+    version: '0.3.0',
   });
   registerLearningTools(server, client);
 

@@ -3,7 +3,7 @@
 # users run `cargo install sotto-tui` and then `sotto`.
 [package]
 name = "sotto-tui"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Headless terminal client for the Sotto language-learning platform: CEFR courses, vocab SRS, listening/speaking, and native audio in your terminal."
