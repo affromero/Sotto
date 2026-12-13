@@ -315,8 +315,12 @@ final class LayoutAppearanceTests: XCTestCase {
                 await settle()
                 let editor = try XCTUnwrap(descendants(of: host.content.view)
                     .compactMap { $0 as? UITextView }.first { $0.isEditable })
-                scroll.scrollRectToVisible(editor.convert(editor.bounds, to: scroll), animated: false)
-                await settle()
+                for _ in 0..<5 {
+                    host.content.view.layoutIfNeeded()
+                    scroll.scrollRectToVisible(editor.convert(editor.bounds, to: scroll), animated: false)
+                    await settle()
+                    if scroll.bounds.intersects(editor.convert(editor.bounds, to: scroll)) { break }
+                }
                 let editorFrame = editor.convert(editor.bounds, to: scroll)
                 XCTAssertLessThanOrEqual(editorFrame.width, scroll.bounds.width + 1)
                 XCTAssertTrue(scroll.bounds.intersects(editorFrame))

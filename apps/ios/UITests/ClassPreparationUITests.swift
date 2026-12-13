@@ -16,7 +16,10 @@ final class ClassPreparationUITests: XCTestCase {
         let link = app.textFields["Paste pairing link"]
         tap(link, in: app)
         link.typeText(server.url.absoluteString + "/?token=class-fixture")
-        tap(app.buttons["Pair from link"], in: app)
+        let pair = app.buttons["Pair from link"]
+        XCTAssertTrue(pair.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        pair.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         tap(app.staticTexts["Class learner"], in: app)
         tap(app.buttons["Allow AI processing"], in: app)
         tap(app.staticTexts["EN to DE"], in: app)
