@@ -45,8 +45,11 @@ final class ClassPreparationUITests: XCTestCase {
             let readMarks = app.buttons["Read my marks"].firstMatch
             XCTAssertTrue(readMarks.waitForExistence(timeout: 10), app.debugDescription)
             let beforeScroll = readMarks.frame
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.80))
-                .press(forDuration: 0.08, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.25)))
+            for _ in 0..<3 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.80))
+                    .press(forDuration: 0.08, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.25)))
+                if readMarks.frame.maxY < app.frame.height * 0.85 { break }
+            }
             XCTAssertLessThan(readMarks.frame.minY, beforeScroll.minY - 100, app.debugDescription)
             XCTAssertLessThan(readMarks.frame.maxY, app.frame.height * 0.85, app.debugDescription)
             XCTAssertFalse(readMarks.isEnabled)
@@ -88,7 +91,8 @@ final class ClassPreparationUITests: XCTestCase {
                 }
                 let viewport = CGRect(x: bounds.minX + 4, y: top, width: bounds.width - 8, height: max(44, bottom - top))
                 if viewport.contains(frame) {
-                    element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+                    element.tap()
                     return
                 }
                 let dragX = min(max(frame.midX, viewport.minX + 20), viewport.maxX - 20) - bounds.minX
