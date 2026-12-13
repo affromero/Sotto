@@ -13,6 +13,6 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
-    "knip": "6.49.0"
+    "knip": "6.51.1"
   }
 }
