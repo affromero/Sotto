@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
+from scripts.deploy.images.measure_image import PLATFORMS
 from scripts.deploy.images.metadata import digest, record
-from scripts.deploy.review.build_observer import TARGET, bounded_bytes
+from scripts.deploy.review.artifact import verify_import_protection, verify_local_image
+from scripts.deploy.review.build_observer import bounded_bytes
 from scripts.deploy.review.egress import (
     RULES_PATH,
     bridge_name,
@@ -26,7 +28,9 @@ from scripts.deploy.review.egress import (
 )
 from scripts.deploy.review.runtime.channel import RUNTIME_CHANNEL_ARGS, exchange
 from scripts.deploy.review.runtime.mounts import (
-    MOUNT_PROBE, container_inventory, resolve_mounts,
+    MOUNT_PROBE,
+    container_inventory,
+    resolve_mounts,
 )
 from scripts.deploy.review.runtime.policy import (
     admit_queue_getter,
@@ -39,7 +43,9 @@ from scripts.deploy.review.runtime.policy import (
     successor_helper_budget,
 )
 from scripts.deploy.review.runtime.recovery.workload import (
-    effective_tool_manifest, verify_rejected_delivery_intent, web_memory_delta,
+    effective_tool_manifest,
+    verify_rejected_delivery_intent,
+    web_memory_delta,
 )
 from scripts.deploy.review.runtime.release.migrations import (
     establishment_command,
@@ -279,7 +285,9 @@ class HostOperations:
         return self.writer_binding(container) == binding
 
     def verify_storage(self) -> None:
-        from scripts.deploy.review.runtime.inventory.storage import verify_review_storage
+        from scripts.deploy.review.runtime.inventory.storage import (
+            verify_review_storage,
+        )
 
         verify_review_storage(self)
 
@@ -349,36 +357,20 @@ class HostOperations:
         for receipt in images:
             self.verify_image(receipt, require_import=require_imports)
 
-    def verify_image(self, receipt: dict[str, object], *, require_import: bool = True) -> None:
+    def verify_image(
+        self, receipt: dict[str, object], *, require_import: bool = True,
+        platform: str = PLATFORMS[0],
+    ) -> None:
         reference = cast(str, receipt['reference'])
-        actual = rows(json.loads(self.docker(
-            'image', 'inspect', reference,
-        )), 'image')
+        output = self.docker('image', 'inspect', reference)
+        actual = rows(json.loads(output), 'image')
         if len(actual) != 1:
             raise ValueError('unique-prestaged-image-required')
-        image = actual[0]
-        config = record(image.get('Config'), 'image configuration')
-        labels = record(config.get('Labels'), 'image labels')
-        if (
-            image.get('Id') != receipt['imageId']
-            or image.get('Os') != 'linux'
-            or image.get('Architecture') != 'amd64'
-            or labels.get('org.opencontainers.image.revision') != receipt['sha']
-            or reference not in cast(list[str], image.get('RepoDigests'))
-            or config.get('User') != '1000'
-        ):
-            raise ValueError('prestaged-image-identity-changed')
+        verify_local_image(actual[0], receipt, platform=platform)
         if require_import:
             name = ('sotto-review-import-' + cast(str, receipt['sha']) + '-'
                     + reference.rsplit(':', 1)[1] + '.json')
-            protection = private_json(RETENTION / name)
-            if (
-                protection.get('protected_images') != [receipt['imageId']]
-                or protection.get('image_ref') != reference
-                or protection.get('release_sha') != receipt['sha']
-                or protection.get('state') != 'verified'
-            ):
-                raise ValueError('verified-import-protection-required')
+            verify_import_protection(private_json(RETENTION / name), receipt)
 
     def capacity(self) -> None:
         self._capacity(concurrent_memory(self.manifest) + web_memory_delta(self.root, self.attempt))
@@ -510,7 +502,9 @@ class HostOperations:
         return verify_archive(path, budget)
 
     def runtime_environment(self) -> Path:
-        from scripts.deploy.review.runtime.inventory.environment import stage_runtime_environment
+        from scripts.deploy.review.runtime.inventory.environment import (
+            stage_runtime_environment,
+        )
 
         return stage_runtime_environment(self)
 
@@ -762,11 +756,17 @@ class HostOperations:
     ) -> object:
         """Bind the helper before start and audit its exit."""
         from scripts.deploy.review.runtime.inventory.environment import (
-            admitted_redis_namespace, retained_inventory_network, retained_inventory_phase,
+            admitted_redis_namespace,
+            retained_inventory_network,
+            retained_inventory_phase,
             review_helper_mounts,
         )
-        from scripts.deploy.review.runtime.inventory.queue_snapshot import approved_assessment_cleanup
-        from scripts.deploy.review.runtime.release.assessment_workspace import remove_assessment_workspace
+        from scripts.deploy.review.runtime.inventory.queue_snapshot import (
+            approved_assessment_cleanup,
+        )
+        from scripts.deploy.review.runtime.release.assessment_workspace import (
+            remove_assessment_workspace,
+        )
         if mode not in {'capture', 'inspect', 'prepare', 'providers',
                         'queues', 'continuation', 'consumers', 'workloads',
                         'paused-admission', 'queue-policy', 'retained-single-client',

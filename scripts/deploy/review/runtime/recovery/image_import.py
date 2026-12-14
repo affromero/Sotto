@@ -7,18 +7,29 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from scripts.deploy.images.measure_image import PLATFORMS
 from scripts.deploy.images.metadata import (
-    image_reference, measurement, record, source_sha,
+    image_reference,
+    measurement,
+    record,
+    source_sha,
 )
 from scripts.deploy.review.artifact import validate as validate_web_receipt
 from scripts.deploy.review.runtime.operations import (
-    CAPACITY, HOST_STATE, RETENTION, HostOperations,
+    CAPACITY,
+    HOST_STATE,
+    RETENTION,
+    HostOperations,
 )
 from scripts.deploy.review.runtime.recovery.supersession import (
-    admit_supersession, inspect_held_writers,
+    admit_supersession,
+    inspect_held_writers,
 )
 from scripts.deploy.review.state import (
-    DeploymentLock, atomic_json, private_directory, private_json,
+    DeploymentLock,
+    atomic_json,
+    private_directory,
+    private_json,
 )
 
 
@@ -105,7 +116,7 @@ def verify_import_fence(held: HostOperations) -> None:
 
 
 def replacement_receipts(
-    manifest: dict[str, object],
+    manifest: dict[str, object], *, platform: str = PLATFORMS[0],
 ) -> tuple[dict[str, object], dict[str, object]]:
     """Validate both authorized pulls before creating any protection records."""
     identities = record(manifest['runIdentities'], 'image workflow identities')
@@ -118,19 +129,23 @@ def replacement_receipts(
     review = record(identities['review'], 'review workflow identity')
     if (worker['imageId'] != reference.split('@', 1)[1]
             or worker['revision'] != sha
-            or worker['platform'] != 'linux/amd64'
+            or platform not in PLATFORMS or worker['platform'] != platform
             or worker['provenance'] != {**production, 'sourceRunId': source['runId']}):
         raise ValueError('worker-image-receipt-differs-from-admitted-build')
     measurement(worker['measurement'])
     validate_web_receipt(
         web, sha, cast(str, web['reference']),
         {**review, 'sourceRunId': source['runId']},
+        platform=platform,
     )
     return worker, web
 
 
 def main() -> None:
-    from scripts.deploy.review.runtime.controller import CANONICAL_LOCK, canonical_attempt
+    from scripts.deploy.review.runtime.controller import (
+        CANONICAL_LOCK,
+        canonical_attempt,
+    )
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--attempt', type=Path, required=True)

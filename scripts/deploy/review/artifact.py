@@ -23,6 +23,40 @@ REPOSITORY = 'ghcr.io/affromero/sotto-review-web'
 ORIGIN_LABEL = 'io.sotto.public-origin'
 
 
+def verify_local_image(
+    image: dict[str, object], receipt: dict[str, object], *,
+    platform: str = PLATFORMS[0],
+) -> None:
+    """Bind Docker inspection to the expected host and admitted identity."""
+    config = record(image.get('Config'), 'image configuration')
+    labels = record(config.get('Labels'), 'image labels')
+    references = image.get('RepoDigests')
+    if (
+        platform not in PLATFORMS
+        or receipt.get('platform', PLATFORMS[0]) != platform
+        or image.get('Os') != 'linux'
+        or image.get('Architecture') != platform.split('/')[1]
+        or image.get('Id') != receipt['imageId']
+        or labels.get('org.opencontainers.image.revision') != receipt['sha']
+        or not isinstance(references, list)
+        or receipt['reference'] not in references
+        or config.get('User') != '1000'
+    ):
+        raise ValueError('prestaged-image-identity-changed')
+
+
+def verify_import_protection(
+    protection: dict[str, object], receipt: dict[str, object],
+) -> None:
+    if (
+        protection.get('protected_images') != [receipt['imageId']]
+        or protection.get('image_ref') != receipt['reference']
+        or protection.get('release_sha') != receipt['sha']
+        or protection.get('state') != 'verified'
+    ):
+        raise ValueError('verified-import-protection-required')
+
+
 def review_reference(value: str) -> str:
     if not re.fullmatch(
             re.escape(REPOSITORY) + r'@sha256:[0-9a-f]{64}', value):
