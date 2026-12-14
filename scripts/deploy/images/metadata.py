@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+from scripts.deploy.images.measure_image import PLATFORMS
+
 SOURCE = 'https://github.com/affromero/Sotto'
 ROLES = {
     'showcase': 'ghcr.io/affromero/sotto-web-prod',
@@ -91,11 +93,11 @@ def runtime_metadata(value: object) -> dict[str, object]:
     files = record(assets['files'], 'provider asset files')
     if not files:
         raise ValueError('Provider asset files are empty')
-    for path, value in files.items():
+    for path, file_digest in files.items():
         if (path.startswith('/') or '\\' in path or '\x00' in path
                 or any(part in ('', '.', '..') for part in path.split('/'))):
             raise ValueError('Provider asset path must be relative and exact')
-        digest(value, path)
+        digest(file_digest, path)
     return runtime
 
 
@@ -112,7 +114,10 @@ def provenance(value: object) -> dict[str, object]:
 
 
 def validate_receipt(value: object, role: str, sha: str,
-                     reference: str) -> dict[str, object]:
+                     reference: str, *,
+                     platform: str = PLATFORMS[0]) -> dict[str, object]:
+    if platform not in PLATFORMS:
+        raise ValueError('Unsupported image platform')
     receipt = record(value, role)
     keys = {
         'schemaVersion', 'sha', 'role', 'reference', 'imageId', 'configDigest',
@@ -125,7 +130,7 @@ def validate_receipt(value: object, role: str, sha: str,
     if (receipt['schemaVersion'] != 1 or receipt['sha'] != source_sha(sha)
             or receipt['revision'] != sha or receipt['role'] != role
             or receipt['source'] != SOURCE
-            or receipt['platform'] != 'linux/amd64'
+            or receipt['platform'] != platform
             or receipt['reference'] != image_reference(role, reference)):
         raise ValueError(f'{role}: image provenance differs from this release')
     actual_id = digest(receipt['imageId'], 'imageId', 'sha256:')
@@ -140,7 +145,8 @@ def validate_receipt(value: object, role: str, sha: str,
 
 
 def assemble(release_value: object, receipts: dict[str, object],
-             expected_provenance: dict[str, object]) -> dict[str, object]:
+             expected_provenance: dict[str, object], *,
+             platform: str = PLATFORMS[0]) -> dict[str, object]:
     release = record(release_value, 'release')
     if set(release) != {'sha', 'images'}:
         raise ValueError('Release record must retain its existing two fields')
@@ -152,7 +158,8 @@ def assemble(release_value: object, receipts: dict[str, object],
     verified = {}
     for role in ROLES:
         reference = image_reference(role, images[role])
-        receipt = validate_receipt(receipts[role], role, sha, reference)
+        receipt = validate_receipt(receipts[role], role, sha, reference,
+                                   platform=platform)
         actual = provenance(receipt['provenance'])
         attempt = positive_integer(actual['runAttempt'], 'receipt runAttempt')
         latest = positive_integer(expected['runAttempt'], 'current runAttempt')
@@ -162,7 +169,7 @@ def assemble(release_value: object, receipts: dict[str, object],
             raise ValueError(f'{role}: receipt came from another Actions run')
         verified[role] = receipt
     return {
-        'schemaVersion': 1, 'sha': sha, 'platform': 'linux/amd64',
+        'schemaVersion': 1, 'sha': sha, 'platform': platform,
         'provenance': expected, 'images': verified,
     }
 
@@ -170,6 +177,7 @@ def assemble(release_value: object, receipts: dict[str, object],
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', type=Path, required=True)
+    parser.add_argument('--platform', choices=PLATFORMS, default=PLATFORMS[0])
     parser.add_argument('--receipts', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--run-id', type=int, required=True)
@@ -186,6 +194,7 @@ def main() -> None:
          'workflow': '.github/workflows/deploy.yml',
          'runId': args.run_id, 'runAttempt': args.run_attempt,
          'sourceRunId': args.source_run_id},
+        platform=args.platform,
     )
     args.output.write_text(json.dumps(result, indent=2) + '\n')
 

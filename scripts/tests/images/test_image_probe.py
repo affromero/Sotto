@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 from images.fixtures import ROOT, ReceiptFixture, environment
 
@@ -28,7 +28,8 @@ class SharedImageProbeTests(ReceiptFixture):
             args = sys.argv[1:]
             required = {
                 '--pull': 'never', '--network': 'none',
-                '--platform': 'linux/amd64', '--tmpfs': '/tmp',
+                '--platform': os.environ.get('PLATFORM_TEST', 'linux/amd64'),
+                '--tmpfs': '/tmp',
                 '--workdir': '/app/apps/web', '--entrypoint': 'node',
             }
             for option, value in required.items():
@@ -77,13 +78,16 @@ class SharedImageProbeTests(ReceiptFixture):
         }
 
     def run_probe(
-        self, locked: bool = False,
+        self, locked: bool = False, platform: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         arguments = [
             str(ROOT / 'scripts/deploy/images/probe.py'),
             '--reference', 'fixture/worker@sha256:' + 'a' * 64,
             '--source', str(self.source), '--tsx',
         ]
+        if platform:
+            self.env['PLATFORM_TEST'] = platform
+            arguments.extend(['--platform', platform])
         if locked:
             launcher = textwrap.dedent('''
                 import fcntl
@@ -102,8 +106,15 @@ class SharedImageProbeTests(ReceiptFixture):
             arguments = ['-c', launcher, str(lock), *arguments]
         return subprocess.run(
             [sys.executable, *arguments], cwd=self.root, env=self.env,
-            text=True, capture_output=True,
+            text=True, capture_output=True, check=False,
         )
+
+    def test_standalone_probe_checks_explicit_platform(self) -> None:
+        result = self.run_probe(platform='linux/arm64')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rejected = self.run_probe(platform='linux/arm')
+        self.assertEqual(rejected.returncode, 2)
+        self.assertEqual(rejected.stdout, '')
 
     def test_standalone_probe_works_outside_checkout_with_full_isolation(
         self,
@@ -123,11 +134,11 @@ class SharedImageProbeTests(ReceiptFixture):
     def test_review_probes_are_tagged_and_capped_without_swap_overlap(self) -> None:
         result = subprocess.run([
             sys.executable, '-c',
-            'from scripts.deploy.images.probe import probe_source; '
+            ('from scripts.deploy.images.probe import probe_source; '
             'print(probe_source("worker", "probe", "test", True, '
-            'memory_bytes=503316480, review_attempt="a"*64))',
+            'memory_bytes=503316480, review_attempt="a"*64))'),
         ], cwd=ROOT, env={**self.env, 'EXPECT_REVIEW_LIMIT': '1'},
-            text=True, capture_output=True)
+            text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), ['audio-generation', 'class-preparation'])
         self.assertTrue(json.loads(result.stdout))

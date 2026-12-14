@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
+
+# This runner is also deployed as a standalone, digest-pinned script.
+PLATFORMS = ('linux/amd64', 'linux/arm64')
 
 
 def inherited_lock() -> tuple[int, ...]:
@@ -17,17 +20,22 @@ def inherited_lock() -> tuple[int, ...]:
     return (9,)
 
 
-def probe(reference: str, path: Path, tsx: bool = False) -> str:
-    return probe_source(reference, path.read_text(), path.name, tsx)
+def probe(reference: str, path: Path, tsx: bool = False,
+          *, platform: str = PLATFORMS[0]) -> str:
+    return probe_source(reference, path.read_text(), path.name, tsx,
+                        platform=platform)
 
 
 def probe_source(
     reference: str, source: str, label: str, tsx: bool = False,
     *, memory_bytes: int | None = None, review_attempt: str | None = None,
+    platform: str = PLATFORMS[0],
 ) -> str:
+    if platform not in PLATFORMS:
+        raise ValueError('Unsupported image platform')
     command = [
         'docker', 'run', '--rm', '--pull', 'never', '--network', 'none',
-        '--platform', 'linux/amd64', '--read-only', '--tmpfs', '/tmp',
+        '--platform', platform, '--read-only', '--tmpfs', '/tmp',
         '--workdir', '/app/apps/web', '--env', 'TSX_DISABLE_CACHE=1',
         '--env', 'TSX_TSCONFIG_PATH=/app/apps/web/tsconfig.json',
         '--env', 'DATABASE_URL=postgresql://probe:probe@127.0.0.1:1/probe',
@@ -63,9 +71,11 @@ def main() -> int:
     parser.add_argument('--reference', required=True)
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--tsx', action='store_true')
+    parser.add_argument('--platform', choices=PLATFORMS, default=PLATFORMS[0])
     args = parser.parse_args()
     try:
-        print(probe(args.reference, args.source, args.tsx))
+        print(probe(args.reference, args.source, args.tsx,
+                    platform=args.platform))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1
