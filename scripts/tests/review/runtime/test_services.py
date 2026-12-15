@@ -496,6 +496,22 @@ class CandidateAdmissionTests(unittest.TestCase):
                                            self.desired,
                                            {'imageId': 'admitted-image'})
 
+    def test_web_candidate_requires_requested_init_process(self) -> None:
+        desired = {**self.desired, 'init': True}
+        host = record(self.actual['HostConfig'], 'host')
+        image = {'imageId': 'admitted-image'}
+        with patch.object(HostOperations, 'docker', side_effect=self.docker):
+            for value in (None, False, 1):
+                host['Init'] = value
+                with self.subTest(value=value), self.assertRaisesRegex(
+                    ValueError, 'candidate-host-configuration-changed',
+                ):
+                    validate_created_candidate(self.operations, self.actual,
+                                               desired, image)
+            host['Init'] = True
+            validate_created_candidate(self.operations, self.actual,
+                                       desired, image)
+
     def test_unknown_candidate_cannot_adopt_changed_command_host_or_network(
         self,
     ) -> None:

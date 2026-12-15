@@ -210,6 +210,8 @@ class ReviewTopologyTests(unittest.TestCase):
         self.assertEqual(result['name'], PROJECT + '-release-a-runtime')
         services = cast(dict[str, dict[str, object]], result['services'])
         self.assertEqual(set(services), {'web', 'workers'})
+        self.assertIs(services['web']['init'], True)
+        self.assertNotIn('init', services['workers'])
         self.assertEqual(services['web']['volumes'],
                          services['workers']['volumes'])
         for service in services.values():
