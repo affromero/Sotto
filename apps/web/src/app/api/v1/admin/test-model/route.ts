@@ -189,7 +189,8 @@ export async function POST(request: NextRequest) {
         true
       );
       const aiProvider = createAIProvider(provider);
-      const timeoutMs = provider === 'claude-code' || provider === 'codex' ? 60_000 : 15_000;
+      const timeoutMs =
+        provider === 'claude-code' || provider === 'codex' || provider === 'agy' ? 60_000 : 15_000;
       const result = await withTimeout(
         aiProvider.generateResponse('', [{ role: 'user', content: 'Say hello in one word.' }], {
           ...(await capturedLearningAiOptions(captured)),

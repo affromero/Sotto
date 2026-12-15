@@ -353,14 +353,14 @@ describe('Codex CLI execution', () => {
     }
   );
 
-  it('rejects an unreviewed document CLI version before inference', async () => {
+  it('rejects Codex CLI versions older than 0.160.0 for document PDF input before inference', async () => {
     const unexpected = join(directory, 'unexpected-inference');
     executable(`fs.writeFileSync(${JSON.stringify(unexpected)},'started');`, 'codex', '0.159.0');
     await expect(
       executeCodex('Read', 'PDF', {
         images: [{ type: 'image_url', url: 'data:image/jpeg;base64,aW5r', documentPage: 1 }],
       })
-    ).rejects.toThrow('reviewed Codex CLI 0.160.0');
+    ).rejects.toThrow('Codex CLI 0.160.0 or newer');
     expect(existsSync(unexpected)).toBe(false);
   });
 

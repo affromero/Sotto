@@ -38,7 +38,7 @@ export function materialAnalysisRuntimeRevision() {
 /** Capture configured text analysis independently of optional image recognition capabilities. */
 export async function captureMaterialAnalysisPolicy(execution: SottoProviderExecution) {
   const ai = await resolveCapturedLearningAi(execution.userId, execution);
-  if (ai.provider === 'claude-code' || ai.isolatedImage)
+  if (ai.provider === 'claude-code' || ai.provider === 'agy' || ai.isolatedImage)
     throw new Error(
       'The configured backend does not support durable source analysis. Choose a supported HTTP model or a concrete local Codex model.'
     );

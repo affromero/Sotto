@@ -7,6 +7,7 @@ import { isDurableQueueCleanupFailure } from '@/lib/sidedoor/jobs/core/durable-q
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { captureClaudeSubscriptionAccount } from '@/lib/agent-usage/providers/claude-code';
 import { captureCodexSubscriptionAccount } from '@/lib/agent-usage/providers/codex';
+import { captureAgySubscriptionAccount } from '@/lib/agent-usage/providers/agy';
 import { isAgentSubscriptionLimit } from '@/lib/providers/agents/subscription-limit';
 import type { AIOptions, AIResponse, ChatMessage } from '@/lib/providers/ai';
 import type { AgentProviderId } from '@/lib/agent-models/id';
@@ -32,6 +33,7 @@ export async function capturePreparationSubscriptionAccount(
   execution: SottoProviderExecution
 ) {
   if (operation.selection.provider === 'codex') return captureCodexSubscriptionAccount(execution);
+  if (operation.selection.provider === 'agy') return captureAgySubscriptionAccount(execution);
   if (operation.selection.provider === 'claude-code')
     return captureClaudeSubscriptionAccount({
       ...execution,
@@ -120,7 +122,11 @@ export async function createPreparationAgentJournal(
   execution: SottoProviderExecution
 ) {
   const { provider } = operation.selection;
-  if (operation.intent || (provider !== 'codex' && provider !== 'claude-code')) return undefined;
+  if (
+    operation.intent ||
+    (provider !== 'codex' && provider !== 'claude-code' && provider !== 'agy')
+  )
+    return undefined;
   const rootId = operation.subscriptionReplayRoot ?? operation.id;
   const binding = await capturePreparationSubscriptionAccount(operation, execution);
   if (!binding) {

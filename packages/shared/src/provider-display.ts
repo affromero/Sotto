@@ -5,6 +5,7 @@ export const AI_PROVIDER_DISPLAY: Record<string, { label: string; shortLabel: st
   google: { label: 'Google (Gemini)', shortLabel: 'Gemini' },
   'claude-code': { label: 'Claude Code (Local)', shortLabel: 'Claude' },
   codex: { label: 'Codex (Local)', shortLabel: 'Codex' },
+  agy: { label: 'Antigravity (Local)', shortLabel: 'Antigravity' },
   local: { label: 'Local model (Ollama / vLLM)', shortLabel: 'Local' },
   together: { label: 'Together AI', shortLabel: 'Together' },
   deepgram: { label: 'Deepgram', shortLabel: 'Deepgram' },
@@ -221,6 +222,11 @@ function getAgentModelDisplay(modelId: string, short: boolean): string | null {
   if (base.startsWith('claude-code:')) {
     const model = titleAgentModel(base.slice('claude-code:'.length));
     return short ? `${model}${effortSuffix}` : `Claude Code ${model}${effortSuffix}`;
+  }
+  if (base === 'agy') return 'Antigravity configured default';
+  if (base.startsWith('agy:')) {
+    const model = titleAgentModel(base.slice('agy:'.length));
+    return short ? model : `Antigravity ${model}`;
   }
   return null;
 }

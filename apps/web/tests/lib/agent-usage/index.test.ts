@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { defaultAutoModelConfig, getAutoModelConfig } from '@/lib/auto-model-config';
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
+import { getAgyUsageProvider } from '@/lib/agent-usage/providers/agy';
 import { getElevenLabsUsageProvider } from '@/lib/agent-usage/providers/elevenlabs';
 import { getCartesiaUsageProvider } from '@/lib/agent-usage/providers/cartesia';
 import { buildProvider } from '@/lib/agent-usage/utils';
@@ -38,6 +39,10 @@ vi.mock('@/lib/agent-usage/providers/codex', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/agent-usage/providers/codex')>()),
   getCodexUsageProvider: vi.fn(),
 }));
+vi.mock('@/lib/agent-usage/providers/agy', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/agent-usage/providers/agy')>()),
+  getAgyUsageProvider: vi.fn(),
+}));
 vi.mock('@/lib/agent-usage/providers/elevenlabs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/agent-usage/providers/elevenlabs')>()),
   getElevenLabsUsageProvider: vi.fn(),
@@ -58,13 +63,14 @@ describe('configured provider usage', () => {
     for (const [id, adapter] of [
       ['claude-code', getClaudeUsageProvider],
       ['codex', getCodexUsageProvider],
+      ['agy', getAgyUsageProvider],
       ['elevenlabs', getElevenLabsUsageProvider],
       ['cartesia', getCartesiaUsageProvider],
     ] as const) {
       vi.mocked(adapter).mockResolvedValue(
         buildProvider({
           id,
-          category: id === 'claude-code' || id === 'codex' ? 'agent' : 'audio',
+          category: id === 'claude-code' || id === 'codex' || id === 'agy' ? 'agent' : 'audio',
           label: id,
           shortLabel: id,
           planLabel: null,
@@ -81,9 +87,10 @@ describe('configured provider usage', () => {
   afterEach(() => vi.resetAllMocks());
 
   it.each([
-    { disabled: ['claude-code'], expected: ['codex', 'elevenlabs', 'cartesia'] },
-    { disabled: ['codex'], expected: ['claude-code', 'elevenlabs', 'cartesia'] },
-    { disabled: ['claude-code', 'codex'], expected: ['elevenlabs', 'cartesia'] },
+    { disabled: ['claude-code'], expected: ['codex', 'agy', 'elevenlabs', 'cartesia'] },
+    { disabled: ['codex'], expected: ['claude-code', 'agy', 'elevenlabs', 'cartesia'] },
+    { disabled: ['agy'], expected: ['claude-code', 'codex', 'elevenlabs', 'cartesia'] },
+    { disabled: ['claude-code', 'codex', 'agy'], expected: ['elevenlabs', 'cartesia'] },
   ])(
     'omits disabled system providers ($disabled) without probing them',
     async ({ disabled, expected }) => {
@@ -98,6 +105,11 @@ describe('configured provider usage', () => {
       }
       if (disabled.includes('codex')) {
         vi.mocked(getCodexUsageProvider).mockRejectedValue(new Error('Disabled Codex was probed'));
+      }
+      if (disabled.includes('agy')) {
+        vi.mocked(getAgyUsageProvider).mockRejectedValue(
+          new Error('Disabled Antigravity was probed')
+        );
       }
 
       const usage = await getAgentUsageStatus(execution);
@@ -131,6 +143,7 @@ describe('configured provider usage', () => {
 
     expect(disabled.providers.map((provider) => provider.id)).toEqual([
       'codex',
+      'agy',
       'elevenlabs',
       'cartesia',
     ]);

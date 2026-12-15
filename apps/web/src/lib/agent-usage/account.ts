@@ -13,7 +13,7 @@ const cacheSecret = randomBytes(32);
 /** Establish caller authority before reading a local CLI account. */
 export async function captureLocalUsageAccount<T extends object>(
   context: UsageProviderContext,
-  provider: 'claude-code' | 'codex',
+  provider: 'claude-code' | 'codex' | 'agy',
   readCredentials: (signal: AbortSignal) => Promise<T | null>
 ) {
   const signal = context.signal ?? new AbortController().signal;

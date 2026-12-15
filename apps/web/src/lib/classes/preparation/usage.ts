@@ -22,7 +22,7 @@ export const PREPARATION_STAGES = [
 ] as const;
 export type PreparationStage = (typeof PREPARATION_STAGES)[number];
 
-type AgentProvider = 'claude-code' | 'codex';
+type AgentProvider = 'claude-code' | 'codex' | 'agy';
 type SubscriptionAdmission = <Result>(
   provider: AgentProvider,
   dispatch: () => Promise<Result>,

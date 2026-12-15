@@ -174,14 +174,15 @@ export function resolveAi(
       };
     }
     case 'cli': {
-      const backend = provider === 'codex' ? 'codex' : 'claude-code';
+      const backend = provider === 'codex' ? 'codex' : provider === 'agy' ? 'agy' : 'claude-code';
       const configuration: AiResolution['infra'] = { aiProvider: backend };
       if (selectedModel) configuration.aiModel = selectedModel;
       return {
         ...empty,
         infra: configuration,
         preferredAiProvider: backend,
-        preferredAiModel: selectedModel || (backend === 'codex' ? backend : null),
+        preferredAiModel:
+          selectedModel || (backend === 'codex' || backend === 'agy' ? backend : null),
       };
     }
     case 'key': {

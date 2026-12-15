@@ -1,9 +1,10 @@
 import { openSottoSemaphore } from '@/lib/sidedoor/jobs/core/redis-semaphore';
 import { parseAgentModelId, type AgentProviderId } from '@/lib/agent-models/id';
-import { getClaudeSshHost, getCodexSshHost } from '@/lib/agent-availability';
+import { getAgySshHost, getClaudeSshHost, getCodexSshHost } from '@/lib/agent-availability';
 import type { AgentUsageProvider } from '@/lib/agent-usage/types';
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
+import { getAgyUsageProvider } from '@/lib/agent-usage/providers/agy';
 import { AgentSubscriptionLimitError } from '@/lib/providers/agents/subscription-limit';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 
@@ -14,14 +15,16 @@ const modelParts = (value: string) =>
     .filter(Boolean);
 
 export function canReadLocalSubscription(provider: AgentProviderId, isolatedImage?: string) {
-  return provider === 'codex'
-    ? !getCodexSshHost() && !process.env.CODEX_API_KEY
-    : !getClaudeSshHost() &&
-        !process.env.ANTHROPIC_BASE_URL &&
-        !process.env.ANTHROPIC_API_KEY &&
-        !process.env.ANTHROPIC_AUTH_TOKEN &&
-        !process.env.CLAUDE_CODE_OAUTH_TOKEN &&
-        !isolatedImage;
+  if (provider === 'codex') return !getCodexSshHost() && !process.env.CODEX_API_KEY;
+  if (provider === 'agy') return !getAgySshHost();
+  return (
+    !getClaudeSshHost() &&
+    !process.env.ANTHROPIC_BASE_URL &&
+    !process.env.ANTHROPIC_API_KEY &&
+    !process.env.ANTHROPIC_AUTH_TOKEN &&
+    !process.env.CLAUDE_CODE_OAUTH_TOKEN &&
+    !isolatedImage
+  );
 }
 
 export function subscriptionReserveStop(
@@ -30,7 +33,8 @@ export function subscriptionReserveStop(
   reservePercent: number,
   now = Date.now()
 ): { reason: 'unavailable' | 'reserve'; resetAt: string | null } | null {
-  const provider = usage.id === 'codex' || usage.id === 'claude-code' ? usage.id : undefined;
+  const provider =
+    usage.id === 'codex' || usage.id === 'claude-code' || usage.id === 'agy' ? usage.id : undefined;
   const selected = provider && parseAgentModelId(selection, provider);
   const refreshedAt = Date.parse(usage.refreshedAt);
   const unavailable = { reason: 'unavailable' as const, resetAt: null };
@@ -102,7 +106,12 @@ export async function withSubscriptionReserve<Result>(
   let failure: unknown;
   try {
     execution.signal?.throwIfAborted();
-    const lookup = provider === 'codex' ? getCodexUsageProvider : getClaudeUsageProvider;
+    const lookup =
+      provider === 'codex'
+        ? getCodexUsageProvider
+        : provider === 'agy'
+          ? getAgyUsageProvider
+          : getClaudeUsageProvider;
     const usage = await lookup(execution, { fresh: true });
     const stop = subscriptionReserveStop(usage, model, reservePercent);
     if (stop?.reason === 'unavailable')

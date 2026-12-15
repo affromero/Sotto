@@ -31,7 +31,8 @@ interface TtsProviderLogoProps {
     | 'rime'
     | 'playht'
     | 'claude-code'
-    | 'codex';
+    | 'codex'
+    | 'agy';
   size?: number;
   className?: string;
 }
@@ -371,6 +372,16 @@ export function TtsProviderLogo({ provider, size = 24, className }: TtsProviderL
           />
         </svg>
       );
+    case 'agy':
+      return (
+        <svg {...props}>
+          <rect width="24" height="24" rx="4" fill="#1F4DD8" />
+          <path
+            d="M12 5.5 17.5 17h-2.4l-1.1-2.5h-4L8.9 17H6.5L12 5.5Zm0 4.3-1.2 2.9h2.4L12 9.8Z"
+            fill="#fff"
+          />
+        </svg>
+      );
     case 'kokoro':
       return (
         <svg {...props}>
@@ -448,4 +459,5 @@ const PROVIDER_NAMES: Record<string, string> = {
   playht: 'PlayHT',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  agy: 'Antigravity',
 };

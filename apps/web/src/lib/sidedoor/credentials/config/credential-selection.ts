@@ -56,7 +56,7 @@ export async function validateSottoCredentialSelection(
   }
   for (const preferred of preferences) {
     for (const [scope, provider, registered, keyless] of [
-      ['ai', preferred?.aiProvider, getAiProviderIds(), ['local', 'claude-code', 'codex']],
+      ['ai', preferred?.aiProvider, getAiProviderIds(), ['local', 'claude-code', 'codex', 'agy']],
       ['tts', preferred?.ttsProvider, getProviderIds(), ['local', 'kokoro']],
       ['stt', preferred?.sttProvider, getSttProviderIds(), ['local']],
     ] as const) {

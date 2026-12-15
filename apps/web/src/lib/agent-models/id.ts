@@ -1,7 +1,7 @@
 export const AGENT_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 export const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type AgentEffortLevel = (typeof AGENT_EFFORT_LEVELS)[number];
-export type AgentProviderId = 'claude-code' | 'codex';
+export type AgentProviderId = 'claude-code' | 'codex' | 'agy';
 
 export interface AgentModelSelection {
   provider: AgentProviderId;
@@ -69,6 +69,11 @@ export function parseAgentModelId(
     const model = clean(base.slice('codex:'.length));
     return { provider: 'codex', model: model || null, effort };
   }
+  if (base === 'agy') return { provider: 'agy', model: null, effort: null };
+  if (base.startsWith('agy:')) {
+    const model = clean(base.slice('agy:'.length));
+    return { provider: 'agy', model: model || null, effort: null };
+  }
   if (providerHint) {
     return { provider: providerHint, model: clean(base) || null, effort };
   }
@@ -105,7 +110,12 @@ export function getAgentProviderForModelId(modelId: string): AgentProviderId | n
 export function getAgentModelDisplayName(modelId: string, short = false): string | null {
   const parsed = parseAgentModelId(modelId);
   if (!parsed) return null;
-  const providerLabel = parsed.provider === 'claude-code' ? 'Claude Code' : 'Codex';
+  const providerLabel =
+    parsed.provider === 'claude-code'
+      ? 'Claude Code'
+      : parsed.provider === 'codex'
+        ? 'Codex'
+        : 'Antigravity';
   const modelLabel = parsed.model ? titleAgentModel(parsed.model) : 'Configured default';
   const base = short ? modelLabel : `${providerLabel} ${modelLabel}`;
   return parsed.effort ? `${base} (${parsed.effort} effort)` : base;

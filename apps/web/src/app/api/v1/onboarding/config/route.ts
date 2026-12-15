@@ -49,9 +49,11 @@ export async function GET(request: NextRequest) {
       : null;
 
     const agentStatuses = isOwner
-      ? await Promise.all([getAgentStatus('claude-code'), getAgentStatus('codex')]).then(
-          ([claude, codex]) => ({ 'claude-code': claude, codex })
-        )
+      ? await Promise.all([
+          getAgentStatus('claude-code'),
+          getAgentStatus('codex'),
+          getAgentStatus('agy'),
+        ]).then(([claude, codex, agy]) => ({ 'claude-code': claude, codex, agy }))
       : null;
 
     return NextResponse.json({

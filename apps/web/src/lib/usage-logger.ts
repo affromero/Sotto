@@ -39,6 +39,7 @@ export async function logUsage(params: {
     totalCost === undefined &&
     params.service !== 'claude-code' &&
     params.service !== 'codex' &&
+    params.service !== 'agy' &&
     AI_SERVICES.has(params.service) &&
     params.model
   ) {
@@ -47,11 +48,13 @@ export async function logUsage(params: {
 
   try {
     const preparationId = currentClassPreparationId();
-    const agentSelection =
-      params.model && (params.service === 'codex' || params.service === 'claude-code')
-        ? parseAgentModelId(params.model, params.service)
+    const agentService =
+      params.service === 'codex' || params.service === 'claude-code' || params.service === 'agy'
+        ? params.service
         : null;
-    if (params.model && (params.service === 'codex' || params.service === 'claude-code')) {
+    const agentSelection =
+      params.model && agentService ? parseAgentModelId(params.model, agentService) : null;
+    if (params.model && agentService) {
       if (!agentSelection || agentSelection.provider !== params.service)
         throw new Error('Usage model must match its CLI provider');
       const canonical = formatAgentModelId(

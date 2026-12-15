@@ -32,6 +32,14 @@ import {
   CredentialBrokerCleanupError,
   type IsolatedClaudeExecution,
 } from './agents/isolated/isolated-agent';
+import {
+  CliBridgeError,
+  getCliBridgeClient,
+  isCliBridgeCleanupError,
+  normalizeBridgeUsage,
+  toBridgeAttachments,
+  toBridgeEffort,
+} from './agents/cli-bridge';
 
 const CLAUDE_CODE_DEFAULT_MODEL = getAiProviderMeta('claude-code').defaultModel;
 
@@ -289,6 +297,7 @@ export function isClaudeCleanupError(error: unknown): boolean {
     error instanceof ClaudeCleanupError ||
     error instanceof IsolatedCleanupError ||
     error instanceof CredentialBrokerCleanupError ||
+    isCliBridgeCleanupError(error) ||
     (error instanceof ProcessExecutionError && error.code === 'cleanup_failed')
   );
 }
@@ -321,18 +330,102 @@ async function* streamClaudeRaw(
   opts: ClaudeCodeOptions
 ): AsyncGenerator<string> {
   opts.signal?.throwIfAborted();
-  if (opts.isolated && (opts.useWebSearch || opts.images?.length || getClaudeSshHost())) {
+  const sshHost = getClaudeSshHost();
+  const bridge = sshHost ? null : getCliBridgeClient();
+  if (opts.isolated && (opts.useWebSearch || opts.images?.length || sshHost)) {
     throw new Error(
       'Isolated Claude supports local API-key text generation without search or images'
     );
   }
+  if (opts.isolated && bridge) {
+    throw new Error('Isolated Claude cannot be combined with the host CLI bridge.');
+  }
   const selection = resolveSelection(opts);
+  if (bridge) {
+    const attachments = toBridgeAttachments(opts.images);
+    const effort = toBridgeEffort(selection.effort);
+    let usage: TokenUsage | undefined;
+    let produced = false;
+    try {
+      for await (const event of bridge.streamExec(
+        {
+          provider: 'claude-code',
+          systemPrompt,
+          prompt,
+          model: selection.model,
+          ...(effort ? { effort } : {}),
+          streaming: streaming || attachments.length > 0,
+          useWebSearch: Boolean(opts.useWebSearch),
+          ...(attachments.length ? { attachments } : {}),
+          timeoutMs: opts.timeoutMs || 600000,
+        },
+        opts.signal
+      )) {
+        if (event.type === 'text') {
+          produced = true;
+          yield event.text;
+        } else if (event.type === 'usage') {
+          usage = normalizeBridgeUsage(event.usage);
+          opts.onUsage?.({ ...usage });
+        } else if (event.type === 'done') {
+          if (event.usage) {
+            usage = normalizeBridgeUsage(event.usage);
+            opts.onUsage?.({ ...usage });
+          }
+          if (!event.ok) {
+            const detail = event.error ?? '(no output)';
+            if (event.code === 'cleanup_failed') {
+              throw new ClaudeCleanupError(detail);
+            }
+            if (event.code === 'start_failed') {
+              throw new Error("claude-code: failed to spawn. Is the 'claude' CLI installed?");
+            }
+            if (reportsAgentSubscriptionLimit(detail)) {
+              throw new AgentSubscriptionLimitError(
+                'Claude Code has reached its subscription limit.',
+                { cause: new Error(detail) }
+              );
+            }
+            throw new Error(`claude-code: ${detail}`);
+          }
+          if (!produced && event.finalText) {
+            produced = true;
+            yield event.finalText;
+          }
+        }
+      }
+      if (!produced) throw new Error('claude-code: no output produced (empty response).');
+      return;
+    } catch (error) {
+      let reported: unknown = error;
+      if (error instanceof CliBridgeError) {
+        if (error.code === 'start_failed') {
+          reported = new Error("claude-code: failed to spawn. Is the 'claude' CLI installed?", {
+            cause: error,
+          });
+        } else if (reportsAgentSubscriptionLimit(error.message)) {
+          reported = new AgentSubscriptionLimitError(
+            'Claude Code has reached its subscription limit.',
+            { cause: error }
+          );
+        }
+      }
+      if (usage && !(reported instanceof GenerationUsageError)) {
+        throw new GenerationUsageError(
+          reported instanceof Error ? reported.message : 'Claude execution failed',
+          usage,
+          { cause: reported }
+        );
+      }
+      throw reported;
+    }
+  }
   const args = buildArgs(selection.model, systemPrompt, streaming, {
     ...opts,
     effort: selection.effort,
   });
   const stdin = claudeStdin(prompt, opts.images);
-  const { command, args: spawnArgs } = buildAgentInvocation('claude', args, getClaudeSshHost(), {
+  const { command, args: spawnArgs } = buildAgentInvocation('claude', args, sshHost, {
     remoteEnvKeys: CLAUDE_ENV_KEYS,
   });
   const invocation = opts.isolated ? null : createInvocationConfig();

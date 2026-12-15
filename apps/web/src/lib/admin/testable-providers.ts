@@ -32,7 +32,7 @@ export interface TestableProviders {
 function hasLocalSession(
   category: TestableProvider['category'],
   providerId: string,
-  agentReadiness: Record<'claude-code' | 'codex', AgentReadiness>
+  agentReadiness: Record<'claude-code' | 'codex' | 'agy', AgentReadiness>
 ): boolean {
   if (category === 'ai') {
     switch (providerId) {
@@ -40,6 +40,8 @@ function hasLocalSession(
         return agentReadiness['claude-code'] === 'ready';
       case 'codex':
         return agentReadiness.codex === 'ready';
+      case 'agy':
+        return agentReadiness.agy === 'ready';
       default:
         return false;
     }
@@ -71,18 +73,29 @@ function hasByokKey(
 
 /** Resolve every testable provider/model for the given admin, key-filtered. */
 export async function getTestableProviders(userId: string): Promise<TestableProviders> {
-  const [aiKeys, ttsKeys, claudeOffering, codexOffering, claudeStatus, codexStatus] =
-    await Promise.all([
-      listAiProviders(userId, true),
-      listByokProviders(userId, true),
-      getAgentModelOffering('claude-code'),
-      getAgentModelOffering('codex'),
-      getAgentStatus('claude-code'),
-      getAgentStatus('codex'),
-    ]);
+  const [
+    aiKeys,
+    ttsKeys,
+    claudeOffering,
+    codexOffering,
+    agyOffering,
+    claudeStatus,
+    codexStatus,
+    agyStatus,
+  ] = await Promise.all([
+    listAiProviders(userId, true),
+    listByokProviders(userId, true),
+    getAgentModelOffering('claude-code'),
+    getAgentModelOffering('codex'),
+    getAgentModelOffering('agy'),
+    getAgentStatus('claude-code'),
+    getAgentStatus('codex'),
+    getAgentStatus('agy'),
+  ]);
   const agentReadiness = {
     'claude-code': claudeStatus.readiness,
     codex: codexStatus.readiness,
+    agy: agyStatus.readiness,
   };
   const aiByokSet = new Set(aiKeys.map((k) => k.provider as string));
   const ttsByokSet = new Set(ttsKeys.map((k) => k.provider as string));
@@ -105,7 +118,9 @@ export async function getTestableProviders(userId: string): Promise<TestableProv
           ? claudeOffering.models
           : p.id === 'codex'
             ? codexOffering.models
-            : p.models;
+            : p.id === 'agy'
+              ? agyOffering.models
+              : p.models;
       return models.map((m) => ({
         category: 'ai' as const,
         providerId: p.id,

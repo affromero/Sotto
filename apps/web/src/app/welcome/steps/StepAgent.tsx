@@ -27,7 +27,7 @@ interface Props {
   onCredentialEdit?: () => void;
   /** Registry AI models keyed by backend provider id (anthropic, openai). */
   aiModels?: Record<string, ModelOption[]>;
-  agentStatuses?: Partial<Record<'claude-code' | 'codex', AgentStatus>>;
+  agentStatuses?: Partial<Record<'claude-code' | 'codex' | 'agy', AgentStatus>>;
   setAgent: (updater: (prev: AgentState) => AgentState) => void;
   onNext: () => void;
   onBack: () => void;
@@ -82,12 +82,14 @@ export function StepAgent({
   }, [savedCredentialReady, savedOutcome, agent.status, setAgent]);
 
   // Model options for the current method. key: claude → anthropic, codex → openai.
-  // cli: the matching keyless local agent backend (claude-code or codex).
+  // cli: the matching keyless local agent backend (claude-code, codex, or agy).
   const aiRegistryId =
     agent.method === 'cli'
       ? agent.provider === 'codex'
         ? 'codex'
-        : 'claude-code'
+        : agent.provider === 'agy'
+          ? 'agy'
+          : 'claude-code'
       : agent.method === 'key'
         ? aiModelProviderId(agent.provider)
         : null;
@@ -96,7 +98,13 @@ export function StepAgent({
     [aiModels, aiRegistryId]
   );
   const agentProvider: AgentProviderId | null =
-    agent.method === 'cli' ? (agent.provider === 'codex' ? 'codex' : 'claude-code') : null;
+    agent.method === 'cli'
+      ? agent.provider === 'codex'
+        ? 'codex'
+        : agent.provider === 'agy'
+          ? 'agy'
+          : 'claude-code'
+      : null;
   const agentSelection = agentProvider ? parseAgentModelId(agent.model, agentProvider) : null;
   const cliStatus = agentProvider ? agentStatuses?.[agentProvider] : undefined;
   const cliReadiness = cliStatus?.readiness ?? 'checking';
@@ -278,7 +286,7 @@ export function StepAgent({
             </div>
           )}
 
-          {!demoMode && prov.cli && (
+          {!demoMode && prov.cli && prov.keyHint && (
             <div className={c.methodTabs}>
               <button
                 className={`${c.methodTab} ${agent.method === 'cli' ? c.methodTabOn : ''}`}

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { AgentProviderId } from '../agent-models/id';
+import { isCliBridgeConfigured } from '../agents/cli-bridge';
 
 const SYNC_TIMEOUT_MS = 8_000;
 const POLL_MS = 100;
@@ -58,6 +59,7 @@ function syncRoot(): string | null {
 }
 
 export function credentialReloadAvailable(provider: AgentProviderId): boolean {
+  if (provider === 'agy' || isCliBridgeConfigured()) return false;
   const root = syncRoot();
   if (!root) return false;
   if (provider === 'claude-code') {

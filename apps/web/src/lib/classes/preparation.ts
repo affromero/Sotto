@@ -179,19 +179,24 @@ export async function requestClassPreparation(
   const ai = await resolveCapturedLearningAi(execution.userId, execution);
   if (
     input.subscriptionReservePercent !== undefined &&
-    ((ai.provider !== 'codex' && ai.provider !== 'claude-code') ||
+    ((ai.provider !== 'codex' && ai.provider !== 'claude-code' && ai.provider !== 'agy') ||
       !canReadLocalSubscription(ai.provider, ai.isolatedImage) ||
       !parseAgentModelId(ai.model, ai.provider)?.model)
   )
     throw new PreparationConflictError(
-      'Choose an explicit local Codex or Claude Code subscription model to use the reserve.'
+      'Choose an explicit local Codex, Claude Code, or Antigravity subscription model to use the reserve.'
     );
   if (input.reviewEffort !== undefined && ai.provider !== 'codex' && ai.provider !== 'claude-code')
     throw new PreparationConflictError(
       'Review effort applies only to Codex and Claude Code models.'
     );
   const moderationCredential = await captureLearningModerationCredential(execution);
-  if (budgeted && (ai.provider === 'codex' || (ai.provider === 'claude-code' && !ai.isolatedImage)))
+  if (
+    budgeted &&
+    (ai.provider === 'codex' ||
+      ai.provider === 'agy' ||
+      (ai.provider === 'claude-code' && !ai.isolatedImage))
+  )
     throw new PreparationConflictError(
       'Budgeted background preparation requires an API or local HTTP model. Select one in Settings.'
     );

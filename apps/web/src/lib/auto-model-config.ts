@@ -38,7 +38,7 @@ export interface AutoModelConfigUpdate {
   includedSttModels?: string[] | null;
 }
 
-export const SYSTEM_AI_PROVIDER_IDS = ['claude-code', 'codex'] as const;
+export const SYSTEM_AI_PROVIDER_IDS = ['claude-code', 'codex', 'agy'] as const;
 export type SystemAiProviderId = (typeof SYSTEM_AI_PROVIDER_IDS)[number];
 
 const DISABLED_SYSTEM_AI_PROVIDER_PREFIX = '__disabled-system-ai-provider:';
