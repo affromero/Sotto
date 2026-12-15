@@ -20,11 +20,11 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - uses: affromero/repo-maintenance@7dbc995ea4991b72936680511d3977f287994215 # v1.0.15
+      - uses: affromero/repo-maintenance@99e7b7d0dc065123046feb337165b3aedc7f1715 # v1.0.17
         with:
           rust-paths: 'tui apps/desktop/src-tauri'
           prepare: 'npx prisma generate --schema=apps/web/prisma/schema.prisma'
-      - uses: affromero/repo-maintenance@7dbc995ea4991b72936680511d3977f287994215 # v1.0.15
+      - uses: affromero/repo-maintenance@99e7b7d0dc065123046feb337165b3aedc7f1715 # v1.0.17
         with:
           working-directory: apps/desktop
           report-name: desktop-dead-code-reports

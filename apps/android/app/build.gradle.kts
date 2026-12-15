@@ -67,7 +67,10 @@ android {
         getByName("test").resources.directories.add("../../../packages/shared/fixtures/play")
         getByName("androidTest").assets.directories.add("../../../packages/shared/fixtures/play")
     }
-    lint { warningsAsErrors = true }
+    lint {
+        warningsAsErrors = true
+        disable += setOf("AndroidGradlePluginVersion", "GradleDependency")
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

@@ -203,7 +203,7 @@ final class PlayInvitationUITests: XCTestCase {
             }
             let bounds = app.frame
             var top = bounds.minY + 8
-            var bottom = bounds.maxY - 8
+            var bottom = bounds.maxY - (type == .switch ? 80 : 8)
             let navigation = app.navigationBars.firstMatch
             if navigation.exists, !navigation.frame.contains(frame) { top = max(top, navigation.frame.maxY + 4) }
             let keyboard = app.keyboards.firstMatch
