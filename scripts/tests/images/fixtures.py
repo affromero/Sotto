@@ -62,7 +62,7 @@ def receipt(role: str) -> dict[str, object]:
 def field(value: dict[str, object], key: str) -> dict[str, object]:
     child = value[key]
     if not isinstance(child, dict):
-        raise ValueError('Expected fixture object')
+        raise TypeError('Expected fixture object')
     return child
 
 
@@ -109,7 +109,7 @@ class ReceiptFixture(unittest.TestCase):
         self.receipts = {role: receipt(role) for role in REPOSITORIES}
 
     def aggregate(
-        self, attempt: int = 1,
+        self, attempt: int = 1, *, platform: str | None = None,
     ) -> tuple[int, str, dict[str, object] | None]:
         (self.root / 'receipts').mkdir(exist_ok=True)
         for role, value in self.receipts.items():
@@ -123,6 +123,8 @@ class ReceiptFixture(unittest.TestCase):
             '--output', str(output), '--run-id', '123',
             '--run-attempt', str(attempt),
             '--source-run-id', '100',
-        ], cwd=ROOT, env=environment(), text=True, capture_output=True)
+            *(['--platform', platform] if platform else []),
+        ], cwd=ROOT, env=environment(), text=True, capture_output=True,
+            check=False)
         return (result.returncode, result.stdout + result.stderr,
                 json.loads(output.read_text()) if output.exists() else None)

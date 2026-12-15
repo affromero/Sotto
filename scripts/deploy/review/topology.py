@@ -298,6 +298,7 @@ def candidate_compose(
             })
         services[role] = {
             'image': reference, 'pull_policy': 'never',
+            **({'init': True} if role == 'web' else {}),
             'container_name': f'{PROJECT}-{attempt_id}-{role}',
             'user': f'{runtime_uid}:{runtime_gid}',
             'environment': role_environment, 'volumes': mounts,

@@ -25,7 +25,7 @@ class ReviewArtifactTests(ImageCollectorFixture):
         labels['io.sotto.public-origin'] = 'https://demo.sotto.fm'
 
     def receipt_command(
-        self, operation: str,
+        self, operation: str, *options: str,
     ) -> subprocess.CompletedProcess[str]:
         (self.root / 'inspection.json').write_text(json.dumps([self.image]))
         return subprocess.run([
@@ -34,7 +34,17 @@ class ReviewArtifactTests(ImageCollectorFixture):
             '--receipt', str(self.root / 'review.json'),
             '--run-id', '123', '--run-attempt', '1',
             '--source-run-id', '100',
-        ], cwd=ROOT, env=self.env, text=True, capture_output=True)
+            *options,
+        ], cwd=ROOT, env=self.env, text=True, capture_output=True, check=False)
+
+    def test_arm_review_evidence_requires_explicit_validation_target(self) -> None:
+        self.arm_image()
+        options = ('--platform', 'linux/arm64')
+        result = self.receipt_command('collect', *options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(self.receipt_command('validate').returncode, 0)
+        result = self.receipt_command('validate', *options)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_review_image_has_its_own_origin_bound_receipt(self) -> None:
         result = self.receipt_command('collect')

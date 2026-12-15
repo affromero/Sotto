@@ -11,11 +11,12 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 describe('pinchtab client', () => {
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  const spyOnFetch = () => vi.spyOn(globalThis, 'fetch');
+  let fetchSpy: ReturnType<typeof spyOnFetch>;
   const originalEnv = process.env;
 
   beforeEach(() => {
-    fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy = spyOnFetch();
     // Reset modules so env changes take effect
     vi.resetModules();
     process.env = { ...originalEnv };
@@ -41,33 +42,77 @@ describe('pinchtab client', () => {
   });
 
   describe('extractViaPinchtab', () => {
+    beforeEach(() => {
+      fetchSpy.mockResolvedValue(Response.json({ closed: true }));
+    });
+
+    it('refuses to read the shared active tab without a navigation ID', async () => {
+      process.env.PINCHTAB_URL = 'http://localhost:9867';
+      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+      fetchSpy.mockResolvedValueOnce(Response.json({}));
+      await expect(extractViaPinchtab('https://example.com')).rejects.toThrow('no tab ID');
+      expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual(['http://localhost:9867/navigate']);
+    });
+
+    it('keeps overlapping article reads and cleanup scoped to their own tabs', async () => {
+      process.env.PINCHTAB_URL = 'http://localhost:9867';
+      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+      const open = new Set<string>();
+      fetchSpy.mockImplementation(async (input, init) => {
+        const endpoint = new URL(String(input));
+        if (endpoint.pathname === '/navigate') {
+          const { url, newTab } = JSON.parse(String(init?.body));
+          const tabId = newTab ? new URL(url).pathname : 'shared';
+          open.add(tabId);
+          return Response.json({ tabId });
+        }
+        if (endpoint.pathname === '/tab') {
+          const { action, tabId } = JSON.parse(String(init?.body));
+          return Response.json({ closed: action === 'close' && open.delete(tabId) });
+        }
+        const id = endpoint.searchParams.get('tabId');
+        return Response.json({ text: id && open.has(id) ? id : 'wrong article' });
+      });
+      const articles = await Promise.all([
+        extractViaPinchtab('https://example.com/first'),
+        extractViaPinchtab('https://example.com/second'),
+      ]);
+      expect(articles).toEqual(['/first', '/second']);
+      expect(open.size).toBe(0);
+    });
+
     it('navigates then extracts text content', async () => {
       process.env.PINCHTAB_URL = 'http://localhost:9867';
       const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
 
-      fetchSpy
-        .mockResolvedValueOnce(new Response('{}', { status: 200 })) // /navigate
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ text: 'Extracted article content here' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          })
-        ); // /text
+      fetchSpy.mockResolvedValueOnce(Response.json({ tabId: 'article/1' })).mockResolvedValueOnce(
+        new Response(JSON.stringify({ text: 'Extracted article content here' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      ); // /text
 
       const result = await extractViaPinchtab('https://example.com/spa');
 
       expect(result).toBe('Extracted article content here');
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
 
       // Verify /navigate call
       const navCall = fetchSpy.mock.calls[0];
       expect(navCall[0]).toBe('http://localhost:9867/navigate');
       expect(navCall[1]?.method).toBe('POST');
-      expect(JSON.parse(navCall[1]?.body as string)).toEqual({ url: 'https://example.com/spa' });
+      expect(JSON.parse(navCall[1]?.body as string)).toEqual({
+        url: 'https://example.com/spa',
+        newTab: true,
+      });
 
       // Verify /text call
       const textCall = fetchSpy.mock.calls[1];
-      expect(textCall[0]).toBe('http://localhost:9867/text');
+      expect(textCall[0]).toBe('http://localhost:9867/text?tabId=article%2F1');
+      expect(fetchSpy.mock.calls[2][0]).toBe('http://localhost:9867/tab');
+      expect(JSON.parse(fetchSpy.mock.calls[2][1]?.body as string)).toEqual({
+        action: 'close',
+        tabId: 'article/1',
+      });
     });
 
     it('sends Bearer auth header when PINCHTAB_TOKEN is set', async () => {
@@ -76,10 +121,8 @@ describe('pinchtab client', () => {
       const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
 
       fetchSpy
-        .mockResolvedValueOnce(new Response('{}', { status: 200 }))
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ text: 'content' }), { status: 200 })
-        );
+        .mockResolvedValueOnce(Response.json({ tabId: 'auth' }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ text: 'content' }), { status: 200 }));
 
       await extractViaPinchtab('https://example.com');
 
@@ -88,6 +131,7 @@ describe('pinchtab client', () => {
 
       const textHeaders = fetchSpy.mock.calls[1][1]?.headers as Record<string, string>;
       expect(textHeaders['Authorization']).toBe('Bearer my-secret-token');
+      expect(fetchSpy.mock.calls[2][1]?.headers).toEqual(navHeaders);
     });
 
     it('throws when /navigate returns HTTP error', async () => {
@@ -108,7 +152,7 @@ describe('pinchtab client', () => {
       const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
 
       fetchSpy
-        .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+        .mockResolvedValueOnce(Response.json({ tabId: 'failed' }))
         .mockResolvedValueOnce(
           new Response('Text extraction failed', { status: 502, statusText: 'Bad Gateway' })
         );
@@ -116,6 +160,10 @@ describe('pinchtab client', () => {
       await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
         'Pinchtab /text failed: HTTP 502'
       );
+      expect(JSON.parse(fetchSpy.mock.calls[2][1]?.body as string)).toEqual({
+        action: 'close',
+        tabId: 'failed',
+      });
     });
 
     it('throws when /text returns empty content', async () => {
@@ -123,10 +171,8 @@ describe('pinchtab client', () => {
       const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
 
       fetchSpy
-        .mockResolvedValueOnce(new Response('{}', { status: 200 }))
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ text: '' }), { status: 200 })
-        );
+        .mockResolvedValueOnce(Response.json({ tabId: 'empty' }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ text: '' }), { status: 200 }));
 
       await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
         'Pinchtab /text returned empty content'
@@ -148,9 +194,7 @@ describe('pinchtab client', () => {
 
       fetchSpy.mockRejectedValueOnce(new Error('Connection refused'));
 
-      await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
-        'Connection refused'
-      );
+      await expect(extractViaPinchtab('https://example.com')).rejects.toThrow('Connection refused');
     });
   });
 });
