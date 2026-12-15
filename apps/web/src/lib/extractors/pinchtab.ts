@@ -30,12 +30,12 @@ export async function extractViaPinchtab(url: string): Promise<string> {
     headers['Authorization'] = `Bearer ${process.env.PINCHTAB_TOKEN}`;
   }
 
+  let tabId: string | undefined;
   try {
-    // Step 1: Navigate to the URL
     const navResponse = await fetch(`${baseUrl}/navigate`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, newTab: true }),
       signal: controller.signal,
     });
 
@@ -44,11 +44,19 @@ export async function extractViaPinchtab(url: string): Promise<string> {
       throw new Error(`Pinchtab /navigate failed: HTTP ${navResponse.status} — ${body}`);
     }
 
-    // Step 2: Extract text content (Readability mode is the default)
-    const textResponse = await fetch(`${baseUrl}/text`, {
-      headers,
-      signal: controller.signal,
-    });
+    // Another worker can change the active tab between navigation and extraction.
+    const navigation = await navResponse.json();
+    if (typeof navigation?.tabId !== 'string' || !navigation.tabId.trim()) {
+      throw new Error('Pinchtab /navigate returned no tab ID');
+    }
+    tabId = navigation.tabId;
+    const textResponse = await fetch(
+      `${baseUrl}/text?tabId=${encodeURIComponent(navigation.tabId)}`,
+      {
+        headers,
+        signal: controller.signal,
+      }
+    );
 
     if (!textResponse.ok) {
       const body = await textResponse.text().catch(() => '');
@@ -64,5 +72,20 @@ export async function extractViaPinchtab(url: string): Promise<string> {
     return data.text;
   } finally {
     clearTimeout(timeout);
+    if (tabId) {
+      try {
+        const close = await fetch(`${baseUrl}/tab`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ action: 'close', tabId }),
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!close.ok || (await close.json())?.closed !== true) {
+          logger.warn('Pinchtab did not confirm tab closure');
+        }
+      } catch {
+        logger.warn('Pinchtab tab cleanup failed');
+      }
+    }
   }
 }
