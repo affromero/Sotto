@@ -13,6 +13,12 @@ import path from 'path';
 import { installCurrentProviderCredentialSnapshot } from '../../agent-credentials';
 import { renewCodexUsageAccount, CodexRefreshError } from '../../agent-credentials/codex-refresh';
 import { logger } from '../../logger';
+import {
+  cliBridgeCacheKey,
+  deriveBridgeAccountBinding,
+  getCliBridgeClient,
+  mapBridgeUsageToAgentProvider,
+} from '@/lib/agents/cli-bridge';
 import type {
   AgentUsageCacheEntry,
   AgentUsageCredits,
@@ -249,6 +255,18 @@ async function getCodexCredentials(signal?: AbortSignal): Promise<CodexCredentia
 /** Durable account identity intentionally excludes rotating OAuth credentials and cache keys. */
 export async function captureCodexSubscriptionAccount(context: UsageProviderContext) {
   if (getCodexSshHost() || process.env.CODEX_API_KEY) return null;
+  const bridge = getCliBridgeClient();
+  if (bridge) {
+    const { credentials } = await captureLocalUsageAccount(context, 'codex', async (signal) => {
+      const snapshot = await bridge.usage('codex', {
+        accountDomain: 'sotto-class-codex',
+        signal,
+      });
+      const binding = deriveBridgeAccountBinding('class-codex-subscription', snapshot);
+      return binding ? { binding } : null;
+    });
+    return credentials?.binding ?? null;
+  }
   const { credentials } = await captureLocalUsageAccount(context, 'codex', getCodexCredentials);
   if (
     !credentials ||
@@ -275,6 +293,49 @@ export async function captureCodexMaterialBinding(
   const capturedOptions = Object.freeze({ ...options });
   if (getCodexSshHost())
     throw new Error('Material recognition cannot bind a remote Codex account.');
+  const bridge = getCliBridgeClient();
+  if (bridge) {
+    if (process.env.CODEX_API_KEY)
+      throw new Error('Material recognition requires an identifiable local Codex OAuth account.');
+    const captured = await captureLocalUsageAccount(capturedContext, 'codex', async (signal) => {
+      const snapshot = await bridge.usage('codex', {
+        accountDomain: 'sotto-material-codex',
+        signal,
+      });
+      if (snapshot.authMode !== 'subscription' || !snapshot.accountBinding) return null;
+      return { accountBinding: snapshot.accountBinding };
+    });
+    if (!captured.credentials)
+      throw new Error('Material recognition requires an identifiable local Codex OAuth account.');
+    const selection = captureCodexMaterialInvocation(capturedOptions);
+    const key = deriveOwnedCredentialKey();
+    let fingerprint: string;
+    try {
+      fingerprint = createHmac('sha256', key)
+        .update(
+          JSON.stringify({
+            schemaVersion: 1,
+            purpose: 'material-recognition-bridge-codex',
+            provider: 'codex',
+            authority: captured.admission.identity,
+            accountBinding: captured.credentials.accountBinding,
+            selection,
+          })
+        )
+        .digest('hex');
+    } finally {
+      key.fill(0);
+    }
+    return Object.freeze({
+      fingerprint,
+      selection,
+      validate: async () => {
+        const current = await captureCodexMaterialBinding(capturedContext, capturedOptions);
+        if (current.fingerprint !== fingerprint)
+          throw new Error('The selected Codex account, model or material authority changed.');
+      },
+    });
+  }
   const captured = await captureLocalUsageAccount(capturedContext, 'codex', getCodexCredentials);
   const credentials = captured.credentials;
   if (
@@ -416,6 +477,65 @@ export async function getCodexUsageProvider(
   context: UsageProviderContext,
   options?: { fresh?: boolean }
 ): Promise<AgentUsageProvider> {
+  const bridge = getCodexSshHost() ? null : getCliBridgeClient();
+  if (bridge) {
+    const { admission, signal, fingerprint } = await captureLocalUsageAccount(
+      context,
+      'codex',
+      async () => ({ target: cliBridgeCacheKey() })
+    );
+    const cacheKey = fingerprint();
+    const now = Date.now();
+    if (
+      !options?.fresh &&
+      codexCache &&
+      codexCache.key === cacheKey &&
+      codexCache.expiresAt > now
+    ) {
+      return structuredClone(codexCache.value);
+    }
+    const publish = async (provider: AgentUsageProvider) => {
+      await admission.validate(signal);
+      codexCache = {
+        key: cacheKey,
+        expiresAt: Date.now() + ERROR_CACHE_TTL_MS,
+        value: structuredClone(provider),
+      };
+      return provider;
+    };
+    try {
+      await admission.validate(signal);
+      const snapshot = await bridge.usage('codex', {
+        accountDomain: 'sotto-usage-codex',
+        signal,
+      });
+      const provider = mapBridgeUsageToAgentProvider(snapshot, {
+        label: 'Codex',
+        shortLabel: 'Codex',
+      });
+      return await publish(provider);
+    } catch (error) {
+      if (error instanceof AggregateError) throw error;
+      if (error instanceof ProcessExecutionError && error.code === 'cleanup_failed') throw error;
+      signal.throwIfAborted();
+      if (error instanceof AccessError) throw error;
+      logger.warn('Failed to fetch Codex usage status over host bridge');
+      return publish(
+        buildProvider({
+          id: 'codex',
+          category: 'agent',
+          label: 'Codex',
+          shortLabel: 'Codex',
+          planLabel: null,
+          status: 'unavailable',
+          detail: 'Codex usage is unreachable right now.',
+          windows: [],
+          credits: null,
+          limitReached: false,
+        })
+      );
+    }
+  }
   const captured = await captureLocalUsageAccount(context, 'codex', getCodexCredentials);
   let { credentials, admission, fingerprint } = captured;
   const { signal } = captured;

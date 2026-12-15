@@ -194,6 +194,7 @@ const SUPPORTED_PROVIDERS: SupportedProvider[] = [
   { key: 'kokoro', name: 'Kokoro', logo: 'kokoro', capability: 'Local TTS' },
   { key: 'claude-code', name: 'Claude Code', logo: 'anthropic', capability: 'Agent' },
   { key: 'codex', name: 'Codex', logo: 'openai', capability: 'Agent' },
+  { key: 'agy', name: 'Antigravity', logo: 'agy', capability: 'Agent' },
   { key: 'anthropic', name: 'Anthropic', logo: 'anthropic', capability: 'AI' },
   { key: 'openai', name: 'OpenAI', logo: 'openai', capability: 'AI · TTS · STT' },
   { key: 'google', name: 'Google Gemini', logo: 'google', capability: 'AI · Live' },

@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import { buildAgentInvocation, minimalAgentEnvironment } from './agent-invocation';
 import { installCurrentProviderCredentialSnapshot } from './agent-credentials';
+import { cliBridgeCacheKey, getCliBridgeClient } from './agents/cli-bridge';
 
 export type AgentReadiness = 'ready' | 'not_installed' | 'not_authenticated' | 'unreachable';
 
@@ -10,7 +11,7 @@ export interface AgentStatus {
   detail: string | null;
 }
 
-type AgentProvider = 'claude-code' | 'codex';
+type AgentProvider = 'claude-code' | 'codex' | 'agy';
 
 const PROBE_TIMEOUT_MS = 10_000;
 const CACHE_MS = 60_000;
@@ -22,8 +23,9 @@ const CLAUDE_ENV_KEYS = [
   'ANTHROPIC_AUTH_TOKEN',
 ];
 const CODEX_ENV_KEYS = ['CODEX_HOME', 'CODEX_API_KEY'];
-let statusCache = new Map<AgentProvider, { at: number; status: AgentStatus }>();
-let statusInFlight = new Map<AgentProvider, Promise<AgentStatus>>();
+const AGY_ENV_KEYS = ['AGY_HOME', 'ANTIGRAVITY_HOME'];
+let statusCache = new Map<string, { at: number; status: AgentStatus }>();
+let statusInFlight = new Map<string, Promise<AgentStatus>>();
 
 /** Trimmed CLAUDE_CODE_SSH_HOST, or undefined when the CLI runs locally. */
 export function getClaudeSshHost(): string | undefined {
@@ -37,25 +39,40 @@ export function getCodexSshHost(): string | undefined {
   return host || undefined;
 }
 
+/** Trimmed AGY_SSH_HOST, or undefined when the CLI runs locally. */
+export function getAgySshHost(): string | undefined {
+  const host = process.env.AGY_SSH_HOST?.trim();
+  return host || undefined;
+}
+
 function providerConfig(provider: AgentProvider): {
   cli: string;
   sshHost?: string;
   authArgs: string[];
   envKeys: string[];
 } {
-  return provider === 'claude-code'
-    ? {
-        cli: 'claude',
-        sshHost: getClaudeSshHost(),
-        authArgs: ['auth', 'status'],
-        envKeys: CLAUDE_ENV_KEYS,
-      }
-    : {
-        cli: 'codex',
-        sshHost: getCodexSshHost(),
-        authArgs: ['login', 'status'],
-        envKeys: CODEX_ENV_KEYS,
-      };
+  if (provider === 'claude-code') {
+    return {
+      cli: 'claude',
+      sshHost: getClaudeSshHost(),
+      authArgs: ['auth', 'status'],
+      envKeys: CLAUDE_ENV_KEYS,
+    };
+  }
+  if (provider === 'codex') {
+    return {
+      cli: 'codex',
+      sshHost: getCodexSshHost(),
+      authArgs: ['login', 'status'],
+      envKeys: CODEX_ENV_KEYS,
+    };
+  }
+  return {
+    cli: 'agy',
+    sshHost: getAgySshHost(),
+    authArgs: ['login', '--status'],
+    envKeys: AGY_ENV_KEYS,
+  };
 }
 
 function probe(
@@ -105,21 +122,53 @@ export async function getAgentVersion(
   provider: AgentProvider,
   capturedSshHost: string | null
 ): Promise<string> {
+  if (!capturedSshHost) {
+    const bridge = getCliBridgeClient();
+    if (bridge) {
+      const response = await bridge.status(provider);
+      if (!response.version) throw new Error(`${provider} CLI version could not be verified.`);
+      return response.version;
+    }
+  }
   const result = await probe(provider, ['--version'], capturedSshHost);
   if (!result.ok) throw new Error(`${provider} CLI version could not be verified.`);
   return result.output;
 }
 
 export function getAgentStatus(provider: AgentProvider): Promise<AgentStatus> {
-  const cached = statusCache.get(provider);
+  const cacheKey = `${provider}:${cliBridgeCacheKey()}`;
+  const cached = statusCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CACHE_MS) return Promise.resolve(cached.status);
-  const existing = statusInFlight.get(provider);
+  const existing = statusInFlight.get(cacheKey);
   if (existing) return existing;
   const promise = (async () => {
-    installCurrentProviderCredentialSnapshot(provider);
     const config = providerConfig(provider);
-    const version = await probe(provider, ['--version']);
     let status: AgentStatus;
+    if (!config.sshHost) {
+      try {
+        const bridge = getCliBridgeClient();
+        if (bridge) {
+          const response = await bridge.status(provider);
+          status = {
+            readiness: response.readiness,
+            version: response.version,
+            detail: response.detail,
+          };
+          statusCache.set(cacheKey, { at: Date.now(), status });
+          return status;
+        }
+      } catch (error) {
+        status = {
+          readiness: 'unreachable',
+          version: null,
+          detail: error instanceof Error ? error.message : 'Host CLI bridge is unreachable.',
+        };
+        statusCache.set(cacheKey, { at: Date.now(), status });
+        return status;
+      }
+    }
+    if (provider !== 'agy') installCurrentProviderCredentialSnapshot(provider);
+    const version = await probe(provider, ['--version']);
     if (!version.ok) {
       status = {
         readiness: config.sshHost ? 'unreachable' : 'not_installed',
@@ -136,10 +185,10 @@ export function getAgentStatus(provider: AgentProvider): Promise<AgentStatus> {
             detail: auth.error || auth.output || 'CLI authentication probe failed.',
           };
     }
-    statusCache.set(provider, { at: Date.now(), status });
+    statusCache.set(cacheKey, { at: Date.now(), status });
     return status;
-  })().finally(() => statusInFlight.delete(provider));
-  statusInFlight.set(provider, promise);
+  })().finally(() => statusInFlight.delete(cacheKey));
+  statusInFlight.set(cacheKey, promise);
   return promise;
 }
 
@@ -154,4 +203,8 @@ export async function isClaudeAvailable(): Promise<boolean> {
 
 export async function isCodexAvailable(): Promise<boolean> {
   return (await getAgentStatus('codex')).readiness === 'ready';
+}
+
+export async function isAgyAvailable(): Promise<boolean> {
+  return (await getAgentStatus('agy')).readiness === 'ready';
 }

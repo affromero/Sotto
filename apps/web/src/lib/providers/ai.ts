@@ -98,7 +98,7 @@ export function aiProviderRules(
   provider: string,
   capturedEndpoint?: string
 ): readonly ProviderRequestRule[] {
-  if (provider === 'claude-code' || provider === 'codex') return [];
+  if (provider === 'claude-code' || provider === 'codex' || provider === 'agy') return [];
   const endpoint = capturedEndpoint ?? captureApiEndpoint(provider);
   const base = new URL(endpoint);
   base.search = '';
@@ -548,6 +548,42 @@ class CodexLazyProvider implements AIProvider {
   }
 }
 
+class AgyLazyProvider implements AIProvider {
+  private async createProvider(): Promise<AIProvider> {
+    const { AgyProvider } = await import('./agents/agy');
+    return new AgyProvider();
+  }
+
+  async generateResponse(
+    system: string,
+    messages: ChatMessage[],
+    opts?: AIOptions
+  ): Promise<AIResponse> {
+    const provider = await this.createProvider();
+    return dispatchClassPreparationResponse(
+      { provider: 'agy', system, messages, options: opts },
+      () => provider.generateResponse(system, messages, opts)
+    );
+  }
+
+  streamResponse(
+    system: string,
+    messages: ChatMessage[],
+    opts?: AIOptions
+  ): AsyncGenerator<string> {
+    const createProvider = this.createProvider.bind(this);
+    let cleanupError: (error: unknown) => boolean = () => false;
+    return interruptibleStream(
+      async function* (signal) {
+        const provider = await createProvider();
+        cleanupError = (await import('../agents/agy-client')).isAgyCleanupError;
+        yield* provider.streamResponse(system, messages, { ...opts, signal });
+      },
+      { signal: opts?.signal, isCleanupError: (error) => cleanupError(error) }
+    );
+  }
+}
+
 function createProvider(type: string): AIProvider {
   if (!type) {
     throw new Error(
@@ -566,6 +602,8 @@ function createProvider(type: string): AIProvider {
       return new ClaudeCodeLazyProvider();
     case 'codex':
       return new CodexLazyProvider();
+    case 'agy':
+      return new AgyLazyProvider();
     case 'local':
       return new LocalProvider();
     case 'meta':
@@ -585,7 +623,7 @@ function createProvider(type: string): AIProvider {
     }
     default:
       throw new Error(
-        `Unknown AI provider type: "${type}". Registered providers: anthropic, openai, google, meta, claude-code, codex, local, xai, deepseek, mistral, groq, nvidia`
+        `Unknown AI provider type: "${type}". Registered providers: anthropic, openai, google, meta, claude-code, codex, agy, local, xai, deepseek, mistral, groq, nvidia`
       );
   }
 }

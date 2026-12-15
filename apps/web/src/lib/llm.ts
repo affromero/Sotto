@@ -177,6 +177,19 @@ export async function generateResponse(
     return result;
   }
 
+  // Per-request Antigravity CLI routing (model "agy" or "agy:<model>")
+  if (options?.model === 'agy' || options?.model?.startsWith('agy:')) {
+    assertRoutedTools(options.tools);
+    const { executeAgy } = await import('./agents/agy-client');
+    const { serializeMessages } = await import('./agent-messages');
+    const textMessages = messages.map((m) => ({ role: m.role, content: extractText(m.content) }));
+    return executeAgy(systemPrompt, serializeMessages(textMessages), {
+      signal: options.signal,
+      onUsage: options.onUsage,
+      model: options.model,
+    });
+  }
+
   // Per-request local routing (OpenAI-compatible local server, e.g. "local:qwen3").
   // Routed by prefix here so the registry guardrail below never sees the
   // host-defined model name.
@@ -295,6 +308,8 @@ export function streamResponse(
         cleanupError = (await import('./codex-client')).isCodexCleanupError;
       if (options?.model?.startsWith('claude-code:'))
         cleanupError = (await import('./claude-code-client')).isClaudeCleanupError;
+      if (options?.model === 'agy' || options?.model?.startsWith('agy:'))
+        cleanupError = (await import('./agents/agy-client')).isAgyCleanupError;
       yield* streamResponseRaw(systemPrompt, messages, { ...options, signal });
     },
     { signal: options?.signal, isCleanupError: (error) => cleanupError(error) }
@@ -361,6 +376,28 @@ async function* streamResponseRaw(
       model: options.model,
     };
     yield* streamCodex(systemPrompt, serializeMessages(textMessages), {
+      signal: options.signal,
+      model: options.model,
+      onUsage: (value) => {
+        usage = { ...value };
+      },
+    });
+    options?.onComplete?.({ ...usage });
+    return;
+  }
+
+  // Per-request Antigravity CLI routing (model "agy" or "agy:<model>")
+  if (options?.model === 'agy' || options?.model?.startsWith('agy:')) {
+    assertRoutedTools(options.tools);
+    const { streamAgy } = await import('./agents/agy-client');
+    const { serializeMessages } = await import('./agent-messages');
+    const textMessages = messages.map((m) => ({ role: m.role, content: extractText(m.content) }));
+    let usage: TokenUsage & { model: string } = {
+      inputTokens: null,
+      outputTokens: null,
+      model: options.model,
+    };
+    yield* streamAgy(systemPrompt, serializeMessages(textMessages), {
       signal: options.signal,
       model: options.model,
       onUsage: (value) => {

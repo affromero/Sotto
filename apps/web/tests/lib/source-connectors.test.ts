@@ -6,12 +6,16 @@ import {
 } from '@/lib/source-connectors';
 
 describe('buildPrivateSourceReadiness', () => {
-  it('keeps Slack, Gmail, Claude Code, and Codex as private connector definitions', () => {
+  it('keeps Slack, Gmail, Claude Code, Codex, and Antigravity as private connector definitions', () => {
     expect(SOURCE_CONNECTORS.map((connector) => connector.id)).toEqual(['slack', 'gmail']);
-    expect(LOCAL_AGENT_SOURCES.map((connector) => connector.id)).toEqual(['claude-code', 'codex']);
+    expect(LOCAL_AGENT_SOURCES.map((connector) => connector.id)).toEqual([
+      'claude-code',
+      'codex',
+      'agy',
+    ]);
 
     const readiness = buildPrivateSourceReadiness({
-      commandAvailability: { gws: true, claude: true, codex: true },
+      commandAvailability: { gws: true, claude: true, codex: true, agy: true },
       env: {
         SLACK_BOT_TOKEN: 'xoxb-test',
         SLACK_SIGNING_SECRET: 'secret',
@@ -43,6 +47,13 @@ describe('buildPrivateSourceReadiness', () => {
           id: 'codex',
           kind: 'local-agent',
           command: 'codex',
+          privateOnly: true,
+          status: 'ready',
+        }),
+        expect.objectContaining({
+          id: 'agy',
+          kind: 'local-agent',
+          command: 'agy',
           privateOnly: true,
           status: 'ready',
         }),

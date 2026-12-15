@@ -13,9 +13,14 @@ import {
   type AgentModelSelection,
   type AgentProviderId,
 } from './id';
+import { inspectCliModels, type CliModelOption } from 'thesidedoor-core/runtime/cli-bridge';
+import { ProcessRunner } from 'thesidedoor-core/runtime/process';
 import { getAiProviderMeta, type AiModelOption } from '../providers/ai-registry';
 import { discoverCodexModels, type CodexModelOffering } from './codex-app-server';
 import { getAgentStatus } from '../agent-availability';
+import { getCliBridgeClient } from '../agents/cli-bridge';
+
+const agyDiscoveryRunner = new ProcessRunner(2);
 
 type AgentModelEnv = Record<string, string | undefined>;
 export { normalizeAgentModelId, parseAgentModelId, type AgentProviderId } from './id';
@@ -191,6 +196,7 @@ function effortOptions(
   provider: AgentProviderId,
   opts: AgentModelDiscoveryOptions
 ): AgentEffortLevel[] {
+  if (provider === 'agy') return [];
   const env = opts.env ?? process.env;
   const fromEnv =
     provider === 'claude-code'
@@ -233,6 +239,36 @@ function baseModelOptions(
         tier: registry?.tier ?? 'balanced',
       };
     });
+  }
+
+  if (provider === 'agy') {
+    const registryEntries = getAiProviderMeta('agy').models;
+    const registryById = new Map(registryEntries.map((entry) => [entry.id, entry] as const));
+    const models = unique([
+      ...splitConfiguredList(env.AGY_MODELS),
+      env.AGY_MODEL,
+      ...configuredAgentModels(provider, opts.autoConfig),
+      ...registryEntries.map((entry) => entry.id),
+    ]);
+    return [
+      {
+        provider: 'agy',
+        model: null,
+        displayName: 'Configured Antigravity default',
+        shortDisplayName: 'Configured default',
+        tier: 'balanced',
+      },
+      ...models.map((model) => {
+        const registry = registryById.get(model);
+        return {
+          provider: 'agy' as const,
+          model,
+          displayName: registry?.displayName ?? titleAgentModel(model),
+          shortDisplayName: registry?.shortDisplayName ?? titleAgentModel(model),
+          tier: registry?.tier ?? 'balanced',
+        };
+      }),
+    ];
   }
 
   const codexModels = unique([
@@ -342,10 +378,126 @@ function liveCodexOptions(
   return options.filter((option) => !seen.has(option.id) && Boolean(seen.add(option.id)));
 }
 
+function liveAgyOptions(
+  offerings: readonly CliModelOption[],
+  opts: AgentModelDiscoveryOptions
+): AiModelOption[] {
+  const registryById = new Map(
+    getAiProviderMeta('agy').models.map((entry) => [entry.id, entry] as const)
+  );
+  const options: AiModelOption[] = [
+    toAiModelOption({
+      provider: 'agy',
+      model: null,
+      displayName: 'Configured Antigravity default',
+      shortDisplayName: 'Configured default',
+      tier: 'balanced',
+    }),
+  ];
+  const liveIds = new Set<string>();
+  for (const offering of offerings) {
+    liveIds.add(offering.id);
+    const registry = registryById.get(offering.id);
+    options.push(
+      toAiModelOption({
+        provider: 'agy',
+        model: offering.id,
+        displayName: registry?.displayName ?? offering.name ?? titleAgentModel(offering.id),
+        shortDisplayName:
+          registry?.shortDisplayName ?? offering.name ?? titleAgentModel(offering.id),
+        tier: registry?.tier ?? (offering.isDefault ? 'best' : 'balanced'),
+      })
+    );
+  }
+  for (const option of getAgentModelOptions('agy', opts)) {
+    const parsed = parseAgentModelId(option.id, 'agy');
+    if (parsed?.model && !liveIds.has(parsed.model)) options.push(option);
+  }
+  const seen = new Set<string>();
+  return options.filter((option) => !seen.has(option.id) && Boolean(seen.add(option.id)));
+}
+
+function bridgeCodexOfferings(models: readonly CliModelOption[]): CodexModelOffering[] {
+  return models.map((entry) => ({
+    model: entry.id,
+    isDefault: entry.isDefault,
+    defaultEffort:
+      entry.defaultEffort && isAgentEffort(entry.defaultEffort) ? entry.defaultEffort : null,
+    effortOptions: entry.effortOptions.flatMap((effort) => (isAgentEffort(effort) ? [effort] : [])),
+  }));
+}
+
 export async function getAgentModelOffering(
   provider: AgentProviderId,
   opts: AgentModelDiscoveryOptions = {}
 ): Promise<AgentModelOffering> {
+  const bridge = getCliBridgeClient(opts.env);
+  if (bridge) {
+    try {
+      const response = await bridge.models(provider);
+      if (provider === 'claude-code') {
+        return {
+          models: getAgentModelOptions(provider, opts),
+          source: response.source === 'live' ? 'configured' : response.source,
+          error: response.error,
+          defaultModel: response.defaultModel ?? getAiProviderMeta('claude-code').defaultModel,
+          defaultEffort:
+            response.defaultEffort && isAgentEffort(response.defaultEffort)
+              ? response.defaultEffort
+              : null,
+        };
+      }
+      if (provider === 'codex') {
+        if (response.source === 'live' && response.models.length > 0) {
+          const offerings = bridgeCodexOfferings(response.models);
+          const selected = offerings.find((offering) => offering.isDefault) ?? offerings[0];
+          return {
+            models: liveCodexOptions(offerings, opts),
+            source: 'live',
+            error: null,
+            defaultModel: selected?.model ?? null,
+            defaultEffort: selected?.defaultEffort ?? null,
+          };
+        }
+        return {
+          models: getAgentModelOptions(provider, opts),
+          source: 'curated',
+          error: response.error,
+          defaultModel: response.defaultModel,
+          defaultEffort:
+            response.defaultEffort && isAgentEffort(response.defaultEffort)
+              ? response.defaultEffort
+              : null,
+        };
+      }
+      if (response.source === 'live' && response.models.length > 0) {
+        return {
+          models: liveAgyOptions(response.models, opts),
+          source: 'live',
+          error: null,
+          defaultModel: response.defaultModel,
+          defaultEffort: null,
+        };
+      }
+      return {
+        models: getAgentModelOptions('agy', opts),
+        source: 'curated',
+        error: response.error,
+        defaultModel: response.defaultModel ?? getAiProviderMeta('agy').defaultModel,
+        defaultEffort: null,
+      };
+    } catch (error) {
+      return {
+        models: getAgentModelOptions(provider, opts),
+        source: 'curated',
+        error:
+          error instanceof Error ? error.message : `${provider} bridge model discovery failed.`,
+        defaultModel: provider === 'codex' ? null : getAiProviderMeta(provider).defaultModel,
+        defaultEffort: null,
+      };
+    }
+  }
+
   if (provider === 'claude-code') {
     return {
       models: getAgentModelOptions(provider, opts),
@@ -354,6 +506,50 @@ export async function getAgentModelOffering(
       defaultModel: getAiProviderMeta('claude-code').defaultModel,
       defaultEffort: null,
     };
+  }
+  if (provider === 'agy') {
+    const status = await getAgentStatus('agy');
+    if (status.readiness !== 'ready') {
+      const label = status.readiness.replaceAll('_', ' ');
+      return {
+        models: getAgentModelOptions('agy', opts),
+        source: 'curated',
+        error: `Antigravity is ${label}.`,
+        defaultModel: getAiProviderMeta('agy').defaultModel,
+        defaultEffort: null,
+      };
+    }
+    try {
+      const response = await inspectCliModels('agy', {
+        runner: agyDiscoveryRunner,
+        env: opts.env ?? process.env,
+        bindingSecret: Buffer.alloc(32),
+      });
+      if (response.source === 'live' && response.models.length > 0) {
+        return {
+          models: liveAgyOptions(response.models, opts),
+          source: 'live',
+          error: null,
+          defaultModel: response.defaultModel,
+          defaultEffort: null,
+        };
+      }
+      return {
+        models: getAgentModelOptions('agy', opts),
+        source: 'curated',
+        error: response.error,
+        defaultModel: getAiProviderMeta('agy').defaultModel,
+        defaultEffort: null,
+      };
+    } catch (error) {
+      return {
+        models: getAgentModelOptions('agy', opts),
+        source: 'curated',
+        error: error instanceof Error ? error.message : 'Antigravity model discovery failed.',
+        defaultModel: getAiProviderMeta('agy').defaultModel,
+        defaultEffort: null,
+      };
+    }
   }
   const status = await getAgentStatus('codex');
   if (status.readiness !== 'ready') {

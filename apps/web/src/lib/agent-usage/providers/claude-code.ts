@@ -11,6 +11,12 @@ import { getClaudeSshHost } from '../../agent-availability';
 import { installCurrentProviderCredentialSnapshot } from '../../agent-credentials';
 import { getClaudeSharedCredentialsPath } from '../../agent-credentials/claude-shared';
 import { deriveOwnedCredentialKey } from '@/lib/credentials/byok-crypto';
+import {
+  cliBridgeCacheKey,
+  deriveBridgeAccountBinding,
+  getCliBridgeClient,
+  mapBridgeUsageToAgentProvider,
+} from '@/lib/agents/cli-bridge';
 import type {
   AgentUsageCacheEntry,
   AgentUsageProvider,
@@ -103,6 +109,22 @@ export async function captureClaudeSubscriptionAccount(context: UsageProviderCon
     context.learningSelection?.isolatedImage
   )
     return null;
+  const bridge = getCliBridgeClient();
+  if (bridge) {
+    const { credentials } = await captureLocalUsageAccount(
+      context,
+      'claude-code',
+      async (signal) => {
+        const snapshot = await bridge.usage('claude-code', {
+          accountDomain: 'sotto-class-claude',
+          signal,
+        });
+        const binding = deriveBridgeAccountBinding('class-claude-subscription', snapshot);
+        return binding ? { binding } : null;
+      }
+    );
+    return credentials?.binding ?? null;
+  }
   const { credentials } = await captureLocalUsageAccount(
     context,
     'claude-code',
@@ -268,6 +290,69 @@ export async function getClaudeUsageProvider(
   context: UsageProviderContext,
   options?: { fresh?: boolean }
 ): Promise<AgentUsageProvider> {
+  const bridge = getClaudeSshHost() ? null : getCliBridgeClient();
+  if (bridge) {
+    const { admission, signal, fingerprint } = await captureLocalUsageAccount(
+      context,
+      'claude-code',
+      async () => ({ target: cliBridgeCacheKey() })
+    );
+    const cacheKey = fingerprint();
+    const now = Date.now();
+    if (
+      !options?.fresh &&
+      claudeCache &&
+      claudeCache.key === cacheKey &&
+      claudeCache.expiresAt > now
+    ) {
+      return structuredClone(claudeCache.value);
+    }
+    const publish = async (provider: AgentUsageProvider, ttl: number) => {
+      await admission.validate(signal);
+      claudeCache = {
+        key: cacheKey,
+        expiresAt: Date.now() + ttl,
+        value: structuredClone(provider),
+      };
+      return provider;
+    };
+    try {
+      await admission.validate(signal);
+      const snapshot = await bridge.usage('claude-code', {
+        accountDomain: 'sotto-usage-claude',
+        signal,
+      });
+      const provider = mapBridgeUsageToAgentProvider(snapshot, {
+        label: 'Claude Code',
+        shortLabel: 'Claude',
+      });
+      return await publish(
+        provider,
+        provider.status === 'ready' ? CLAUDE_CACHE_TTL_MS : ERROR_CACHE_TTL_MS
+      );
+    } catch (error) {
+      if (error instanceof AggregateError) throw error;
+      if (error instanceof ProcessExecutionError && error.code === 'cleanup_failed') throw error;
+      signal.throwIfAborted();
+      if (error instanceof AccessError) throw error;
+      logger.warn('Failed to fetch Claude Code usage status over host bridge');
+      return publish(
+        buildProvider({
+          id: 'claude-code',
+          category: 'agent',
+          label: 'Claude Code',
+          shortLabel: 'Claude',
+          planLabel: null,
+          status: 'unavailable',
+          detail: 'Claude usage is unreachable right now.',
+          windows: [],
+          credits: null,
+          limitReached: false,
+        }),
+        ERROR_CACHE_TTL_MS
+      );
+    }
+  }
   const { credentials, admission, signal, fingerprint } = await captureLocalUsageAccount(
     context,
     'claude-code',

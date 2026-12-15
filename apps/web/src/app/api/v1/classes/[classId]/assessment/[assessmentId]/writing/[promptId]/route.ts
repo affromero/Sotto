@@ -67,7 +67,7 @@ export function POST(request: NextRequest, params: Params) {
       if (!result) {
         if (!initial.captured) throw new AssessmentFenceConflict();
         const ai = await resolveCapturedLearningAi(identity.userId, execution);
-        if (['codex', 'claude-code'].includes(ai.provider))
+        if (['codex', 'claude-code', 'agy'].includes(ai.provider))
           return errorResponse('The selected AI provider cannot grade this assessment.', 422);
         const moderation = await captureLearningModerationCredential(execution);
         const selection = {

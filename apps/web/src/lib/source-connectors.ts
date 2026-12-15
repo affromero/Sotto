@@ -1,7 +1,7 @@
 import { isCommandAvailable } from './local-command';
 
 type WorkspaceSourceConnectorId = 'slack' | 'gmail';
-type LocalAgentSourceId = 'claude-code' | 'codex';
+type LocalAgentSourceId = 'claude-code' | 'codex' | 'agy';
 type PrivateSourceConnectorId = WorkspaceSourceConnectorId | LocalAgentSourceId;
 type PrivateSourceKind = 'workspace' | 'local-agent';
 type PrivateSourceStatus = 'ready' | 'action_required';
@@ -142,6 +142,32 @@ export const LOCAL_AGENT_SOURCES: PrivateSourceConnectorDefinition[] = [
       'Install and authenticate the codex CLI.',
       'Create a Sotto API key.',
       'Use the MCP ingest_agent_output tool or POST to /api/v1/ingest/agent.',
+    ],
+  },
+  {
+    id: 'agy',
+    kind: 'local-agent',
+    label: 'Antigravity',
+    description:
+      'Antigravity CLI runs on the host or via the Sidedoor host CLI bridge without container credentials.',
+    authMode: 'local-cli',
+    privateOnly: true,
+    command: 'agy',
+    envVars: [
+      {
+        name: 'SIDEDOOR_CLI_BRIDGE_SOCKET',
+        required: false,
+        purpose: 'Unix socket path to the host sidedoor-cli-bridge service.',
+      },
+      {
+        name: 'AGY_MODEL',
+        required: false,
+        purpose: 'Optional default Antigravity model ID.',
+      },
+    ],
+    setupActions: [
+      'Install and sign in to the agy CLI on the host (agy login).',
+      'Start sidedoor-cli-bridge (or sotto-host agent-bridge) when running Sotto in Docker.',
     ],
   },
 ];

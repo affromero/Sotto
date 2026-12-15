@@ -54,7 +54,7 @@ const GROUPS: Array<{
       {
         key: 'aiProvider',
         label: 'Provider',
-        placeholder: 'anthropic · openai · google · claude-code · local',
+        placeholder: 'anthropic · openai · google · claude-code · codex · agy · local',
       },
       { key: 'aiModel', label: 'Model', placeholder: 'blank for the provider default' },
       { key: 'liveModel', label: 'Live model', placeholder: 'Gemini Live model (optional)' },

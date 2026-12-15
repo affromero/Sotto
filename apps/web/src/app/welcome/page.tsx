@@ -25,12 +25,13 @@ export const dynamic = 'force-dynamic';
  */
 async function buildModelMeta(selfHosted: boolean): Promise<ModelMeta> {
   const autoConfig = selfHosted ? await getAutoModelConfig() : undefined;
-  const [claudeOffering, codexOffering] = selfHosted
+  const [claudeOffering, codexOffering, agyOffering] = selfHosted
     ? await Promise.all([
         getAgentModelOffering('claude-code', { autoConfig }),
         getAgentModelOffering('codex', { autoConfig }),
+        getAgentModelOffering('agy', { autoConfig }),
       ])
-    : [getAiProviderMeta('claude-code'), getAiProviderMeta('codex')];
+    : [getAiProviderMeta('claude-code'), getAiProviderMeta('codex'), getAiProviderMeta('agy')];
   const opt = <T extends { id: string; displayName: string }>(models: T[]) =>
     models.map((m) => ({ id: m.id, label: m.displayName }));
   return {
@@ -40,6 +41,7 @@ async function buildModelMeta(selfHosted: boolean): Promise<ModelMeta> {
       // Backs the CLI (claude-code) model picker: haiku/sonnet/opus.
       'claude-code': opt(claudeOffering.models),
       codex: opt(codexOffering.models),
+      agy: opt(agyOffering.models),
       // Cloud LLM cards.
       xai: opt(getAiProviderMeta('xai').models),
       deepseek: opt(getAiProviderMeta('deepseek').models),

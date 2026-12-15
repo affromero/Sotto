@@ -6,6 +6,7 @@ import type {
 } from './types';
 import { getClaudeUsageProvider, parseClaudeUsagePayload } from './providers/claude-code';
 import { getCodexUsageProvider, parseCodexUsagePayload } from './providers/codex';
+import { getAgyUsageProvider } from './providers/agy';
 import {
   getElevenLabsUsageProvider,
   parseElevenLabsSubscriptionPayload,
@@ -22,6 +23,7 @@ import { getAutoModelConfig, resolveDisabledSystemAiProviders } from '@/lib/auto
 const PROVIDER_ADAPTERS: { id: string; adapter: UsageProviderAdapter }[] = [
   { id: 'claude-code', adapter: getClaudeUsageProvider },
   { id: 'codex', adapter: getCodexUsageProvider },
+  { id: 'agy', adapter: getAgyUsageProvider },
   { id: 'elevenlabs', adapter: getElevenLabsUsageProvider },
   { id: 'cartesia', adapter: getCartesiaUsageProvider },
 ];
@@ -48,7 +50,8 @@ export async function getAgentUsageStatus(
   const disabledProviders = resolveDisabledSystemAiProviders(await getAutoModelConfig());
   const results = await Promise.allSettled(
     PROVIDER_ADAPTERS.filter(
-      ({ id }) => (id !== 'claude-code' && id !== 'codex') || !disabledProviders.has(id)
+      ({ id }) =>
+        (id !== 'claude-code' && id !== 'codex' && id !== 'agy') || !disabledProviders.has(id)
     ).map(async ({ adapter }) => {
       try {
         await admit.validate(signal);

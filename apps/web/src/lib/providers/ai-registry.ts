@@ -52,6 +52,7 @@ export type AiProviderId =
   | 'google'
   | 'claude-code'
   | 'codex'
+  | 'agy'
   | 'local'
   | 'together'
   | 'deepgram'
@@ -138,6 +139,19 @@ const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     capabilities: { web: true, vision: true, nativeJsonSchema: true },
     auth: {
       fields: aiCredentialForm('codex').fields,
+    },
+  },
+
+  agy: {
+    id: 'agy',
+    displayName: 'Antigravity (CLI)',
+    shortLabel: 'Antigravity',
+    defaultModel: 'agy',
+    getApiKeyUrl: aiCredentialForm('agy').getApiKeyUrl,
+    models: modelPresets('agy'),
+    capabilities: { web: false, vision: false },
+    auth: {
+      fields: aiCredentialForm('agy').fields,
     },
   },
 
@@ -385,7 +399,7 @@ export function getAiModelDisplayName(modelId: string): string {
 // ---------------------------------------------------------------------------
 
 export interface AiProviderClientMeta {
-  id: Exclude<AiProviderId, 'claude-code' | 'codex' | 'local'>;
+  id: Exclude<AiProviderId, 'claude-code' | 'codex' | 'agy' | 'local'>;
   displayName: string;
   getApiKeyUrl: string;
   models: AiModelOption[];
@@ -395,7 +409,7 @@ export interface AiProviderClientMeta {
 }
 
 const AI_CLIENT_DESCRIPTIONS: Record<
-  Exclude<AiProviderId, 'claude-code' | 'codex' | 'local'>,
+  Exclude<AiProviderId, 'claude-code' | 'codex' | 'agy' | 'local'>,
   { description: string; badge: 'optional' | 'free' | null }
 > = {
   anthropic: { description: 'Better script generation and creative writing', badge: 'optional' },
@@ -437,8 +451,11 @@ const AI_CLIENT_DESCRIPTIONS: Record<
 export function getAllAiProviderClientMeta(): AiProviderClientMeta[] {
   return Object.values(AI_PROVIDERS)
     .filter(
-      (p): p is AiProviderMeta & { id: Exclude<AiProviderId, 'claude-code' | 'codex' | 'local'> } =>
-        p.id !== 'claude-code' && p.id !== 'codex' && p.id !== 'local'
+      (
+        p
+      ): p is AiProviderMeta & {
+        id: Exclude<AiProviderId, 'claude-code' | 'codex' | 'agy' | 'local'>;
+      } => p.id !== 'claude-code' && p.id !== 'codex' && p.id !== 'agy' && p.id !== 'local'
     )
     .map((p) => ({
       id: p.id,
@@ -492,7 +509,12 @@ export function isValidModelId(modelId: string): boolean {
  * user-provided hosted API key.
  */
 export function providerRequiresAiKey(providerId: string | null | undefined): boolean {
-  return providerId !== 'claude-code' && providerId !== 'codex' && providerId !== 'local';
+  return (
+    providerId !== 'claude-code' &&
+    providerId !== 'codex' &&
+    providerId !== 'agy' &&
+    providerId !== 'local'
+  );
 }
 
 /**

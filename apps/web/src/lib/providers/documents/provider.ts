@@ -46,6 +46,8 @@ export function documentProvider(provider: string, delegate: AIProvider): AIProv
             cleanupError = (await import('../../claude-code-client')).isClaudeCleanupError;
           if (provider === 'codex')
             cleanupError = (await import('../../codex-client')).isCodexCleanupError;
+          if (provider === 'agy')
+            cleanupError = (await import('../../agents/agy-client')).isAgyCleanupError;
           const input = await messagesFor(provider, messages, { ...options, signal });
           yield* delegate.streamResponse(system, input, { ...options, signal });
           await options?.sourceDocuments?.validate();

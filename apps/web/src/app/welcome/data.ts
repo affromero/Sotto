@@ -614,6 +614,13 @@ export const PROVIDERS: Provider[] = [
     keyHint: 'sk-…',
   },
   {
+    id: 'agy',
+    name: 'Antigravity',
+    meta: 'Google · Host CLI',
+    icon: 'plug',
+    cli: { label: 'Antigravity CLI', bin: 'agy' },
+  },
+  {
     id: 'xai',
     name: 'Grok',
     meta: 'xAI · API key',

@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/api-keys';
 import { listAiProviders } from '@/lib/byok';
 import { getAiProviderMeta, type AiProviderId } from '@/lib/providers/ai-registry';
 import { getAutoModelConfig, resolveDisabledSystemAiProviders } from '@/lib/auto-model-config';
-import { isClaudeAvailable, isCodexAvailable } from '@/lib/agent-availability';
+import { isAgyAvailable, isClaudeAvailable, isCodexAvailable } from '@/lib/agent-availability';
 import { getAgentModelOffering, type AgentModelOffering } from '@/lib/agent-models';
 
 import { errorResponse } from '@/lib/api-response';
@@ -19,7 +19,7 @@ function sortModels<T extends { group: string; displayName: string }>(models: T[
 
 function agentModelRows(
   offering: AgentModelOffering,
-  provider: 'claude-code' | 'codex',
+  provider: 'claude-code' | 'codex' | 'agy',
   group: string,
   autoConfig: Awaited<ReturnType<typeof getAutoModelConfig>>
 ) {
@@ -39,20 +39,24 @@ export async function GET(request: NextRequest) {
     return errorResponse('Unauthorized', 401);
   }
 
-  const [aiKeys, claudeAvailable, codexAvailable, autoConfig] = await Promise.all([
+  const [aiKeys, claudeAvailable, codexAvailable, agyAvailable, autoConfig] = await Promise.all([
     listAiProviders(authResult.userId),
     isClaudeAvailable(),
     isCodexAvailable(),
+    isAgyAvailable(),
     getAutoModelConfig(),
   ]);
   const validKeys = aiKeys.filter((k) => k.isValid);
   const disabledSystemProviders = resolveDisabledSystemAiProviders(autoConfig);
-  const [claudeOffering, codexOffering] = await Promise.all([
+  const [claudeOffering, codexOffering, agyOffering] = await Promise.all([
     claudeAvailable && !disabledSystemProviders.has('claude-code')
       ? getAgentModelOffering('claude-code', { autoConfig })
       : null,
     codexAvailable && !disabledSystemProviders.has('codex')
       ? getAgentModelOffering('codex', { autoConfig })
+      : null,
+    agyAvailable && !disabledSystemProviders.has('agy')
+      ? getAgentModelOffering('agy', { autoConfig })
       : null,
   ]);
   const claudeCodeModels = claudeOffering
@@ -60,6 +64,9 @@ export async function GET(request: NextRequest) {
     : [];
   const codexModels = codexOffering
     ? agentModelRows(codexOffering, 'codex', 'Codex (Local)', autoConfig)
+    : [];
+  const agyModels = agyOffering
+    ? agentModelRows(agyOffering, 'agy', 'Antigravity (Local)', autoConfig)
     : [];
   const isByok = validKeys.length > 0;
   const modelsById = new Map<
@@ -105,7 +112,12 @@ export async function GET(request: NextRequest) {
       provider: validKeys[0]?.provider ?? autoConfig.model.aiProvider,
       readOnly: false,
       isByok,
-      models: sortModels([...modelsById.values(), ...claudeCodeModels, ...codexModels]),
+      models: sortModels([
+        ...modelsById.values(),
+        ...claudeCodeModels,
+        ...codexModels,
+        ...agyModels,
+      ]),
       agentModelDiscovery: {
         'claude-code': claudeOffering
           ? {
@@ -119,6 +131,13 @@ export async function GET(request: NextRequest) {
               source: codexOffering.source,
               error: codexOffering.error,
               capabilities: getAiProviderMeta('codex').capabilities,
+            }
+          : null,
+        agy: agyOffering
+          ? {
+              source: agyOffering.source,
+              error: agyOffering.error,
+              capabilities: getAiProviderMeta('agy').capabilities,
             }
           : null,
       },

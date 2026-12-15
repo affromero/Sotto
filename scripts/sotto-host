@@ -68,6 +68,11 @@ sotto-host — manage a self-hosted Sotto
   sotto-host rollback
       Return to the tag the last update replaced.
 
+  sotto-host agent-bridge [sidedoor-cli-bridge options]
+      Run Sidedoor's host CLI bridge over a Unix socket under SOTTO_DIR/cli-bridge
+      so Docker containers can invoke host claude, codex, and agy CLIs without
+      copying credentials into containers.
+
   sotto-host help
 
   Environment:
@@ -636,6 +641,33 @@ cmd_rollback() {
   fail "The previous release did not become healthy. Inspect docker compose logs."
 }
 
+cmd_agent_bridge() {
+  local bridge_dir="$SOTTO_DIR/cli-bridge"
+  local socket_path="$bridge_dir/bridge.sock"
+  local token_file="$bridge_dir/bridge.token"
+  mkdir -p "$bridge_dir"
+  chmod 700 "$bridge_dir"
+  if [ ! -f "$token_file" ]; then
+    if command -v openssl >/dev/null 2>&1; then
+      openssl rand -hex 32 > "$token_file"
+    elif command -v node >/dev/null 2>&1; then
+      node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" > "$token_file"
+    else
+      fail "Either openssl or node is required to generate the CLI bridge token."
+    fi
+    chmod 600 "$token_file"
+  fi
+  info "Starting Sidedoor host CLI bridge on ${socket_path}"
+  info "Set SIDEDOOR_CLI_BRIDGE_SOCKET and SIDEDOOR_CLI_BRIDGE_TOKEN (from ${token_file}) in Sotto."
+  if command -v sidedoor-cli-bridge >/dev/null 2>&1; then
+    exec sidedoor-cli-bridge --socket "$socket_path" --token-file "$token_file" --state-dir "$bridge_dir" "$@"
+  fi
+  if command -v npx >/dev/null 2>&1; then
+    exec npx --yes --package thesidedoor-core@0.8.0 sidedoor-cli-bridge --socket "$socket_path" --token-file "$token_file" --state-dir "$bridge_dir" "$@"
+  fi
+  fail "Install sidedoor-cli-bridge (npm i -g thesidedoor-core@0.8.0) or Node.js/npx to run the host bridge."
+}
+
 CHECK_ONLY=0
 BACKUP=1
 TO_REF=""
@@ -643,6 +675,10 @@ command=${1:-help}
 shift || true
 if [ "$command" = access ]; then
   cmd_access "$@"
+  exit
+fi
+if [ "$command" = agent-bridge ]; then
+  cmd_agent_bridge "$@"
   exit
 fi
 while [ $# -gt 0 ]; do

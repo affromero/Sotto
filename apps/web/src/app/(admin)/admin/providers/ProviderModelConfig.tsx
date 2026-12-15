@@ -237,7 +237,7 @@ function TaskSection({ title, icon, testType, lede, state }: TaskSectionProps) {
   );
 
   const agentProvider =
-    selectedProvider === 'claude-code' || selectedProvider === 'codex'
+    selectedProvider === 'claude-code' || selectedProvider === 'codex' || selectedProvider === 'agy'
       ? (selectedProvider as AgentProviderId)
       : null;
 

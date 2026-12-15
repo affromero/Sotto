@@ -43,7 +43,7 @@ export async function invokeAssessmentProviderStage(input: {
     { signal }
   );
   if (!isDeepStrictEqual(pending.current, current)) throw new AssessmentFenceConflict();
-  if (current.selection.provider === 'claude-code')
+  if (current.selection.provider === 'claude-code' || current.selection.provider === 'agy')
     throw new Error(
       'Assessment generation requires a durable CLI invocation before this provider can be used.'
     );

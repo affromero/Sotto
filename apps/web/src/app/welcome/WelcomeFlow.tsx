@@ -139,7 +139,7 @@ export interface OnboardingConfig {
     objectStorageRegion: string | null;
     objectStoragePublicUrl: string | null;
   } | null;
-  agentStatuses?: Record<'claude-code' | 'codex', AgentStatus> | null;
+  agentStatuses?: Record<'claude-code' | 'codex' | 'agy', AgentStatus> | null;
 }
 
 interface WelcomeFlowProps {

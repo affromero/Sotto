@@ -261,7 +261,8 @@ async function captureRequestedLearningAi(
 ): Promise<CapturedLearningAi> {
   switch (chosen.provider) {
     case 'claude-code':
-    case 'codex': {
+    case 'codex':
+    case 'agy': {
       if (await isSystemAiProviderDisabled(chosen.provider))
         throw new Error(`${chosen.provider} is disabled in admin provider settings.`);
       const image = chosen.isolatedImage || process.env.SOTTO_ISOLATED_CLAUDE_IMAGE?.trim();
@@ -300,7 +301,7 @@ async function captureConfiguredLearningAi(
 ): Promise<CapturedLearningAi> {
   const configured = await getAutoModelConfig();
   const cli = configured.model.aiProvider;
-  if (cli === 'claude-code' || cli === 'codex') {
+  if (cli === 'claude-code' || cli === 'codex' || cli === 'agy') {
     const defaults = await resolveLearningAiWithKey(null, configured);
     return captureRequestedLearningAi(userId, execution, {
       provider: cli,
@@ -352,7 +353,9 @@ async function configuredModelFor(
   return null;
 }
 
-async function isSystemAiProviderDisabled(provider: 'claude-code' | 'codex'): Promise<boolean> {
+async function isSystemAiProviderDisabled(
+  provider: 'claude-code' | 'codex' | 'agy'
+): Promise<boolean> {
   const cfg = await getAutoModelConfig();
   return resolveDisabledSystemAiProviders(cfg).has(provider);
 }
@@ -386,7 +389,9 @@ async function resolveLearningAiWithKey(
   await getServerInfra();
   const configured = snapshot ?? (await getAutoModelConfig());
   const selectedKeylessProvider =
-    configured.model.aiProvider === 'claude-code' || configured.model.aiProvider === 'codex'
+    configured.model.aiProvider === 'claude-code' ||
+    configured.model.aiProvider === 'codex' ||
+    configured.model.aiProvider === 'agy'
       ? configured.model.aiProvider
       : null;
   const selectedProvider = selectedKeylessProvider ?? (infra('aiProvider') ?? '').trim();
@@ -412,6 +417,16 @@ async function resolveLearningAiWithKey(
     const infraModel = infra('aiModel');
     const model = normalizeAgentModelId('codex', modelFromConfiguration ?? infraModel) ?? 'codex';
     return { provider: 'codex', model };
+  }
+
+  if (selectedProvider === 'agy') {
+    if (resolveDisabledSystemAiProviders(configured).has('agy')) {
+      throw new Error('Antigravity is disabled in admin provider settings.');
+    }
+    const modelFromConfiguration = await configuredModelFor('agy', configured);
+    const infraModel = infra('aiModel');
+    const model = normalizeAgentModelId('agy', modelFromConfiguration ?? infraModel) ?? 'agy';
+    return { provider: 'agy', model };
   }
 
   // Totally-local inference: an OpenAI-compatible server (Ollama / vLLM / LM Studio).
