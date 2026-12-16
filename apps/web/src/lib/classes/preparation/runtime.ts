@@ -21,6 +21,7 @@ export const classPreparationPayload = z
     operationId: z.uuid(),
     sourceUrl: z.string().url().max(4000).optional(),
     topic: z.string().max(2000).optional(),
+    courseNotesOnly: z.boolean().optional(),
   })
   .strict();
 

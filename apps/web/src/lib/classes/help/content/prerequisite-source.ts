@@ -1,3 +1,4 @@
+import { resolveClassLessonDisplay } from '@/lib/course-notes/scope';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -110,6 +111,7 @@ export async function readPrerequisiteSource(
       status: true,
       sourceTitle: true,
       sourceUrl: true,
+      courseNotesOnly: true,
       adaptiveSeed: true,
       skillRequirements: true,
       submission: { select: { id: true, userId: true, attempt: true, passed: true } },
@@ -238,12 +240,13 @@ export async function readPrerequisiteSource(
   } catch {
     throw new PrerequisiteSourceConflict('The required class material is incomplete.');
   }
+  const displayLesson = resolveClassLessonDisplay(cls);
   const source = prerequisitePublicSourceSchema.parse({
     course: cls.course,
     lesson: {
-      ...cls.lesson,
+      ...displayLesson,
       level: requirements.level,
-      objective: cls.sourceTitle ?? cls.lesson.objective,
+      objective: cls.sourceTitle ?? displayLesson.objective,
     },
     teaching: publicTeachingSchema.parse({
       ...teaching,
@@ -286,6 +289,7 @@ export async function readPrerequisiteSource(
         attempt: cls.attempt,
         sourceTitle: cls.sourceTitle,
         sourceUrl: cls.sourceUrl,
+        ...(cls.courseNotesOnly ? { courseNotesOnly: true } : {}),
         adaptiveSeed: baseSeed,
         requirements: cls.skillRequirements,
         course: cls.course,

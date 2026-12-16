@@ -14,6 +14,13 @@ import { objectiveReviewContext } from '../learning-map/adaptation/review';
 import { getVocabularyTargets } from '../learning/vocabulary/targets';
 import { getVocabularySupportContext } from '../learning/vocabulary/support';
 import { getCourseNote } from '../course-notes';
+import {
+  assertCourseNotesAvailable,
+  buildCourseNotesPromptContext,
+  COURSE_NOTES_PRACTICE_OBJECTIVE,
+  readCourseNotesVocab,
+} from '../course-notes/scope';
+import { readCourseMaterialContext } from '../course-materials/context';
 import { buildLearnerContext } from '../pedagogy';
 import { getPracticeFocusTargets, type FocusPracticeTarget } from '../learning-targets';
 import { resolveSkillRequirements } from '../learning/skill-requirements';
@@ -30,6 +37,7 @@ export class PracticeCourseNotFoundError extends Error {}
 export interface PracticeContextOptions {
   focusTargetId?: string | null;
   learningSelection?: LearningSelectionRequest;
+  courseNotesOnly?: boolean;
 }
 export interface CourseCtx {
   id: string;
@@ -50,6 +58,7 @@ export interface PracticeGenerationContext {
   practiceLevel?: CefrLevel;
   learningRequest?: LearningSelectionRequest | null;
   learningSelection?: LearningSelectionSnapshot | null;
+  courseNotesOnly?: boolean;
   levelCoverage?: SkillRequirements | null;
   course: CourseCtx;
   requirements: SkillRequirements;
@@ -223,11 +232,15 @@ export async function capturePracticeContext(
       const selected = learningRequest
         ? await capturePracticeLearningSelection(database, execution, course, learningRequest, kind)
         : null;
-      return { course, selected };
+      const courseNotes = options.courseNotesOnly
+        ? await assertCourseNotesAvailable(database, course.id, userId)
+        : null;
+      return { course, selected, courseNotes };
     },
     { signal: execution.signal }
   );
-  const { course, selected } = captured;
+  const { course, selected, courseNotes } = captured;
+  const courseNotesOnly = options.courseNotesOnly === true;
   const practiceLevel = learningRequest?.level ?? course.currentLevel;
   const current = await resolveSkillRequirements(execution, {
     scope: kind,
@@ -244,7 +257,7 @@ export async function capturePracticeContext(
       `Configure a ${kind === 'LISTENING' ? 'TTS' : 'STT'} provider before starting ${kind.toLowerCase()} practice.`
     );
   const focusTargets =
-    selected && !options.focusTargetId
+    courseNotesOnly || (selected && !options.focusTargetId)
       ? []
       : await getPracticeFocusTargets(
           courseId,
@@ -259,11 +272,69 @@ export async function capturePracticeContext(
     practiceLevel,
     learningRequest,
     learningSelection: selected?.selection ?? null,
+    ...(courseNotesOnly ? { courseNotesOnly: true } : {}),
     levelCoverage: selected?.coverage ?? null,
     seedToken,
     focusTargets,
   };
   const support = await getVocabularySupportContext(courseId, userId);
+  if (courseNotesOnly && courseNotes) {
+    const { notesContext, scopedVocab } = await sottoTransaction(
+      prisma,
+      async (database) => {
+        const actor = await execution.authorize(database);
+        if (actor.userId !== userId || execution.userId !== userId)
+          throw new PracticeCourseNotFoundError('Course not found');
+        const context = await readCourseMaterialContext(
+          database,
+          courseId,
+          userId,
+          seedToken,
+          courseNotes.editableNote
+        );
+        const materialFragments = context.fragments
+          .filter((fragment) => fragment.documentId !== 'editable-course-note')
+          .map((fragment) => fragment.text);
+        const words = await readCourseNotesVocab(database, {
+          courseId,
+          userId,
+          targetLang: course.targetLang,
+          limit: kind === 'FULL' || kind === 'VOCAB' ? 12 : 6,
+          seed: seedToken,
+          editableNote: courseNotes.editableNote,
+          materialFragments,
+        });
+        return { notesContext: context.text, scopedVocab: words };
+      },
+      { signal: execution.signal }
+    );
+    const targetVocab = scopedVocab.map((word) => ({ lemma: word.lemma, gloss: word.translation }));
+    const variation = await recentVariationNote(courseId, practiceLevel);
+    const note = buildCourseNotesPromptContext({
+      pedagogy: course.pedagogy,
+      support,
+      courseNotesText: notesContext,
+      extras: variation ? [variation] : [],
+    });
+    if (kind === 'VOCAB') {
+      return {
+        ...base,
+        note,
+        seed: targetVocab.length
+          ? { objective: COURSE_NOTES_PRACTICE_OBJECTIVE, grammarPoints: [], targetVocab }
+          : null,
+      };
+    }
+    return {
+      ...base,
+      note,
+      seed: {
+        objective: COURSE_NOTES_PRACTICE_OBJECTIVE,
+        grammarPoints: [],
+        targetVocab,
+      },
+    };
+  }
   if (kind === 'VOCAB')
     return {
       ...base,

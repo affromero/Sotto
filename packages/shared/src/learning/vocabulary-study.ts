@@ -13,8 +13,16 @@ export const vocabularyStudyRequestSchema = z
     requestId: z.uuid(),
     mode: vocabularyStudyModeSchema.optional(),
     wordIds: z.array(z.string().min(1)).min(1).max(24).optional(),
+    courseNotesOnly: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.courseNotesOnly && value.wordIds?.length)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Course notes study cannot be combined with explicit word IDs.',
+      });
+  });
 
 const actionFields = { expectedRevision: z.number().int().nonnegative() };
 export const vocabularyStudyActionSchema = z.discriminatedUnion('action', [
@@ -117,6 +125,7 @@ export const vocabularyStudySessionSchema = z.object({
   courseId: z.string(),
   profileId: z.string().optional(),
   mode: vocabularyStudyModeSchema,
+  courseNotesOnly: z.boolean().optional(),
   selfRatingSupported: z.boolean().optional(),
   ratingSummary: z
     .object({

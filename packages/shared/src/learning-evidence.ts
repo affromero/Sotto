@@ -92,6 +92,7 @@ export const practicePreparingSchema = z.object({
   ]),
   message: z.string(),
   canRecover: z.boolean(),
+  courseNotesOnly: z.boolean().optional(),
 });
 export type PracticePreparing = z.infer<typeof practicePreparingSchema>;
 

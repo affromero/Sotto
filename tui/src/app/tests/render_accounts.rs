@@ -12,7 +12,7 @@
         })).unwrap();
         app.view = View::CourseHome {
             course: course("A"), due: DueCounts::from(&overview), menu_cursor: 1,
-            notice: None, starting: false,
+            notice: None, starting: false, course_notes_only: false,
         };
         let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
         terminal.draw(|frame| { let _ = app.draw(frame); }).unwrap();
@@ -25,6 +25,42 @@
         assert!(text.contains("Grammar (1 due)"));
         assert!(text.contains("Writing (1 due)"));
         assert!(text.contains("Full practice (1 due)"));
+    }
+
+    #[test]
+    fn course_notes_only_toggle_updates_course_home_scope_and_hints() {
+        let mut app = test_app();
+        let overview: types::PracticeOverviewResponse = serde_json::from_value(serde_json::json!({
+            "due":{"vocab":0,"grammar":1,"objectives":0,"bySkill":{"GRAMMAR":1}},
+            "totalVocab":0,"recent":[]
+        })).unwrap();
+        app.view = View::CourseHome {
+            course: course("A"),
+            due: DueCounts::from(&overview),
+            menu_cursor: 0,
+            notice: None,
+            starting: false,
+            course_notes_only: false,
+        };
+        assert!(matches!(
+            app.map_key(KeyEvent::from(KeyCode::Char('o'))),
+            Some(Action::ToggleCourseNotesScope)
+        ));
+        app.on_toggle_course_notes_scope();
+        assert!(matches!(
+            app.view,
+            View::CourseHome {
+                course_notes_only: true,
+                ..
+            }
+        ));
+        let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
+        terminal.draw(|frame| { let _ = app.draw(frame); }).unwrap();
+        let text: String = terminal.backend().buffer().content().iter().map(|cell| cell.symbol()).collect();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains("Scope: Course notes only"));
+        assert!(text.contains("c notes refresher"));
+        assert!(!text.contains("(1 due)"));
     }
 
     /// Render `app` into a `w`×`h` test backend; returns Ok if no panic.
@@ -569,6 +605,7 @@
                 menu_cursor: 0,
                 notice: None,
                 starting: false,
+                course_notes_only: false,
             },
             View::start_items(
                 course("A"),

@@ -69,6 +69,7 @@ type PracticeStartContent =
     };
 
 export type PracticeStart = PracticeStartContent & {
+  courseNotesOnly?: boolean;
   progressRevision?: number;
   writingDrafts?: Record<string, string>;
   skillRequirements?: SkillRequirements;

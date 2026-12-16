@@ -22,6 +22,7 @@ import {
   reconcilePracticePreparation,
 } from '@/lib/practice/preparation';
 import { assertStoredPracticeMaterial } from '@/lib/practice/material';
+import { captureMaterialDocuments } from '@/lib/course-materials/documents';
 import { writeLearningFailure } from '@/lib/classes/quality/teaching-failure-store';
 import {
   captureGenerationFailure,
@@ -125,59 +126,70 @@ export async function processPracticePreparation(job: Job<unknown>, workerSignal
           return { userId: current.operation.userId };
         };
         try {
+          const baseExecution = {
+            userId: operation.userId,
+            authorize,
+            signal,
+            learningSelection: operation.selection,
+            isolatedWorkspace: { directory, markCleanupUnconfirmed },
+            onCleanupError: () => {
+              unknownOutcome = true;
+              markCleanupUnconfirmed();
+            },
+            registerAudioEpisode: (
+              database: Parameters<typeof registerPreparationAudio>[0],
+              episodeId: string,
+              generationKey: string
+            ) =>
+              registerPreparationAudio(database, operation, episodeId, generationKey, 'practice'),
+            providerRequest: learningPreparationProviderRequest(
+              {
+                selection: operation.selection,
+                admit: async (database, attempt) => {
+                  const current = await validatePracticePreparation(
+                    database,
+                    sessionId,
+                    operationId
+                  );
+                  return practicePreparationGrant(database, current.operation).admit(
+                    current.operation.grant,
+                    attempt
+                  );
+                },
+                settle: async (database, attempt, outcome) => {
+                  const current = await validatePracticePreparation(
+                    database,
+                    sessionId,
+                    operationId,
+                    true
+                  );
+                  return practicePreparationGrant(database, current.operation).settle(
+                    current.operation.grant,
+                    attempt,
+                    outcome
+                  );
+                },
+              },
+              signal,
+              () => {
+                unknownOutcome = true;
+                markCleanupUnconfirmed();
+                controller.abort(
+                  new PreparationConflictError('The provider outcome is unresolved.')
+                );
+              }
+            ),
+          };
+          const sourceDocuments = generation.courseNotesOnly
+            ? await captureMaterialDocuments(baseExecution, { courseId: operation.courseId })
+            : undefined;
           const result = await startPractice(
             operation.courseId,
             operation.userId,
             admitted.session.kind,
             {
-              userId: operation.userId,
-              authorize,
-              signal,
-              learningSelection: operation.selection,
-              isolatedWorkspace: { directory, markCleanupUnconfirmed },
-              onCleanupError: () => {
-                unknownOutcome = true;
-                markCleanupUnconfirmed();
-              },
-              registerAudioEpisode: (database, episodeId, generationKey) =>
-                registerPreparationAudio(database, operation, episodeId, generationKey, 'practice'),
-              providerRequest: learningPreparationProviderRequest(
-                {
-                  selection: operation.selection,
-                  admit: async (database, attempt) => {
-                    const current = await validatePracticePreparation(
-                      database,
-                      sessionId,
-                      operationId
-                    );
-                    return practicePreparationGrant(database, current.operation).admit(
-                      current.operation.grant,
-                      attempt
-                    );
-                  },
-                  settle: async (database, attempt, outcome) => {
-                    const current = await validatePracticePreparation(
-                      database,
-                      sessionId,
-                      operationId,
-                      true
-                    );
-                    return practicePreparationGrant(database, current.operation).settle(
-                      current.operation.grant,
-                      attempt,
-                      outcome
-                    );
-                  },
-                },
-                signal,
-                () => {
-                  unknownOutcome = true;
-                  markCleanupUnconfirmed();
-                  controller.abort(
-                    new PreparationConflictError('The provider outcome is unresolved.')
-                  );
-                }
-              ),
+              ...baseExecution,
+              ...(sourceDocuments ? { sourceDocuments } : {}),
             },
             {
               generation,
@@ -229,6 +241,7 @@ export async function processPracticePreparation(job: Job<unknown>, workerSignal
               },
             }
           );
+          if (sourceDocuments) await sourceDocuments.validate();
           await sottoTransaction(
             prisma,
             async (database) => {

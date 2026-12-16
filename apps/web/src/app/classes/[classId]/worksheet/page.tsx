@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { buildClassDocument, type BuildClassDocumentInput } from '@/lib/class-document';
 import { classIntroFromSeed } from '@/lib/classes/class-intro';
+import { COURSE_NOTES_CLASS_TITLE, resolveClassLessonDisplay } from '@/lib/course-notes/scope';
 import type { ClassDocument, ClassDocumentSection } from '@sotto/shared';
 import { PrintButton } from './PrintButton';
 import styles from './worksheet.module.css';
@@ -21,10 +22,19 @@ export async function generateMetadata({ params }: WorksheetPageProps) {
 
   const cls = await prisma.courseClass.findFirst({
     where: { id: classId, course: { userId: session.user.id } },
-    select: { lesson: { select: { title: true } } },
+    select: {
+      courseNotesOnly: true,
+      sourceTitle: true,
+      lesson: { select: { title: true } },
+    },
   });
 
-  return { title: cls ? `${cls.lesson.title}: iPad Workbook` : 'iPad Workbook' };
+  const displayTitle = cls
+    ? cls.courseNotesOnly
+      ? (cls.sourceTitle ?? COURSE_NOTES_CLASS_TITLE)
+      : cls.lesson.title
+    : null;
+  return { title: displayTitle ? `${displayTitle}: iPad Workbook` : 'iPad Workbook' };
 }
 
 // Letter labels for MC options
@@ -337,12 +347,13 @@ export default async function WorksheetPage({ params }: WorksheetPageProps) {
   const targetVocab = Array.isArray(cls.lesson.targetVocab)
     ? (cls.lesson.targetVocab as Array<{ lemma: string; gloss: string; pos?: string }>)
     : [];
+  const displayLesson = resolveClassLessonDisplay(cls);
   const intro = classIntroFromSeed(cls.adaptiveSeed, {
-    level: cls.lesson.level,
+    level: displayLesson.level,
     nativeLang: cls.course.nativeLang,
     targetLang: cls.course.targetLang,
-    title: cls.lesson.title,
-    objective: cls.lesson.objective,
+    title: displayLesson.title,
+    objective: displayLesson.objective,
     grammarPoints,
     targetVocab,
     sourceTitle: cls.sourceTitle,
@@ -352,11 +363,7 @@ export default async function WorksheetPage({ params }: WorksheetPageProps) {
     id: cls.id,
     nativeLang: cls.course.nativeLang,
     targetLang: cls.course.targetLang,
-    lesson: {
-      title: cls.lesson.title,
-      level: cls.lesson.level,
-      objective: cls.lesson.objective,
-    },
+    lesson: displayLesson,
     intro,
     sections: cls.sections.map((s) => ({
       id: s.id,

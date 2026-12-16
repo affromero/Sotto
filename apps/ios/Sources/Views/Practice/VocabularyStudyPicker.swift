@@ -7,12 +7,19 @@ struct VocabularyStudyPicker: View {
     let onAdmitted: (SottoPracticeStart) -> Void
     @State private var mode: SottoVocabularyMode = .meaning
     @State private var modeChosen = false
+    @State private var courseNotesOnly: Bool
     @State private var selected: Set<String> = []
     @State private var pending: SottoVocabularyAdmission?
     @State private var busy = false
     @State private var error: String?
     @State private var pendingSessions: [String] = []
     @State private var unavailableSession: String?
+
+    init(courseId: String, initialCourseNotesOnly: Bool = false, onAdmitted: @escaping (SottoPracticeStart) -> Void) {
+        self.courseId = courseId
+        self.onAdmitted = onAdmitted
+        _courseNotesOnly = State(initialValue: initialCourseNotesOnly)
+    }
 
     var body: some View {
         NavigationStack {
@@ -22,6 +29,17 @@ struct VocabularyStudyPicker: View {
                         ForEach(pendingSessions, id: \.self) { sessionId in
                             Button("Resume vocabulary study") { Task { await resume(sessionId) } }.disabled(busy)
                         }
+                    }
+                }
+                Section("Practice scope") {
+                    Toggle("Course notes only", isOn: $courseNotesOnly)
+                        .disabled(busy || pending != nil)
+                        .onChange(of: courseNotesOnly) { _, isOn in
+                            if isOn { selected.removeAll() }
+                        }
+                    if courseNotesOnly {
+                        Text("Only words from your saved course notes and uploaded materials.")
+                            .font(.callout).foregroundStyle(SottoTheme.muted)
                     }
                 }
                 Section("Practice mode") {
@@ -37,12 +55,15 @@ struct VocabularyStudyPicker: View {
                         .font(.callout).foregroundStyle(SottoTheme.muted)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
-                Button(pending != nil ? "Retry saved attempt" : selected.isEmpty ? "Start practice" : "Practice selection (\(selected.count))") {
+                Button(pending != nil ? "Retry saved attempt" : courseNotesOnly ? "Practice course notes" : selected.isEmpty ? "Start practice" : "Practice selection (\(selected.count))") {
                     Task { await start() }
                 }.disabled(busy)
                 VocabularyDictionaryView(courseId: courseId, selected: $selected, mode: $mode, modeChosen: $modeChosen, disabled: busy || pending != nil) { session in
                     onAdmitted(session)
                     dismiss()
+                }
+                .onChange(of: selected) { _, next in
+                    if !next.isEmpty && courseNotesOnly { courseNotesOnly = false }
                 }
             }
             .navigationTitle("Vocabulary")
@@ -67,11 +88,11 @@ struct VocabularyStudyPicker: View {
         do {
             guard let client = model.makeClient() else { throw SottoAPIError.message("Pair this device to study vocabulary.") }
             let store = VocabularyPendingStore(client: client, scope: "admission/\(courseId)")
-            let request = pending ?? SottoVocabularyAdmission(requestId: UUID().uuidString.lowercased(), mode: mode, wordIds: selected.isEmpty ? nil : selected.sorted())
+            let request = pending ?? SottoVocabularyAdmission(requestId: UUID().uuidString.lowercased(), mode: mode, wordIds: courseNotesOnly || selected.isEmpty ? nil : selected.sorted(), courseNotesOnly: courseNotesOnly ? true : nil)
             try store.save(request)
             pending = request
             guard let requestId = UUID(uuidString: request.requestId) else { throw SottoAPIError.message("The saved request identity is invalid.") }
-            let response = try await model.startVocabularyStudy(courseId: courseId, mode: request.mode, requestId: requestId, wordIds: request.wordIds ?? [])
+            let response = try await model.startVocabularyStudy(courseId: courseId, mode: request.mode, requestId: requestId, wordIds: request.wordIds ?? [], courseNotesOnly: request.courseNotesOnly == true)
             try store.clear()
             pending = nil
             onAdmitted(response)
@@ -93,7 +114,7 @@ struct VocabularyStudyPicker: View {
         do {
             pending = try VocabularyPendingStore(client: client, scope: "admission/\(courseId)").load(SottoVocabularyAdmission.self)
             pendingSessions = try VocabularyPendingStore(client: client, scope: "admission/\(courseId)").pendingSessions(courseId: courseId)
-            if let pending { modeChosen = true; mode = pending.mode; selected = Set(pending.wordIds ?? []) }
+            if let pending { modeChosen = true; mode = pending.mode; selected = Set(pending.wordIds ?? []); courseNotesOnly = pending.courseNotesOnly == true }
         } catch { self.error = error.localizedDescription }
     }
 

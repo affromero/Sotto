@@ -48,6 +48,7 @@ struct SottoVocabularyAdmission: Codable, Equatable {
     let requestId: String
     let mode: SottoVocabularyMode
     var wordIds: [String]?
+    var courseNotesOnly: Bool? = nil
 }
 
 struct SottoVocabularyAction: Codable, Equatable {

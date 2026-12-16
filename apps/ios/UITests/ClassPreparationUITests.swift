@@ -14,8 +14,7 @@ final class ClassPreparationUITests: XCTestCase {
         app.launch()
 
         let link = app.textFields["Paste pairing link"]
-        tap(link, in: app)
-        link.typeText(server.url.absoluteString + "/?token=class-fixture")
+        focusAndType(link, text: server.url.absoluteString + "/?token=class-fixture", in: app)
         tap(app.buttons["Pair from link"], in: app, atCenter: true)
         tap(app.staticTexts["Class learner"], in: app)
         tap(app.buttons["Allow AI processing"], in: app)
@@ -34,10 +33,10 @@ final class ClassPreparationUITests: XCTestCase {
         tap(resume, in: app)
         tap(app.buttons["Start practice"], in: app)
         if UIDevice.current.userInterfaceIdiom == .pad {
-            tap(app.buttons["Workbook"].firstMatch, in: app)
+            tap(app.buttons["Workbook"].firstMatch, in: app, atCenter: true)
             XCTAssertTrue(app.navigationBars["Class 1 workbook"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
-                "Draw on the white page with Apple Pencil.")).firstMatch.exists)
+                "Draw on the white page with Apple Pencil.")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
             let workbook = XCTAttachment(screenshot: app.screenshot())
             workbook.name = "Workbook with Class view control"
             workbook.lifetime = .keepAlways
@@ -53,7 +52,7 @@ final class ClassPreparationUITests: XCTestCase {
             XCTAssertLessThan(readMarks.frame.minY, beforeScroll.minY - 100, app.debugDescription)
             XCTAssertLessThan(readMarks.frame.maxY, app.frame.height * 0.85, app.debugDescription)
             XCTAssertFalse(readMarks.isEnabled)
-            tap(app.buttons["Class view"].firstMatch, in: app)
+            tap(app.buttons["Class view"].firstMatch, in: app, atCenter: true)
             XCTAssertTrue(app.navigationBars["Class 1"].waitForExistence(timeout: 10))
         }
         let questionText = "Which word greets a friend?"
@@ -66,8 +65,26 @@ final class ClassPreparationUITests: XCTestCase {
         tap(app.buttons["Review and submit"].firstMatch, in: app)
         tap(app.buttons["Submit"].firstMatch, in: app)
         XCTAssertTrue(app.staticTexts["Review needed"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["20% overall, 1 of 5 sections passed."].exists)
+        XCTAssertTrue(app.staticTexts["20% overall, 1 of 5 sections passed."].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(fixture.completedJourney)
+    }
+
+    private func focusAndType(_ field: XCUIElement, text: String, in app: XCUIApplication) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for attempt in 0..<4 {
+            if attempt == 0 {
+                tap(field, in: app, atCenter: true)
+            } else if attempt == 1 {
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            } else {
+                field.tap()
+            }
+            let expectation = XCTNSPredicateExpectation(predicate: focused, object: field)
+            if XCTWaiter.wait(for: [expectation], timeout: 5) == .completed {
+                break
+            }
+        }
+        field.typeText(text)
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication, atCenter: Bool = false) {
@@ -91,10 +108,11 @@ final class ClassPreparationUITests: XCTestCase {
                 }
                 let viewport = CGRect(x: bounds.minX + 4, y: top, width: bounds.width - 8, height: max(44, bottom - top))
                 if viewport.contains(frame) {
-                    XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
                     if atCenter {
+                        guard waitForSettledFrame(element, in: viewport) else { continue }
                         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                     } else {
+                        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
                         element.tap()
                     }
                     return
@@ -108,8 +126,29 @@ final class ClassPreparationUITests: XCTestCase {
                 app.swipeUp()
             }
         }
-        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
-        element.tap()
+        if atCenter {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+            element.tap()
+        }
+    }
+
+    private func waitForSettledFrame(_ element: XCUIElement, in viewport: CGRect) -> Bool {
+        var previous = element.frame
+        for _ in 0..<15 {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            let current = element.frame
+            if viewport.contains(current),
+               abs(current.minX - previous.minX) < 1,
+               abs(current.minY - previous.minY) < 1,
+               abs(current.width - previous.width) < 1,
+               abs(current.height - previous.height) < 1 {
+                return true
+            }
+            previous = current
+        }
+        return viewport.contains(previous)
     }
 }
 

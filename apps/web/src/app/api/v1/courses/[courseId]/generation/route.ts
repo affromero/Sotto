@@ -11,6 +11,7 @@ import {
 } from '@/lib/classes/preparation';
 import { currentClassSections } from '@/lib/learning/classes/progress/current-sections';
 import { readSkillRequirements } from '@/lib/learning/skill-requirements';
+import { COURSE_NOTES_CLASS_TITLE } from '@/lib/course-notes/scope';
 import { sottoRequestExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
 import { deleteClassForUser } from '@/lib/class-service';
@@ -186,6 +187,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           id: true,
           status: true,
           attempt: true,
+          sourceTitle: true,
+          courseNotesOnly: true,
           skillRequirements: true,
           createdAt: true,
           updatedAt: true,
@@ -275,7 +278,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({
       ...preparation,
       ...(described ?? {}),
-      lessonTitle: matchesClass ? cls.lesson.title : null,
+      lessonTitle: matchesClass
+        ? cls.courseNotesOnly
+          ? (cls.sourceTitle ?? COURSE_NOTES_CLASS_TITLE)
+          : cls.lesson.title
+        : null,
       sections: sections.map((section) => ({
         skill: section.skill,
         status: section.status,
@@ -338,7 +345,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       : {}),
     status: cls.status,
     classId: cls.id,
-    lessonTitle: cls.lesson.title,
+    lessonTitle: cls.courseNotesOnly
+      ? (cls.sourceTitle ?? COURSE_NOTES_CLASS_TITLE)
+      : cls.lesson.title,
     stage: described.stage,
     detail: described.detail,
     progress,

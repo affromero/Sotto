@@ -154,6 +154,52 @@
   color: var(--accent, #3f4fb0);
   background: var(--paper, #f5f4f0);
   border: 1px solid var(--accent-line, rgba(63, 79, 176, 0.35));
+  text-decoration: none;
+}
+
+.studySection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--paper, #f5f4f0);
+  border: 1px solid var(--line, rgba(30, 33, 40, 0.12));
+  border-radius: var(--r, 4px);
+}
+
+.studyCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studyTitle {
+  margin: 0;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink, #1e2128);
+}
+
+.studyHint,
+.studyNote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft, #565b68);
+}
+
+.studyNote {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--accent, #3f4fb0);
+}
+
+.studyActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .primary:hover:not(:disabled) {

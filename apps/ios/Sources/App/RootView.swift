@@ -100,15 +100,16 @@ struct RootView: View {
                     .id(practiceStart.sessionId)
             }
         }
-        .sheet(isPresented: Binding(get: { model.vocabularyCourseId != nil }, set: { if !$0 { model.vocabularyCourseId = nil } }), onDismiss: {
+        .sheet(isPresented: Binding(get: { model.vocabularyCourseId != nil }, set: { if !$0 { model.vocabularyCourseId = nil; model.vocabularyCourseNotesOnly = false } }), onDismiss: {
             if let (session, courseId) = admittedVocabulary, model.courses.contains(where: { $0.id == courseId }) {
                 admittedVocabulary = nil
                 model.presentVocabularyStudy(session, courseId: courseId)
             }
             admittedVocabulary = nil
+            model.vocabularyCourseNotesOnly = false
         }) {
             if let courseId = model.vocabularyCourseId {
-                VocabularyStudyPicker(courseId: courseId) { session in admittedVocabulary = (session, courseId) }
+                VocabularyStudyPicker(courseId: courseId, initialCourseNotesOnly: model.vocabularyCourseNotesOnly) { session in admittedVocabulary = (session, courseId) }
                     .environmentObject(model)
             }
         }

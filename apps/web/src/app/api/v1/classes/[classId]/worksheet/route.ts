@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { prismaUnfiltered } from '@/lib/prisma';
 import { buildClassDocument } from '@/lib/class-document';
 import { classIntroFromSeed } from '@/lib/classes/class-intro';
+import { resolveClassLessonDisplay } from '@/lib/course-notes/scope';
 import { worksheetPdfQueue } from '@/lib/queue';
 import { randomUUID } from 'node:crypto';
 import { prepareJob } from 'thesidedoor-core/runtime/outbox';
@@ -60,12 +61,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const targetVocab = Array.isArray(cls.lesson.targetVocab)
       ? (cls.lesson.targetVocab as Array<{ lemma: string; gloss: string; pos?: string }>)
       : [];
+    const displayLesson = resolveClassLessonDisplay(cls);
     const intro = classIntroFromSeed(cls.adaptiveSeed, {
-      level: cls.lesson.level,
+      level: displayLesson.level,
       nativeLang: cls.course.nativeLang,
       targetLang: cls.course.targetLang,
-      title: cls.lesson.title,
-      objective: cls.lesson.objective,
+      title: displayLesson.title,
+      objective: displayLesson.objective,
       grammarPoints,
       targetVocab,
       sourceTitle: cls.sourceTitle,
@@ -76,11 +78,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         id: cls.id,
         nativeLang: cls.course.nativeLang,
         targetLang: cls.course.targetLang,
-        lesson: {
-          title: cls.lesson?.title ?? '',
-          level: cls.lesson?.level ?? '',
-          objective: cls.lesson?.objective ?? '',
-        },
+        lesson: displayLesson,
         intro,
         sections: cls.sections.map((s) => ({
           id: s.id,

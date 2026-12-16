@@ -73,6 +73,7 @@ impl App {
             pending_course: None,
             pending_admissions: Default::default(),
             pending_selections: Default::default(),
+            pending_course_notes_only: Default::default(),
             practice_cache: Default::default(),
             account_practice_cache: Default::default(),
             progress_sequence: 0,
@@ -197,6 +198,7 @@ impl App {
                 }
             }
             Action::NextClass => self.on_next_class(),
+            Action::ToggleCourseNotesScope => self.on_toggle_course_notes_scope(),
             Action::LearningMap(intent) => self.learning_map_intent(intent),
             Action::LearningMapLoaded(req_gen, result) => {
                 self.on_learning_map_loaded(req_gen, result)

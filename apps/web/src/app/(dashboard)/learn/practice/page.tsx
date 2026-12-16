@@ -24,7 +24,13 @@ function langLabel(code: string): string {
 }
 
 interface PracticePageProps {
-  searchParams?: Promise<{ course?: string; target?: string; auto?: string; kind?: string }>;
+  searchParams?: Promise<{
+    course?: string;
+    target?: string;
+    auto?: string;
+    kind?: string;
+    scope?: string;
+  }>;
 }
 
 export default async function PracticePage({ searchParams }: PracticePageProps) {
@@ -70,6 +76,9 @@ export default async function PracticePage({ searchParams }: PracticePageProps) 
               initialFocusTargetId={params.course === course.id ? (params.target ?? null) : null}
               initialAutoMode={params.course === course.id ? (params.auto ?? null) : null}
               initialKind={params.course === course.id ? (params.kind ?? null) : null}
+              initialCourseNotesOnly={
+                params.scope === 'notes' && (!params.course || params.course === course.id)
+              }
             />
           ))}
         </div>

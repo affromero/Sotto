@@ -14,6 +14,7 @@ export const practicePreparationSchema = preparationSchema
     unavailableReason: z.enum(['not_enough_vocab', 'nothing_due', 'no_content']).nullable(),
     speechFingerprint: z.string().length(64),
     focusTargetId: z.string().min(1).nullable(),
+    courseNotesOnly: z.boolean().optional(),
     generationVersion: z.literal(2).optional(),
     sourceRetired: z.literal(true).optional(),
     practiceLevel: learningLevelSchema.optional(),
@@ -27,6 +28,7 @@ export const practiceGenerationSchema = z
     practiceLevel: learningLevelSchema.optional(),
     learningRequest: learningSelectionRequestSchema.nullable().optional(),
     learningSelection: learningSelectionSnapshotSchema.nullable().optional(),
+    courseNotesOnly: z.boolean().optional(),
     levelCoverage: skillRequirementsSchema.nullable().optional(),
     course: z
       .object({
@@ -67,6 +69,16 @@ export const practiceGenerationSchema = z
   })
   .strict()
   .superRefine((generation, context) => {
+    if (
+      generation.courseNotesOnly &&
+      (generation.learningRequest || generation.learningSelection || generation.focusTargets.length)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Course notes practice cannot combine with a focus target or objective selection.',
+      });
+      return;
+    }
     if (generation.schemaVersion !== 2) {
       if (
         [

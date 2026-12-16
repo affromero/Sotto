@@ -157,11 +157,16 @@ export async function resumePractice(
     .safeParse(session.learnerAnswers);
   const drafts = z.record(z.string(), z.string()).safeParse(session.writingDrafts);
   const requirements = readSkillRequirements(session.skillRequirements);
+  const parsedState = session.generationState
+    ? practicePreparationSchema.safeParse(session.generationState)
+    : null;
+  const courseNotesOnly = parsedState?.success ? parsedState.data.courseNotesOnly === true : false;
   const progress = {
     practiceLevel: session.practiceLevel ?? null,
     learningSelection: session.learningSelection
       ? learningSelectionSnapshotSchema.parse(session.learningSelection)
       : null,
+    ...(courseNotesOnly ? { courseNotesOnly: true } : {}),
     progressRevision: session.progressRevision,
     ...(requirements ? { skillRequirements: requirements } : {}),
     ...(answers.success ? { learnerAnswers: answers.data } : {}),

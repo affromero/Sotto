@@ -6,6 +6,9 @@ import userEvent from '@testing-library/user-event';
 import { CourseNotesPanel } from '@/components/learn/CourseNotesPanel';
 import { UploadServer } from '../helpers/materials/uploads';
 
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+
 const props = { nativeLang: 'en', targetLang: 'de' };
 const materialId = '00000000-0000-4000-8000-000000000001';
 const material = (id = materialId, name = 'Vocab Deutsch.pdf', legacy = false) => ({
@@ -28,6 +31,8 @@ const page = (
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  router.push.mockReset();
+  router.refresh.mockReset();
   vi.unstubAllGlobals();
 });
 function install(
@@ -285,5 +290,52 @@ describe('CourseNotesPanel', () => {
     expect(screen.queryByRole('link', { name: 'Stale page source.pdf' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Load more materials' })).toBeNull();
     expect(editor).toHaveValue('Private unsaved changes');
+  });
+
+  it('starts a course-notes refresher class and links scoped practice and vocabulary when saved notes exist', async () => {
+    let postedBody: unknown = null;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/users/me') return Response.json({ id: 'owner' });
+      if (url.endsWith('/notes')) return Response.json(page('Kapitel 4: Perfekt mit sein'));
+      if (url.endsWith('/next-class') && init?.method === 'POST') {
+        postedBody = JSON.parse(String(init.body));
+        return Response.json({ classId: 'cls-notes-1' }, { status: 201 });
+      }
+      return Response.json({ error: 'unexpected' }, { status: 404 });
+    });
+
+    render(<CourseNotesPanel courseId="c1" {...props} />);
+    await open();
+
+    expect(screen.getByRole('link', { name: 'Practice from notes' })).toHaveAttribute(
+      'href',
+      '/learn/practice?course=c1&scope=notes'
+    );
+    expect(screen.getByRole('link', { name: 'Vocabulary from notes' })).toHaveAttribute(
+      'href',
+      '/learn/vocabulary?course=c1&scope=notes'
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Take refresher class' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/learn/class/cls-notes-1'));
+    expect(postedBody).toEqual({ courseNotesOnly: true });
+  });
+
+  it('opens the active class instead of starting a second refresher class when one is already active', async () => {
+    install(() => Response.json(page('Kapitel 4 notes')));
+    render(<CourseNotesPanel courseId="c1" activeClassId="cls-active" {...props} />);
+    await open();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open active class' }));
+    expect(router.push).toHaveBeenCalledWith('/learn/class/cls-active');
+  });
+
+  it('hides study actions when neither saved notes nor uploaded materials exist', async () => {
+    install(() => Response.json(page('')));
+    render(<CourseNotesPanel courseId="c1" {...props} />);
+    await open();
+
+    expect(screen.queryByRole('region', { name: 'Study from course notes' })).toBeNull();
   });
 });

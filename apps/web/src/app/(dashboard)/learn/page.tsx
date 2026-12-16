@@ -70,6 +70,7 @@ export default async function LearnPage() {
           order: true,
           status: true,
           attempt: true,
+          courseNotesOnly: true,
           sourceTitle: true,
           createdAt: true,
           submittedAt: true,
@@ -154,7 +155,9 @@ export default async function LearnPage() {
               ? course.classes.find((cls) => cls.id === course.activeClassId)
               : null;
             const activeClassId =
-              activeClass && isAtOrAboveCurrentLevel(activeClass.lesson.level, course.currentLevel)
+              activeClass &&
+              (activeClass.courseNotesOnly ||
+                isAtOrAboveCurrentLevel(activeClass.lesson.level, course.currentLevel))
                 ? course.activeClassId
                 : null;
             return (
@@ -269,6 +272,8 @@ export default async function LearnPage() {
                     courseId={course.id}
                     nativeLang={course.nativeLang}
                     targetLang={course.targetLang}
+                    activeClassId={activeClassId}
+                    profileId={userId}
                   />
                 </div>
                 <div className={styles.sourcedRow}>

@@ -199,6 +199,7 @@ export interface ClassData {
   status: string;
   order: number;
   passThreshold: number;
+  courseNotesOnly?: boolean;
   /** Sourced classes: the real link/paper this class was built from (null = curriculum). */
   sourceUrl: string | null;
   /** Human-readable source title for the "Built from …" attribution. */

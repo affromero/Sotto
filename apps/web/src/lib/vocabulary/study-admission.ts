@@ -3,6 +3,8 @@ import { createSkillRequirements, vocabularyStudyRequestSchema } from '@sotto/sh
 import { prismaUnfiltered as prisma } from '../prisma';
 import { getDueItems } from '../knowledge-graph';
 import { getVocabularyTargets } from '../learning/vocabulary/targets';
+import { assertCourseNotesAvailable, readCourseNotesVocab } from '../course-notes/scope';
+import { readCourseMaterialContext } from '../course-materials/context';
 import { sottoTransaction } from '../sidedoor/access/state/transaction';
 import type { SottoProviderExecution } from '../sidedoor/credentials/runtime/provider-execution';
 import {
@@ -22,6 +24,7 @@ export async function startVocabularyStudy(
   input: unknown
 ) {
   const request = vocabularyStudyRequestSchema.parse(input);
+  const courseNotesOnly = request.courseNotesOnly === true;
   const requestedWordIds = [...new Set(request.wordIds ?? [])].sort();
   if (requestedWordIds.length !== (request.wordIds?.length ?? 0))
     throw new VocabularyStudyConflict('Choose each dictionary word once.');
@@ -59,6 +62,7 @@ export async function startVocabularyStudy(
           state.courseId !== courseId ||
           state.requestId !== existing.id ||
           (request.mode && state.mode !== request.mode) ||
+          Boolean(state.courseNotesOnly) !== courseNotesOnly ||
           JSON.stringify(state.requestedWordIds) !== JSON.stringify(requestedWordIds)
         )
           throw new VocabularyStudyConflict('This request identity belongs to different study.');
@@ -76,36 +80,66 @@ export async function startVocabularyStudy(
           'Speech is off. Enable local pronunciation to practice listening.'
         );
 
-      const targets = requestedWordIds.length
-        ? []
-        : await getVocabularyTargets(
-            courseId,
-            (await getDueItems(courseId, 8, database)).vocab,
-            [],
-            8,
-            database
-          );
-      const words = await database.learnerVocab.findMany({
-        where: {
+      let ordered;
+      if (courseNotesOnly) {
+        const notes = await assertCourseNotesAvailable(database, courseId, actor.userId);
+        const context = await readCourseMaterialContext(
+          database,
           courseId,
-          ...(requestedWordIds.length
-            ? { id: { in: requestedWordIds } }
-            : { lemma: { in: targets.map((target) => target.lemma) } }),
-        },
-      });
-      if (requestedWordIds.length && words.length !== requestedWordIds.length)
-        throw new VocabularyStudyNotFound('A selected word is not available in this course.');
-      const ordered = requestedWordIds.length
-        ? requestedWordIds.flatMap((id) => words.filter((word) => word.id === id))
-        : targets.flatMap((target) => words.filter((word) => word.lemma === target.lemma));
-      if (!ordered.length)
-        throw new VocabularyStudyUnavailable(
-          'No words need review. Choose words from your dictionary or import a material.'
+          actor.userId,
+          request.requestId,
+          notes.editableNote
         );
-      if (ordered.some((word) => !word.translation.trim()))
-        throw new VocabularyStudyUnavailable(
-          'Add a dictionary meaning to the selected words before studying.'
-        );
+        const materialFragments = context.fragments
+          .filter((fragment) => fragment.documentId !== 'editable-course-note')
+          .map((fragment) => fragment.text);
+        const scoped = await readCourseNotesVocab(database, {
+          courseId,
+          userId: actor.userId,
+          targetLang: course.targetLang,
+          limit: 12,
+          seed: request.requestId,
+          editableNote: notes.editableNote,
+          materialFragments,
+          requireTranslation: true,
+        });
+        if (!scoped.length)
+          throw new VocabularyStudyUnavailable(
+            'No vocabulary from your course notes is ready yet. Save your notes or wait for material indexing to finish.'
+          );
+        ordered = scoped;
+      } else {
+        const targets = requestedWordIds.length
+          ? []
+          : await getVocabularyTargets(
+              courseId,
+              (await getDueItems(courseId, 8, database)).vocab,
+              [],
+              8,
+              database
+            );
+        const words = await database.learnerVocab.findMany({
+          where: {
+            courseId,
+            ...(requestedWordIds.length
+              ? { id: { in: requestedWordIds } }
+              : { lemma: { in: targets.map((target) => target.lemma) } }),
+          },
+        });
+        if (requestedWordIds.length && words.length !== requestedWordIds.length)
+          throw new VocabularyStudyNotFound('A selected word is not available in this course.');
+        ordered = requestedWordIds.length
+          ? requestedWordIds.flatMap((id) => words.filter((word) => word.id === id))
+          : targets.flatMap((target) => words.filter((word) => word.lemma === target.lemma));
+        if (!ordered.length)
+          throw new VocabularyStudyUnavailable(
+            'No words need review. Choose words from your dictionary or import a material.'
+          );
+        if (ordered.some((word) => !word.translation.trim()))
+          throw new VocabularyStudyUnavailable(
+            'Add a dictionary meaning to the selected words before studying.'
+          );
+      }
       const state = vocabularyStudyStateSchema.parse({
         version: 1,
         normalization: 'unicode-v1',
@@ -113,6 +147,7 @@ export async function startVocabularyStudy(
         courseId,
         userId: actor.userId,
         mode,
+        ...(courseNotesOnly ? { courseNotesOnly: true } : {}),
         support: course.vocabularySupport,
         nativeLang: course.nativeLang,
         targetLang: course.targetLang,

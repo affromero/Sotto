@@ -19,9 +19,14 @@ final class NativeLearningSessionState {
 }
 
 extension SottoAppModel {
-    func startVocabularyStudy(courseId: String, mode: SottoVocabularyMode, requestId: UUID, wordIds: [String] = []) async throws -> SottoPracticeStart {
+    func openVocabularyStudy(courseId: String, courseNotesOnly: Bool = false) {
+        vocabularyCourseNotesOnly = courseNotesOnly
+        vocabularyCourseId = courseId
+    }
+
+    func startVocabularyStudy(courseId: String, mode: SottoVocabularyMode, requestId: UUID, wordIds: [String] = [], courseNotesOnly: Bool = false) async throws -> SottoPracticeStart {
         guard let client = makeClient() else { throw SottoAPIError.message("Pair this device to study vocabulary.") }
-        let response = try await client.startVocabularyStudy(courseId: courseId, requestId: requestId, mode: mode, wordIds: wordIds)
+        let response = try await client.startVocabularyStudy(courseId: courseId, requestId: requestId, mode: mode, wordIds: wordIds, courseNotesOnly: courseNotesOnly)
         guard isCurrentLearningClient(client), courses.contains(where: { $0.id == courseId }) else { throw CancellationError() }
         guard response.isVocabularyStudy, response.courseId == courseId,
               let profileId = client.profileId, response.profileId == profileId,
@@ -117,14 +122,14 @@ extension SottoAppModel {
         return state
     }
 
-    func startPractice(courseId: String, kind: String, learningSelection: SottoLearningSelection? = nil) async {
+    func startPractice(courseId: String, kind: String, learningSelection: SottoLearningSelection? = nil, courseNotesOnly: Bool = false) async {
         guard let client = makeClient() else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let selectionKey: String
         do { selectionKey = try learningSelection.map { String(decoding: try encoder.encode($0), as: UTF8.self) } ?? "" }
         catch { report(error); return }
-        let key = "\(client.serverURL.absoluteString)/\(client.profileId ?? "")/\(courseId)/\(kind)/\(selectionKey)"
+        let key = "\(client.serverURL.absoluteString)/\(client.profileId ?? "")/\(courseId)/\(kind)/\(selectionKey)/\(courseNotesOnly)"
         let requestId = pendingPracticeAdmissions[key] ?? UUID()
         pendingPracticeAdmissions[key] = requestId
         isLoading = true
@@ -134,7 +139,7 @@ extension SottoAppModel {
         errorMessage = nil
         defer { isLoading = false; loadingOperation = nil }
         do {
-            let response = try await client.startPractice(courseId: courseId, kind: kind, requestId: requestId, learningSelection: learningSelection)
+            let response = try await client.startPractice(courseId: courseId, kind: kind, requestId: requestId, learningSelection: learningSelection, courseNotesOnly: courseNotesOnly)
             guard isCurrentLearningClient(client), courses.contains(where: { $0.id == courseId }) else { return }
             let admitted = response.preservingContext(kind: kind, sessionId: requestId.uuidString)
             practiceStart = admitted

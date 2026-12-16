@@ -148,6 +148,13 @@ function ClassLanguageHelpPane({ classId, teaching, revision }: ClassLanguageHel
 
   const help = result?.status === 'READY' ? result.help : null;
   const nativeLabel = result ? getLanguageLabel(result.nativeLang) : null;
+  const targetLabel = result ? getLanguageLabel(result.targetLang) : null;
+  const explanationParagraphs = help
+    ? help.explanation
+        .split(/\r?\n\s*\r?\n/)
+        .map((paragraph) => paragraph.trim())
+        .filter(Boolean)
+    : [];
   return (
     <div className={styles.root}>
       <button
@@ -200,47 +207,116 @@ function ClassLanguageHelpPane({ classId, teaching, revision }: ClassLanguageHel
         {help && result && (
           <div className={styles.content} lang={result.nativeLang}>
             <p className={styles.nativeTitle}>{help.title}</p>
-            <section aria-label="Explanation in your language">
-              {help.explanation.split(/\n\s*\n/).map((paragraph, index) => (
-                <p key={index}>{paragraph}</p>
-              ))}
+            <section
+              className={styles.explanationSection}
+              aria-label="Explanation in your language"
+            >
+              <h3 className={styles.sectionTitle} lang="en">
+                How it works
+              </h3>
+              <div className={styles.explanation}>
+                {explanationParagraphs.map((paragraph, index) => (
+                  <p key={index}>{paragraph}</p>
+                ))}
+              </div>
+            </section>
+            <section
+              className={styles.correction}
+              aria-label="Correction explanation in your language"
+            >
+              <p className={styles.lessonLabel} lang="en">
+                Notice the difference
+              </p>
+              <h3 className={styles.correctionTitle} lang="en">
+                Compare the sentences
+              </h3>
+              <dl className={styles.comparison}>
+                <div className={styles.incorrectRow}>
+                  <dt className={styles.fieldLabel} lang="en">
+                    Incorrect
+                  </dt>
+                  <dd className={styles.incorrect} lang={result.targetLang}>
+                    {teaching.commonMistake.incorrect}
+                  </dd>
+                </div>
+                <span className={styles.correctionArrow} aria-hidden="true">
+                  ↓
+                </span>
+                <div className={styles.correctedRow}>
+                  <dt className={styles.fieldLabel} lang="en">
+                    Correct
+                  </dt>
+                  <dd className={styles.corrected} lang={result.targetLang}>
+                    {teaching.commonMistake.correction}
+                  </dd>
+                </div>
+              </dl>
+              <p className={styles.correctionNote}>{help.correctionExplanation}</p>
             </section>
             <section aria-label="Worked example meanings">
-              <h3>Worked examples</h3>
+              <h3 className={styles.sectionTitle} lang="en">
+                Worked examples
+              </h3>
               <ol className={styles.examples}>
                 {teaching.workedExamples.map((example, index) => (
-                  <li key={index}>
-                    <p>{help.workedExamples[index].prompt}</p>
-                    <p className={styles.target} lang={result.targetLang}>
-                      {example.answer}
-                    </p>
-                    <p className={styles.meaning}>{help.workedExamples[index].meaning}</p>
-                    <p>{help.workedExamples[index].explanation}</p>
+                  <li className={styles.workedExample} key={index}>
+                    <div className={styles.exampleSituation}>
+                      <p className={styles.lessonLabel} lang="en">
+                        Example {String(index + 1).padStart(2, '0')}
+                      </p>
+                      <p className={styles.examplePrompt}>{help.workedExamples[index].prompt}</p>
+                    </div>
+                    <div className={styles.exampleResponse}>
+                      <div className={styles.sayItCard}>
+                        <p className={styles.fieldLabel} lang="en">
+                          Say it
+                        </p>
+                        <p className={styles.target} lang={result.targetLang}>
+                          {example.answer}
+                        </p>
+                        <div className={styles.meaningBlock}>
+                          <p className={styles.fieldLabel} lang="en">
+                            Meaning
+                          </p>
+                          <p className={styles.meaning}>{help.workedExamples[index].meaning}</p>
+                        </div>
+                      </div>
+                      <p className={styles.fieldLabel} lang="en">
+                        Why it works
+                      </p>
+                      <p className={styles.exampleReason}>
+                        {help.workedExamples[index].explanation}
+                      </p>
+                    </div>
                   </li>
                 ))}
               </ol>
             </section>
-            <section aria-label="Correction explanation in your language">
-              <h3>Compare the sentences</h3>
-              <dl className={styles.comparison}>
-                <dt lang="en">Incorrect</dt>
-                <dd className={styles.incorrect} lang={result.targetLang}>
-                  {teaching.commonMistake.incorrect}
-                </dd>
-                <dt lang="en">Correct</dt>
-                <dd className={styles.target} lang={result.targetLang}>
-                  {teaching.commonMistake.correction}
-                </dd>
-              </dl>
-              <p>{help.correctionExplanation}</p>
-            </section>
-            <section aria-label="Practice guidance in your language">
-              <h3>Try it first</h3>
-              <p className={styles.target} lang={result.targetLang}>
-                {teaching.guidedPractice.prompt}
+            <section
+              className={styles.guidedPractice}
+              aria-label="Practice guidance in your language"
+            >
+              <h3 className={styles.sectionTitle} lang="en">
+                Try it first
+              </h3>
+              <div className={styles.guidedTarget}>
+                <p className={styles.fieldLabel} lang="en">
+                  {targetLabel ? `In ${targetLabel}` : 'Prompt'}
+                </p>
+                <p className={styles.target} lang={result.targetLang}>
+                  {teaching.guidedPractice.prompt}
+                </p>
+              </div>
+              <p className={styles.fieldLabel} lang="en">
+                Meaning
               </p>
-              <p>{help.guidedPrompt}</p>
-              <p>{help.guidedHint}</p>
+              <p className={styles.guidedPrompt}>{help.guidedPrompt}</p>
+              <div className={styles.hintCard}>
+                <p className={styles.fieldLabel} lang="en">
+                  Hint
+                </p>
+                <p className={styles.hintText}>{help.guidedHint}</p>
+              </div>
             </section>
           </div>
         )}

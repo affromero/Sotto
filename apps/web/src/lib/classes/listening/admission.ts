@@ -49,6 +49,7 @@ export interface ListeningContentParams {
   sourceContent?: string;
   sourceMetadata?: { title?: string; author?: string; publishedDate?: string; siteName?: string };
   sourceUrl?: string;
+  disableWebSearch?: boolean;
   reviewScope?: { classId: string; attempt: number };
 }
 

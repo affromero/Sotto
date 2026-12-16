@@ -18,6 +18,7 @@ interface PracticePanelProps {
   initialFocusTargetId?: string | null;
   initialAutoMode?: string | null;
   initialKind?: string | null;
+  initialCourseNotesOnly?: boolean;
   initialLearningSelection?: LearningSelectionRequest;
   onComplete?: () => void;
 }
@@ -97,11 +98,16 @@ export function PracticePanel({
   initialFocusTargetId = null,
   initialAutoMode = null,
   initialKind = null,
+  initialCourseNotesOnly = false,
   initialLearningSelection,
   onComplete,
 }: PracticePanelProps) {
   const router = useRouter();
   const autoStarted = useRef(false);
+  const canToggleScope = !initialFocusTargetId && !initialLearningSelection;
+  const [courseNotesOnly, setCourseNotesOnly] = useState(
+    Boolean(initialCourseNotesOnly && canToggleScope)
+  );
   const [overview, setOverview] = useState<Overview | null>(null);
   const [phase, setPhase] = useState<Phase>('overview');
   const [start, setStart] = useState<PracticeStart | null>(null);
@@ -141,8 +147,11 @@ export function PracticePanel({
 
   const startKind = useCallback(
     async (kind: string, focusTargetId?: string | null) => {
+      const notesScope = courseNotesOnly && !focusTargetId && !initialLearningSelection;
       if (kind === 'VOCAB' && !focusTargetId) {
-        router.push(`/learn/vocabulary?course=${courseId}`);
+        const query = new URLSearchParams({ course: courseId });
+        if (notesScope) query.set('scope', 'notes');
+        router.push(`/learn/vocabulary?${query.toString()}`);
         return;
       }
       setPhase('starting');
@@ -165,6 +174,7 @@ export function PracticePanel({
               requestId,
               ...(focusTargetId ? { focusTargetId } : {}),
               ...(initialLearningSelection ? { learningSelection: initialLearningSelection } : {}),
+              ...(notesScope ? { courseNotesOnly: true } : {}),
             })
           ),
           signal: controller.signal,
@@ -199,7 +209,7 @@ export function PracticePanel({
         if (startController.current === controller) startController.current = null;
       }
     },
-    [courseId, acceptPreparation, initialLearningSelection, router]
+    [courseId, courseNotesOnly, acceptPreparation, initialLearningSelection, router]
   );
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -400,6 +410,11 @@ export function PracticePanel({
             Focused practice at {initialLearningSelection.level}. Your course level stays the same.
           </p>
         )}
+        {start.courseNotesOnly && (
+          <p role="status">
+            Course notes refresher. Focused only on your saved notes and uploaded materials.
+          </p>
+        )}
         <PracticeRunner courseId={courseId} start={start} onDone={onComplete ?? backToOverview} />
       </div>
     );
@@ -426,7 +441,33 @@ export function PracticePanel({
             Focused practice at {initialLearningSelection.level}. Your course level stays the same.
           </p>
         )}
-        <p className={styles.subtitle}>Quick, ungated review. Separate from your graded classes.</p>
+        <p className={styles.subtitle}>
+          {courseNotesOnly
+            ? 'Focused only on your saved course notes and uploaded materials.'
+            : 'Quick, ungated review. Separate from your graded classes.'}
+        </p>
+        {canToggleScope && (
+          <div className={styles.scopeToggle} role="group" aria-label="Practice scope">
+            <button
+              type="button"
+              className={`${styles.scopeOption} ${!courseNotesOnly ? styles.scopeActive : ''}`}
+              aria-pressed={!courseNotesOnly}
+              disabled={phase === 'starting'}
+              onClick={() => setCourseNotesOnly(false)}
+            >
+              Course review
+            </button>
+            <button
+              type="button"
+              className={`${styles.scopeOption} ${courseNotesOnly ? styles.scopeActive : ''}`}
+              aria-pressed={courseNotesOnly}
+              disabled={phase === 'starting'}
+              onClick={() => setCourseNotesOnly(true)}
+            >
+              Course notes only
+            </button>
+          </div>
+        )}
       </header>
 
       {phase === 'starting' && (
@@ -479,7 +520,7 @@ export function PracticePanel({
 
       <ul className={styles.kindList} role="list">
         {KINDS.map(({ kind, label, blurb }) => {
-          const due = dueBadge[kind];
+          const due = courseNotesOnly ? undefined : dueBadge[kind];
           return (
             <li key={kind}>
               <button

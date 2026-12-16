@@ -159,4 +159,42 @@ describe('vocabulary import progress', () => {
     );
     expect(fetchMock.mock.calls[0]![1]?.method ?? 'GET').toBe('GET');
   });
+
+  it('sends courseNotesOnly without wordIds when course-notes-only vocabulary mode is enabled', async () => {
+    let studyPayload: unknown = null;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/study') && init?.method === 'POST') {
+        studyPayload = JSON.parse(String(init.body));
+        return Response.json(
+          { error: 'No vocabulary from your course notes is ready yet.' },
+          { status: 422 }
+        );
+      }
+      return Response.json(dictionary({ status: 'COMPLETE' }, [importedWord]));
+    });
+
+    render(
+      <VocabularyStudio
+        courseId="german"
+        courseName="German"
+        support={null}
+        initialCourseNotesOnly
+      />
+    );
+    await advance(0);
+
+    const toggle = screen.getByRole('checkbox', { name: 'Course notes only' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Practice course notes' }));
+    await advance(0);
+
+    expect(studyPayload).toMatchObject({ courseNotesOnly: true, mode: 'MEANING_RECALL' });
+    expect((studyPayload as Record<string, unknown>).wordIds).toBeUndefined();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'No vocabulary from your course notes is ready yet.'
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bahnhof' }));
+    expect(toggle).not.toBeChecked();
+  });
 });

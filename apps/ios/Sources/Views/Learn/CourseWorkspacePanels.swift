@@ -100,6 +100,7 @@ struct CourseActionGrid: View {
     let generating: Bool
     let onPrimary: () -> Void
     let onPractice: (String) -> Void
+    var onPracticeCourseNotes: ((String) -> Void)? = nil
     let due: SottoPracticeOverview?
     let onLive: () -> Void
     let onExam: () -> Void
@@ -148,6 +149,13 @@ struct CourseActionGrid: View {
         Menu {
             ForEach(practiceOptions) { option in
                 Button(practiceLabel(option)) { onPractice(option.kind) }
+            }
+            if let onPracticeCourseNotes {
+                Menu("Course notes only") {
+                    ForEach(practiceOptions) { option in
+                        Button(option.label) { onPracticeCourseNotes(option.kind) }
+                    }
+                }
             }
         } label: {
             SecondaryActionLabel(title: "Practice", icon: "target", detail: "Skills and exercises")
@@ -430,6 +438,7 @@ struct CourseNotesEditor: View {
     let course: SottoCourse
 
     @State private var bodyText = ""
+    @State private var savedBodyText = ""
     @State private var materials: [SottoCourseMaterial] = []
     @State private var materialsCursor: String?
     @State private var materialPageCursors = Set<String>()
@@ -502,6 +511,15 @@ struct CourseNotesEditor: View {
                 .disabled(!isLoaded || isLoading || isSaving)
             }
 
+            if isLoaded && (!savedBodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !materials.isEmpty) {
+                CourseNotesStudyPanel(
+                    course: course,
+                    hasUnsavedChanges: bodyText != savedBodyText,
+                    disabled: isLoading || isSaving
+                )
+                .environmentObject(model)
+            }
+
             if !message.isEmpty {
                 Text(message)
                     .font(.caption)
@@ -526,7 +544,9 @@ struct CourseNotesEditor: View {
         defer { isLoading = false }
         do {
             let response = try await model.fetchCourseNotes(courseId: course.id)
-            bodyText = response.body ?? ""
+            let loadedBody = response.body ?? ""
+            bodyText = loadedBody
+            savedBodyText = loadedBody
             materials = response.materials ?? []
             materialsCursor = response.nextCursor
             materialPageCursors = []
@@ -544,7 +564,9 @@ struct CourseNotesEditor: View {
             do {
                 let response = try await model.saveCourseNotes(courseId: course.id, body: bodyText)
                 await MainActor.run {
-                    bodyText = response.body ?? ""
+                    let saved = response.body ?? ""
+                    bodyText = saved
+                    savedBodyText = saved
                     message = notesStatus(response)
                     isSaving = false
                 }
@@ -635,7 +657,9 @@ private struct CourseClassHistoryRow: View {
                         .foregroundStyle(statusTint(item.status))
                         .clipShape(Capsule())
 
-                    Text("Class \(item.order) · \(item.lesson.level) · \(dateLabel(item))")
+                    Text(item.courseNotesOnly == true
+                        ? "Course notes · \(item.lesson.level) · \(dateLabel(item))"
+                        : "Class \(item.order) · \(item.lesson.level) · \(dateLabel(item))")
                         .font(.caption)
                         .foregroundStyle(SottoTheme.muted)
                         .lineLimit(1)
@@ -647,7 +671,9 @@ private struct CourseClassHistoryRow: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 10) {
-                    Text(classDisplayTitle(item) == item.lesson.title ? "Course class" : "Source class")
+                    Text(item.courseNotesOnly == true
+                        ? "Course notes refresher"
+                        : (classDisplayTitle(item) == item.lesson.title ? "Course class" : "Source class"))
                     if item.attempt > 1 {
                         Text("attempt \(item.attempt)")
                     }

@@ -107,6 +107,7 @@ export function practicePreparationProgress(
     preparationStatus: operation.status,
     message: messages[operation.status],
     canRecover: ['UNRESOLVED', 'CANCELLING'].includes(operation.status),
+    ...(operation.courseNotesOnly ? { courseNotesOnly: true } : {}),
   };
 }
 
@@ -138,6 +139,7 @@ export async function readPracticePreparation(
       operation.generationVersion !== 2 ||
       operation.practiceLevel !== generation.practiceLevel ||
       session.practiceLevel !== generation.practiceLevel ||
+      Boolean(operation.courseNotesOnly) !== Boolean(generation.courseNotesOnly) ||
       !sameLearningRequest(operation, generation.learningRequest ?? undefined) ||
       !isDeepStrictEqual(session.learningSelection, generation.learningSelection)
     )
@@ -244,6 +246,7 @@ export async function requestPracticePreparation(
     requestId?: string;
     focusTargetId?: string;
     learningSelection?: LearningSelectionRequest;
+    courseNotesOnly?: boolean;
   } = {}
 ) {
   const sessionId = input.requestId ?? randomUUID();
@@ -284,6 +287,7 @@ export async function requestPracticePreparation(
           );
         if (
           operation.focusTargetId !== (input.focusTargetId ?? null) ||
+          Boolean(operation.courseNotesOnly) !== Boolean(input.courseNotesOnly) ||
           !sameLearningRequest(operation, input.learningSelection)
         )
           throw new PreparationConflictError(
@@ -331,6 +335,7 @@ export async function requestPracticePreparation(
           duplicate.courseId !== courseId ||
           duplicate.kind !== kind ||
           previous.focusTargetId !== (input.focusTargetId ?? null) ||
+          Boolean(previous.courseNotesOnly) !== Boolean(input.courseNotesOnly) ||
           !sameLearningRequest(previous, input.learningSelection)
         )
           throw new PreparationConflictError('This request ID belongs to different practice.');
@@ -449,6 +454,7 @@ export async function requestPracticePreparation(
           execution.signal
         ),
         focusTargetId: input.focusTargetId ?? null,
+        ...(generation.courseNotesOnly ? { courseNotesOnly: true } : {}),
         status: 'QUEUED',
         audioEpisodeIds: [],
         failure: null,

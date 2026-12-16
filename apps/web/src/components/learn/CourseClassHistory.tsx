@@ -4,19 +4,14 @@ import { WorkbookLink } from './WorkbookLink';
 import styles from './CourseClassHistory.module.css';
 
 type ClassStatus =
-  | 'LOCKED'
-  | 'GENERATING'
-  | 'AVAILABLE'
-  | 'IN_PROGRESS'
-  | 'SUBMITTED'
-  | 'PASSED'
-  | 'FAILED';
+  'LOCKED' | 'GENERATING' | 'AVAILABLE' | 'IN_PROGRESS' | 'SUBMITTED' | 'PASSED' | 'FAILED';
 
 export interface CourseClassHistoryItem {
   id: string;
   order: number;
   status: ClassStatus;
   attempt: number;
+  courseNotesOnly?: boolean;
   sourceTitle: string | null;
   createdAt: Date | string;
   submittedAt: Date | string | null;
@@ -110,12 +105,15 @@ export function CourseClassHistory({ classes, courseTitle }: CourseClassHistoryP
                       {STATUS_COPY[cls.status]}
                     </span>
                     <span className={styles.meta}>
-                      Class {cls.order} · {cls.lesson.level} · {classDateLabel(cls)}
+                      {cls.courseNotesOnly ? 'Course notes' : `Class ${cls.order}`} ·{' '}
+                      {cls.lesson.level} · {classDateLabel(cls)}
                     </span>
                   </div>
                   <h4 className={styles.itemTitle}>{title}</h4>
                   <div className={styles.itemFoot}>
-                    {cls.sourceTitle ? (
+                    {cls.courseNotesOnly ? (
+                      <span className={styles.kind}>Course notes refresher</span>
+                    ) : cls.sourceTitle ? (
                       <span className={styles.kind}>Source class</span>
                     ) : (
                       <span className={styles.kind}>Course class</span>

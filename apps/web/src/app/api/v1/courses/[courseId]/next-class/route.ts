@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { sourcedClassSchema } from '@/lib/validations';
 import { readClassPreparation, requestClassPreparation } from '@/lib/classes/preparation';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
+import { CourseNotesUnavailableError } from '@/lib/course-notes/scope';
 import {
   ProviderCreditsExhaustedError,
   speechCreditsMessage,
@@ -90,6 +91,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof ProviderCreditsExhaustedError)
       return errorResponse(speechCreditsMessage(error), 402, { code: error.code });
+    if (error instanceof CourseNotesUnavailableError) return errorResponse(error.message, 422);
     if (error instanceof PreparationConflictError) return errorResponse(error.message, 409);
     return errorResponse('Could not admit or read class preparation.', 500);
   }

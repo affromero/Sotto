@@ -31,6 +31,7 @@ interface ClassHubProps {
   prerequisiteDirections?: ClassPrerequisiteDirections | null;
   onDirectionsChange?: (value: ClassPrerequisiteDirections | null) => void;
   order: number;
+  courseNotesOnly?: boolean;
   sections: ClassSection[];
   writingHistory?: ClassWritingHistory[];
   speakingHistory?: ClassSpeakingHistory[];
@@ -59,6 +60,7 @@ export function ClassHub({
   prerequisiteDirections,
   onDirectionsChange,
   order,
+  courseNotesOnly = false,
   sections,
   writingHistory,
   speakingHistory,
@@ -84,7 +86,7 @@ export function ClassHub({
       <div className={styles.segEnter}>
         <header>
           <p className={styles.eyebrow}>
-            Class {order} · {lesson.level}
+            {courseNotesOnly ? 'Course notes refresher' : `Class ${order}`} · {lesson.level}
           </p>
           <h1 className={styles.title}>{lesson.title}</h1>
           <p className={styles.readingGuide}>Study the explanation and examples, then practise.</p>

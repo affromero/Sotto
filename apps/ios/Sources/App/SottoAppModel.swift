@@ -13,6 +13,7 @@ final class SottoAppModel: ObservableObject {
     var pendingPracticeAdmissions: [String: UUID] = [:]
     @Published var practiceStart: SottoPracticeStart?
     @Published var vocabularyCourseId: String?
+    @Published var vocabularyCourseNotesOnly = false
     @Published private(set) var practiceOverview: SottoPracticeOverview?
     @Published var classResult: SottoClassSubmitResult?
     @Published var practiceResult: SottoPracticeSubmitResult?
@@ -258,6 +259,7 @@ final class SottoAppModel: ObservableObject {
         classPreludeNavigation = nil
         practiceStart = nil
         vocabularyCourseId = nil
+        vocabularyCourseNotesOnly = false
         pencilWorkbook = false
         classResult = nil
         practiceResult = nil

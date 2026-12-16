@@ -50,17 +50,22 @@ impl App {
                 }, Action::NextClassResolved);
                 self.render(); return;
         }
-        let course = match &self.view {
-            View::CourseHome { course, .. }
-            | View::ClassOutcome { course, .. }
-            | View::ClassDone { course, .. } => course.clone(),
+        let (course, course_notes_only) = match &self.view {
+            View::CourseHome {
+                course,
+                course_notes_only,
+                ..
+            } => (course.clone(), *course_notes_only),
+            View::ClassOutcome { course, .. } | View::ClassDone { course, .. } => {
+                (course.clone(), false)
+            }
             _ => return,
         };
-        self.dispatch_next_class(course);
+        self.dispatch_next_class(course, course_notes_only);
     }
 
     /// Dispatch `next-class` for the course and carry it through the pending result.
-    fn dispatch_next_class(&mut self, course: Course) {
+    fn dispatch_next_class(&mut self, course: Course, course_notes_only: bool) {
         let req_gen = self.bump_gen();
         self.stop_audio();
         self.view = View::Loading;
@@ -69,7 +74,7 @@ impl App {
         self.pending_course = Some(course);
         self.dispatch(
             req_gen,
-            async move { client.next_class(&course_id).await },
+            async move { client.next_class(&course_id, course_notes_only).await },
             Action::NextClassResolved,
         );
         self.render();

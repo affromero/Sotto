@@ -15,8 +15,10 @@ export interface AssessmentProducerContext {
   requirements: SkillRequirements;
   learningSelection?: LearningSelectionSnapshot | null;
   grammarKeys?: readonly string[];
+  courseNotesOnly?: boolean;
 }
 export async function capturePracticeAssessmentScope(input: AssessmentProducerContext) {
+  if (input.courseNotesOnly) return null;
   return sottoTransaction(
     prismaUnfiltered,
     (database) =>
@@ -41,6 +43,7 @@ export async function captureClassAssessmentScope(input: {
         include: { lesson: { include: { learningObjectives: true } } },
       });
       if (!cls) throw new Error('Class assessment requires its owned session.');
+      if (cls.courseNotesOnly) return null;
       if (!cls.skillRequirements) return null;
       const requirements = skillRequirementsSchema.parse(cls.skillRequirements);
       return captureObjectiveAssessmentScope(database, {

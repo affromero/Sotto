@@ -41,8 +41,30 @@ impl App {
         );
     }
 
+    pub(super) fn on_toggle_course_notes_scope(&mut self) {
+        if let View::CourseHome {
+            course_notes_only,
+            starting: false,
+            ..
+        } = &mut self.view
+        {
+            *course_notes_only = !*course_notes_only;
+            self.render();
+        }
+    }
+
+    #[allow(dead_code)]
     pub(super) fn start_skill(&mut self, course: Course, skill: SkillChoice) {
-        self.start_focused_skill(course, skill, None);
+        self.start_skill_with_scope(course, skill, false);
+    }
+
+    pub(super) fn start_skill_with_scope(
+        &mut self,
+        course: Course,
+        skill: SkillChoice,
+        course_notes_only: bool,
+    ) {
+        self.start_practice_request(course, skill, None, course_notes_only);
     }
 
     pub(super) fn start_focused_skill(
@@ -50,6 +72,16 @@ impl App {
         course: Course,
         skill: SkillChoice,
         selection: Option<types::LearningSelectionRequest>,
+    ) {
+        self.start_practice_request(course, skill, selection, false);
+    }
+
+    fn start_practice_request(
+        &mut self,
+        course: Course,
+        skill: SkillChoice,
+        selection: Option<types::LearningSelectionRequest>,
+        course_notes_only: bool,
     ) {
         // New target: invalidate prior in-flight requests, clear any stale
         // notice, and mark the start in flight so a repeat Select is ignored.
@@ -60,6 +92,8 @@ impl App {
         if let Some(selection) = selection.as_ref() {
             self.pending_selections
                 .insert(request_id, selection.clone());
+        } else if course_notes_only {
+            self.pending_course_notes_only.insert(request_id);
         }
         self.view = View::PracticePreparing {
             course: course.clone(),
@@ -85,7 +119,11 @@ impl App {
                                 .start_selected_practice(&course_id, kind, request_id, selection)
                                 .await
                         }
-                        None => client.start_practice(&course_id, kind, request_id).await,
+                        None => {
+                            client
+                                .start_practice(&course_id, kind, request_id, course_notes_only)
+                                .await
+                        }
                     }
                 })
                 .await
@@ -444,6 +482,7 @@ impl App {
                     if let View::PracticePreparing { request_id, .. } = &self.view {
                         self.pending_admissions.remove(request_id);
                         self.pending_selections.remove(request_id);
+                        self.pending_course_notes_only.remove(request_id);
                     }
                     let next = reduce_start(std::mem::replace(&mut self.view, View::Loading), resp);
                     self.view = next;

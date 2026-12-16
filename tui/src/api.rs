@@ -148,6 +148,7 @@ pub(crate) trait Api: Send + Sync {
         course_id: &str,
         kind: types::PracticeKind,
         request_id: uuid::Uuid,
+        course_notes_only: bool,
     ) -> Result<types::StartPracticeResponse>;
     async fn resume_practice(&self, session_id: &str) -> Result<types::StartPracticeResponse>;
     async fn practice_generation_action(
@@ -199,8 +200,12 @@ pub(crate) trait Api: Send + Sync {
     ) -> Result<Vec<u8>>;
 
     // --- Classes (the gated CEFR curriculum flow) ---
-    /// Create/advance to the next gated class, or report the course done.
-    async fn next_class(&self, course_id: &str) -> Result<NextClassOutcome>;
+    /// Create/advance to the next gated class (or course-notes refresher), or report the course done.
+    async fn next_class(
+        &self,
+        course_id: &str,
+        course_notes_only: bool,
+    ) -> Result<NextClassOutcome>;
     async fn repair_class(&self, class_id: &str, expected_attempt: i64)
     -> Result<NextClassOutcome>;
     async fn class_prelude(&self, class_id: &str) -> Result<types::ClassPreludeResponse>;

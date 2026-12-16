@@ -35,6 +35,9 @@ pub(crate) enum View {
         /// True while a start request for this course is in flight; blocks a
         /// second start dispatch and shows a "starting…" hint.
         starting: bool,
+        /// When true, class and practice requests from CourseHome target only
+        /// saved course notes and uploaded materials.
+        course_notes_only: bool,
     },
     /// An in-progress multiple-choice review (VOCAB / GRAMMAR / READING). All
     /// three share the same `{ sessionId, kind, items }` shape, this screen, and
@@ -228,6 +231,7 @@ impl View {
             menu_cursor: 0,
             notice: None,
             starting: false,
+            course_notes_only: false,
         }
     }
 

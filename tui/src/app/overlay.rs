@@ -615,9 +615,9 @@ pub(crate) fn help_rows(view: &View) -> Vec<(&'static str, &'static str)> {
         ],
         View::CourseHome { .. } => vec![
             ("l", "learning map and requirements"),
-            ("↑/↓ j/k", "choose skill"),
-            ("enter", "practice skill"),
-            ("c", "next class"),
+            ("↑/↓ / enter", "choose and practice skill"),
+            ("c", "next class (or notes refresher)"),
+            ("o", "toggle course-notes-only scope"),
             ("e", "mock exam"),
             ("m", "memory graph"),
             ("s", "settings"),

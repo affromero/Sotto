@@ -97,6 +97,7 @@ pub(crate) struct App {
     pending_course: Option<Course>,
     pending_admissions: std::collections::BTreeMap<uuid::Uuid, (String, types::PracticeKind)>,
     pending_selections: std::collections::BTreeMap<uuid::Uuid, types::LearningSelectionRequest>,
+    pending_course_notes_only: std::collections::BTreeSet<uuid::Uuid>,
     practice_cache: std::collections::BTreeMap<String, View>,
     account_practice_cache:
         std::collections::BTreeMap<(String, String), std::collections::BTreeMap<String, View>>,

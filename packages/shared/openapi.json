@@ -4562,6 +4562,9 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "courseNotesOnly": {
+            "type": "boolean"
           }
         },
         "required": ["requestId"],
@@ -5972,6 +5975,9 @@
           },
           "canRecover": {
             "type": "boolean"
+          },
+          "courseNotesOnly": {
+            "type": "boolean"
           }
         },
         "required": ["status", "sessionId", "preparationStatus", "message", "canRecover"],
@@ -6484,6 +6490,9 @@
                   "type": "string",
                   "nullable": true
                 },
+                "courseNotesOnly": {
+                  "type": "boolean"
+                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -6857,6 +6866,9 @@
           },
           "learningSelection": {
             "$ref": "#/components/schemas/LearningSelectionRequest"
+          },
+          "courseNotesOnly": {
+            "type": "boolean"
           }
         },
         "required": ["kind"],
@@ -7257,6 +7269,9 @@
             ],
             "additionalProperties": false,
             "nullable": true
+          },
+          "courseNotesOnly": {
+            "type": "boolean"
           },
           "progressRevision": {
             "type": "integer",
@@ -7990,6 +8005,9 @@
             "additionalProperties": false,
             "nullable": true
           },
+          "courseNotesOnly": {
+            "type": "boolean"
+          },
           "progressRevision": {
             "type": "integer",
             "minimum": 0,
@@ -8715,6 +8733,9 @@
             ],
             "additionalProperties": false,
             "nullable": true
+          },
+          "courseNotesOnly": {
+            "type": "boolean"
           },
           "progressRevision": {
             "type": "integer",
@@ -9442,6 +9463,9 @@
             "additionalProperties": false,
             "nullable": true
           },
+          "courseNotesOnly": {
+            "type": "boolean"
+          },
           "progressRevision": {
             "type": "integer",
             "minimum": 0,
@@ -9831,6 +9855,9 @@
           "mode": {
             "type": "string",
             "enum": ["FLASHCARDS", "MEANING_RECALL", "WORD_RECALL", "LISTENING_RECALL"]
+          },
+          "courseNotesOnly": {
+            "type": "boolean"
           },
           "selfRatingSupported": {
             "type": "boolean"
@@ -10865,6 +10892,9 @@
       "ClassDetailResponse": {
         "type": "object",
         "properties": {
+          "courseNotesOnly": {
+            "type": "boolean"
+          },
           "teaching": {
             "type": "object",
             "properties": {

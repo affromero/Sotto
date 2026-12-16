@@ -59,6 +59,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
     let canRecover: Bool?
     let practiceLevel: SottoLearningLevel?
     let learningSelection: SottoLearningSelectionPreview.Snapshot?
+    let courseNotesOnly: Bool?
     let mode: String?
     let selfRatingSupported: Bool?
     let ratingSummary: SottoVocabularyRatingSummary?
@@ -121,7 +122,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
         case speakingPrompts, writingPrompts, skillRequirements
         case learnerAnswers, writingDrafts, progressRevision, submissionResult
         case preparationStatus, message, canRecover
-        case practiceLevel, learningSelection
+        case practiceLevel, learningSelection, courseNotesOnly
         case mode, selfRatingSupported, ratingSummary, nativeLang, targetLang, cards, receipt
     }
 
@@ -149,6 +150,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
         canRecover = try values.decodeIfPresent(Bool.self, forKey: .canRecover)
         practiceLevel = try values.decodeIfPresent(SottoLearningLevel.self, forKey: .practiceLevel)
         learningSelection = try values.decodeIfPresent(SottoLearningSelectionPreview.Snapshot.self, forKey: .learningSelection)
+        courseNotesOnly = try values.decodeIfPresent(Bool.self, forKey: .courseNotesOnly)
         mode = try values.decodeIfPresent(String.self, forKey: .mode)
         selfRatingSupported = try values.decodeIfPresent(Bool.self, forKey: .selfRatingSupported)
         ratingSummary = try values.decodeIfPresent(SottoVocabularyRatingSummary.self, forKey: .ratingSummary)

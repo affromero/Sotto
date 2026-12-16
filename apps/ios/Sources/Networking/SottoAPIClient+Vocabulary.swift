@@ -1,9 +1,9 @@
 import Foundation
 
 extension SottoAPIClient {
-    func startVocabularyStudy(courseId: String, requestId: UUID, mode: SottoVocabularyMode, wordIds: [String] = []) async throws -> SottoPracticeStart {
+    func startVocabularyStudy(courseId: String, requestId: UUID, mode: SottoVocabularyMode, wordIds: [String] = [], courseNotesOnly: Bool = false) async throws -> SottoPracticeStart {
         try await post("/api/v1/courses/\(courseId)/vocabulary/study",
-            body: SottoVocabularyAdmission(requestId: requestId.uuidString.lowercased(), mode: mode, wordIds: wordIds.isEmpty ? nil : wordIds))
+            body: SottoVocabularyAdmission(requestId: requestId.uuidString.lowercased(), mode: mode, wordIds: courseNotesOnly || wordIds.isEmpty ? nil : wordIds, courseNotesOnly: courseNotesOnly ? true : nil))
     }
 
     func vocabularyDictionary(courseId: String, search: String, state: String, page: Int) async throws -> SottoDictionary {

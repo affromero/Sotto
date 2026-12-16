@@ -11,6 +11,7 @@ pub(super) fn draw_view(frame: &mut Frame, area: Rect, view: &View, config: &Con
             menu_cursor,
             notice,
             starting,
+            course_notes_only,
         } => draw_course_home(
             frame,
             area,
@@ -19,6 +20,7 @@ pub(super) fn draw_view(frame: &mut Frame, area: Rect, view: &View, config: &Con
             *menu_cursor,
             notice.as_ref(),
             *starting,
+            *course_notes_only,
             p,
         ),
         View::ItemReview {
@@ -279,6 +281,7 @@ fn draw_course_home(
     menu_cursor: usize,
     notice: Option<&Unavailable>,
     starting: bool,
+    course_notes_only: bool,
     p: &Palette,
 ) {
     let inner = panel(frame, area, &course.title, p);
@@ -291,18 +294,18 @@ fn draw_course_home(
     ])
     .split(inner);
 
-    let header = Text::from(vec![
-        Line::default(),
+    let scope_line = if course_notes_only {
         Line::from(vec![
             Span::styled(
-                format!("{} → {}", course.native_lang, course.target_lang),
-                Style::default().fg(p.ink).add_modifier(Modifier::BOLD),
+                "Scope: Course notes only",
+                Style::default().fg(p.primary).add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!("   level {}", course.current_level),
+                "   refresher classes stay separate from curriculum progress",
                 Style::default().fg(p.ink_soft),
             ),
-        ]),
+        ])
+    } else {
         Line::from(vec![
             Span::styled(format!("Due {} total  ", due.total_due()), Style::default().fg(p.ink_soft)),
             Span::styled(
@@ -322,12 +325,26 @@ fn draw_course_home(
                 format!("   {} words tracked", due.total_vocab),
                 Style::default().fg(p.ink_soft),
             ),
+        ])
+    };
+    let header = Text::from(vec![
+        Line::default(),
+        Line::from(vec![
+            Span::styled(
+                format!("{} → {}", course.native_lang, course.target_lang),
+                Style::default().fg(p.ink).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("   level {}", course.current_level),
+                Style::default().fg(p.ink_soft),
+            ),
         ]),
+        scope_line,
     ]);
     frame.render_widget(Paragraph::new(header).wrap(Wrap { trim: true }), chunks[0]);
 
     // Skill menu.
-    let can_review = can_review_vocab(due);
+    let can_review = course_notes_only || can_review_vocab(due);
     let mut items: Vec<ListItem> = SkillChoice::MENU
         .iter()
         .map(|skill| {
@@ -339,7 +356,13 @@ fn draw_course_home(
                 Style::default().fg(p.ink).add_modifier(Modifier::BOLD)
             };
             let suffix = if disabled { "  (nothing due)" } else { "" };
-            let badge = due.skill_due(*skill).map(|value| format!("  ({value} due)")).unwrap_or_default();
+            let badge = if course_notes_only {
+                String::new()
+            } else {
+                due.skill_due(*skill)
+                    .map(|value| format!("  ({value} due)"))
+                    .unwrap_or_default()
+            };
             ListItem::new(Line::from(Span::styled(
                 format!("{}{}{}", skill.label(), badge, suffix),
                 style,
@@ -379,13 +402,26 @@ fn draw_course_home(
 
     let hints: &[&str] = if starting {
         &["q back"]
+    } else if course_notes_only {
+        &[
+            "↑/↓ skill",
+            "enter notes practice",
+            "c notes refresher",
+            "o all course",
+            "e exam",
+            "m memory",
+            "l learning map",
+            "s settings",
+            "q back",
+        ]
     } else {
         // Mirrors the CourseHome keymap: ↑/↓ select a practice skill, enter
-        // starts it, c=next class, e=mock exam, m=memory, s=settings.
+        // starts it, c=next class, o=notes only, e=mock exam, m=memory, s=settings.
         &[
             "↑/↓ skill",
             "enter practice",
             "c class",
+            "o notes only",
             "e exam",
             "m memory",
             "l learning map",

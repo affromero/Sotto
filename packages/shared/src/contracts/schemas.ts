@@ -129,8 +129,16 @@ export const startPracticeRequestSchema = z
     focusTargetId: z.string().min(1).optional(),
     requestId: z.uuid().optional(),
     learningSelection: learningSelectionRequestSchema.optional(),
+    courseNotesOnly: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.courseNotesOnly && (value.focusTargetId || value.learningSelection))
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Course notes practice cannot combine with a focus target or objective selection.',
+      });
+  });
 
 // Public projection of a multiple-choice item (toPublic drops the answer).
 export const practiceItemSchema = z.object({
@@ -162,6 +170,7 @@ export const practiceWritingPromptSchema = z.object({
 const learningProgressFields = {
   practiceLevel: cefrLevelSchema.nullable().optional(),
   learningSelection: learningSelectionSnapshotSchema.nullable().optional(),
+  courseNotesOnly: z.boolean().optional(),
   progressRevision: z.number().int().nonnegative().optional(),
   learnerAnswers: z.record(z.string(), z.number().int().min(0).max(3)).optional(),
   writingDrafts: z.record(z.string(), z.string()).optional(),
@@ -511,6 +520,7 @@ const historicalSpeakingRecordingSchema = z.object({
 
 export const classDetailResponseSchema = z
   .object({
+    courseNotesOnly: z.boolean().optional(),
     teaching: classTeachingSchema.optional(),
     prerequisiteSourceHash: z
       .string()

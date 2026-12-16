@@ -7,6 +7,7 @@ export function targetFingerprint(target: {
   createdAt: Date;
   sourceUrl: string | null;
   sourceTitle: string | null;
+  courseNotesOnly?: boolean;
 }) {
   return createHash('sha256')
     .update(
@@ -17,6 +18,7 @@ export function targetFingerprint(target: {
         target.createdAt.getTime(),
         target.sourceUrl,
         target.sourceTitle,
+        ...(target.courseNotesOnly ? [true] : []),
       ])
     )
     .digest('hex');

@@ -81,6 +81,7 @@ async fn second_select_while_starting_does_not_dispatch_twice() {
         menu_cursor: 0,
         notice: None,
         starting: false,
+        course_notes_only: false,
     };
 
     let before = app.request_gen;

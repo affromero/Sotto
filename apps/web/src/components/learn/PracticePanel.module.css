@@ -29,6 +29,50 @@
   color: var(--ink-soft);
 }
 
+.scopeToggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.scopeOption {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.18s var(--ease),
+    background 0.18s var(--ease),
+    color 0.18s var(--ease);
+}
+
+.scopeOption:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.scopeActive {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.scopeActive:hover:not(:disabled) {
+  color: var(--accent-fg);
+}
+
+.scopeOption:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .runHeader {
   display: flex;
 }
