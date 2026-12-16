@@ -740,41 +740,6 @@ if [ "$BOOTSTRAP_CLEAN_PRIMARY" = true ]; then
   bootstrap_verify_infrastructure
 fi
 
-# The agent CLIs rotate their OAuth refresh token in place and the previous one
-# is retired server-side, so a second copy of the same login goes permanently
-# dead the moment either side refreshes. These volumes are therefore host-wide,
-# NOT stack-scoped: every stack mounts the same file and shares one lineage.
-# The app compose file consumes them as external state; create them here so a
-# web-only deploy does not fail on a missing volume.
-docker volume create agent-claude-home >/dev/null
-docker volume create agent-codex-home >/dev/null
-# All consuming images use UID 1000. Preserve CLI-managed private directories
-# and executable modes instead of recursively changing the shared homes.
-
-# Refresh host CLI authentication before any migration, web, or worker process
-# starts. The networkless sidecar copies only the two supported auth JSON files
-# into the stack-scoped volume shared by those containers.
-echo ""
-if [ "$OLD_SLOT" = none ]; then
-echo "=== Syncing host CLI credentials ==="
-docker compose -f "$COMPOSE_WORKERS" -f "$WORKER_IMAGES" -p "$SOTTO_STACK" up -d --no-build --pull never credential-sync
-for i in $(seq 1 15); do
-  if docker compose -f "$COMPOSE_WORKERS" -f "$WORKER_IMAGES" -p "$SOTTO_STACK" exec -T credential-sync \
-    test -f /credential-sync/ready >/dev/null 2>&1; then
-    echo "CLI credential sync ready"
-    break
-  fi
-  if [ "$i" -eq 15 ]; then
-    echo "ERROR: CLI credential sync did not become ready"
-    exit 1
-  fi
-  sleep 1
-done
-
-else
-  echo "Preserving the running credential sidecar and shared CLI authority during overlap."
-fi
-
 export WEB_PORT=$NEW_WEB_PORT
 
 # --- Database migrations ---

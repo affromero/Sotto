@@ -944,51 +944,55 @@ class DeploymentFailureTests(unittest.TestCase):
         self.assertEqual({version for status, version in state['observations']}, {'d' * 40})
 
 
-class CliHomeSmokeTests(unittest.TestCase):
-    def run_probe(self, script):
+class RuntimeUserSmokeTests(unittest.TestCase):
+    def run_probe(self, *, extra_bins=(), expected_uid=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             home = root / 'home'
             home.mkdir(mode=0o700)
-            executable = root / 'codex'
-            executable.write_text('#!/usr/bin/env node\n' + script)
-            executable.chmod(0o755)
-            pid_file = root / 'child.pid'
-            source = Path(__file__).parents[2] / 'scripts/deploy/checks/cli-home.cjs'
-            environment = dict(os.environ, CODEX_HOME=str(home), EXPECTED_UID=str(os.getuid()),
-                               FIXTURE_PID_OUT=str(pid_file),
-                               PATH=str(root) + os.pathsep + os.environ['PATH'])
-            before = home.stat()
-            try:
-                result = subprocess.run(['node', str(source)], env=environment,
-                                        capture_output=True, text=True, timeout=10)
-                self.assertEqual(home.stat().st_ino, before.st_ino)
-                self.assertEqual(home.stat().st_mode, before.st_mode)
-                if pid_file.exists():
-                    with self.assertRaises(ProcessLookupError):
-                        os.kill(int(pid_file.read_text()), 0)
-                return result
-            finally:
-                if pid_file.exists():
-                    try:
-                        os.kill(int(pid_file.read_text()), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+            bin_dir = root / 'bin'
+            bin_dir.mkdir(mode=0o755)
+            for name in extra_bins:
+                executable = bin_dir / name
+                executable.write_text('#!/usr/bin/env sh\necho 1.0.0\n')
+                executable.chmod(0o755)
+            repo_root = Path(__file__).parents[2]
+            source = repo_root / 'scripts/deploy/checks/runtime-user.cjs'
+            uid = os.getuid() if expected_uid is None else expected_uid
+            environment = dict(
+                os.environ,
+                HOME=str(home),
+                EXPECTED_UID=str(uid),
+                PATH=str(bin_dir),
+            )
+            node = shutil.which('node')
+            self.assertIsNotNone(node, 'node executable must be available on PATH')
+            assert node is not None
+            return subprocess.run(
+                [node, str(source)],
+                cwd=str(repo_root / 'apps/web'),
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
 
-    def test_initialized_cli_that_ignores_termination_is_stopped(self):
-        result = self.run_probe('''
-require('node:fs').writeFileSync(process.env.FIXTURE_PID_OUT, String(process.pid));
-process.on('SIGTERM', () => {});
-process.stdin.once('data', () => console.log(JSON.stringify({id: 1, result: {userAgent: 'fixture'}})));
-setInterval(() => {}, 1000);
-''')
+    def test_runtime_user_without_baked_clis_and_with_bridge_passes(self):
+        result = self.run_probe()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('Codex initializes with the private UID', result.stdout)
+        self.assertIn('no baked CLIs, and host CLI bridge client verified', result.stdout)
 
-    def test_cli_startup_failure_is_reported(self):
-        result = self.run_probe("console.error('fixture initialization failure'); process.exit(3);")
+    def test_baked_cli_binary_on_path_is_rejected(self):
+        for binary in ('claude', 'codex'):
+            with self.subTest(binary=binary):
+                result = self.run_probe(extra_bins=(binary,))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'must not bake {binary} CLI', result.stderr)
+
+    def test_mismatched_runtime_uid_is_rejected(self):
+        result = self.run_probe(expected_uid=os.getuid() + 1)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('fixture initialization failure', result.stderr)
+        self.assertIn('matches the expected UID', result.stderr)
 
 
 if __name__ == '__main__':

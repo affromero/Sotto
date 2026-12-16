@@ -33,19 +33,12 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       REDIS_URL: ${REDIS_URL:?Set REDIS_URL}
       BYOK_ENCRYPTION_KEY: ${BYOK_ENCRYPTION_KEY:?Set BYOK_ENCRYPTION_KEY}
-      SOTTO_CREDENTIAL_SYNC_DIR: /run/cli-credentials
       LOCAL_STORAGE_DIR: ${LOCAL_STORAGE_DIR:-/app/apps/web/.sotto/storage}
       SIDEDOOR_EXECUTION_DIR: /app/apps/web/.sotto/runtime/executions
-      CLAUDE_HOME: /home/sotto/.claude
-      CODEX_HOME: /home/sotto/.codex
-    # Shared CLI homes have one UID 1000 owner across web and worker images.
     volumes:
       # Shared with the workers that write it; see docker-compose.workers.yml.
       - storage:/app/apps/web/.sotto/storage
       - executions:/app/apps/web/.sotto/runtime
-      - cli-credentials:/run/cli-credentials
-      - agent-home:/home/sotto/.claude
-      - agent-codex-home:/home/sotto/.codex
     healthcheck:
       test:
         [
@@ -74,19 +67,6 @@ networks:
     name: sotto-network
 
 volumes:
-  # Host-wide, deliberately NOT stack-scoped: the CLIs rotate their refresh token
-  # in place and the previous one is retired server-side, so two stacks holding
-  # separate copies of one login would kill each other's token. One file, one
-  # lineage, shared by every stack on this host.
-  agent-home:
-    external: true
-    name: agent-claude-home
-  agent-codex-home:
-    external: true
-    name: agent-codex-home
-  cli-credentials:
-    external: true
-    name: ${SOTTO_STACK:?Set SOTTO_STACK}-cli-credentials
   # Shared by both blue and green and by the worker stack, so it is named
   # rather than project-scoped. Not external: whichever stack starts first
   # creates it.

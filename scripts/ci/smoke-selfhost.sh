@@ -41,8 +41,6 @@ for image in "$web_image" "$worker_image"; do
 done
 
 cp "$repo_root/docker-compose.selfhost.yml" "$smoke_dir/docker-compose.yml"
-cp "$repo_root/scripts/agent/sync-cli-credentials.sh" "$smoke_dir/sync-cli-credentials.sh"
-mkdir -p "$smoke_dir/empty-claude" "$smoke_dir/empty-codex"
 password="$(openssl rand -hex 32)"
 owner_password="$(openssl rand -hex 32)"
 cat > "$smoke_dir/.env" <<EOF
@@ -62,15 +60,11 @@ services:
     image: $web_image
   workers:
     image: $worker_image
-  credential-sync:
-    volumes:
-      - $smoke_dir/empty-claude:/host-claude:ro
-      - $smoke_dir/empty-codex:/host-codex:ro
 EOF
 
 compose config --quiet
 if [ "$mode" = --published ]; then compose pull; fi
-compose up -d --wait --wait-timeout 120 postgres redis credential-sync
+compose up -d --wait --wait-timeout 120 postgres redis
 compose run --rm workers sh -ec \
   'cd /app && npx --no-install prisma migrate deploy --config=/app/prisma.config.ts && npx --no-install tsx apps/web/prisma/seed-curriculum.ts'
 compose run --rm workers sh -ec \
