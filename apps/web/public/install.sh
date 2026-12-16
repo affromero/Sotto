@@ -108,10 +108,6 @@ SOTTO_DIR="$STAGING_DIR"
 info "Downloading the self-host compose file..."
 curl -fsSL "$RAW_BASE/docker-compose.selfhost.yml" -o "$SOTTO_DIR/docker-compose.yml" \
   || fail "Could not download docker-compose.selfhost.yml from $RAW_BASE"
-curl -fsSL "$RAW_BASE/scripts/agent/sync-cli-credentials.sh" \
-  -o "$SOTTO_DIR/sync-cli-credentials.sh" \
-  || fail "Could not download the CLI credential sync service from $RAW_BASE"
-chmod 700 "$SOTTO_DIR/sync-cli-credentials.sh"
 
 # The update command, so a running install can move to newer images without
 # re-running this installer.
@@ -158,7 +154,7 @@ services:
 YAML
     ok "Sotto will run 'ssh $SSH_HOST claude ...' for every LLM call."
     ;;
-  *) ok "Local Claude Code and Codex credentials will be discovered automatically." ;;
+  *) ok "Run 'sotto-host agent-bridge' on the host to connect local Claude Code, Codex, or Antigravity (agy) CLIs." ;;
 esac
 
 # ---------------------------------------------------------------------------
@@ -215,7 +211,7 @@ info "Pulling images (first run can take a few minutes)..."
 $DC pull
 
 # All downloads and pulls succeeded. Activate the reviewed configuration.
-for file in .env docker-compose.yml docker-compose.override.yml sync-cli-credentials.sh sotto-host images.sh; do
+for file in .env docker-compose.yml docker-compose.override.yml sotto-host images.sh; do
   [ ! -f "$SOTTO_DIR/$file" ] || mv "$SOTTO_DIR/$file" "$INSTALL_DIR/$file"
 done
 SOTTO_DIR="$INSTALL_DIR"

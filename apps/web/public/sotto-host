@@ -508,7 +508,6 @@ cmd_update() {
   info "Downloading configuration for release ${target}..."
   source_base="${SOTTO_RAW_BASE:-https://raw.githubusercontent.com/${SOTTO_REPOSITORY}/${revision}}"
   curl -fsSL "$source_base/docker-compose.selfhost.yml" -o "$STAGING_DIR/docker-compose.yml" || fail "Could not download release Compose configuration."
-  curl -fsSL "$source_base/scripts/agent/sync-cli-credentials.sh" -o "$STAGING_DIR/sync-cli-credentials.sh" || fail "Could not download release credential synchronization."
   curl -fsSL "$source_base/scripts/selfhost/images.sh" -o "$STAGING_DIR/images.sh" || fail "Could not download release image verification helper."
   cp "$SOTTO_DIR/.env" "$STAGING_DIR/.env"
   [ ! -f "$SOTTO_DIR/docker-compose.override.yml" ] || cp "$SOTTO_DIR/docker-compose.override.yml" "$STAGING_DIR/docker-compose.override.yml"
@@ -545,7 +544,7 @@ cmd_update() {
   SOTTO_DIR="$install_dir/previous"
   set_env_value SOTTO_IMAGE_TAG "$from"
   SOTTO_DIR="$install_dir"
-  for file in .env docker-compose.yml sync-cli-credentials.sh images.sh; do
+  for file in .env docker-compose.yml images.sh; do
     cp "$STAGING_DIR/$file" "$SOTTO_DIR/$file"
   done
 

@@ -141,7 +141,7 @@ if name == 'docker' and args[0] == 'compose' and 'up' in args:
         persist()
         barrier('infrastructure')
         done()
-    if '-p' in args and args[args.index('-p') + 1] == 'sotto' and 'credential-sync' not in args:
+    if '-p' in args and args[args.index('-p') + 1] == 'sotto':
         record()
         state['workers'] = 'sha256:' + 'c' * 64
         for index, service in enumerate(('workers-heavy', 'workers-pipeline', 'workers-light')):

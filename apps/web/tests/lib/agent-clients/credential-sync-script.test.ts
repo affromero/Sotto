@@ -23,18 +23,18 @@ async function waitFor(predicate: () => boolean): Promise<void> {
     if (predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error('Credential sync script did not reach the expected state.');
+  throw new Error('Credential sync stub did not reach the expected state.');
 }
 
-describe('credential sync sidecar script', () => {
-  it('observes atomic login replacement and removes credentials on logout', async () => {
+describe('credential sync one-release no-op stub', () => {
+  it('marks ready without copying host credentials and exits cleanly on SIGTERM', async () => {
     const sync = path.join(tmpDir, 'sync');
     const claude = path.join(tmpDir, 'claude');
     const codex = path.join(tmpDir, 'codex');
     fs.mkdirSync(claude);
     fs.mkdirSync(codex);
-    const source = path.join(claude, '.credentials.json');
-    fs.writeFileSync(source, '{"token":"old"}', { mode: 0o600 });
+    fs.writeFileSync(path.join(claude, '.credentials.json'), '{"token":"secret"}', { mode: 0o600 });
+    fs.writeFileSync(path.join(codex, 'auth.json'), '{"token":"secret"}', { mode: 0o600 });
 
     child = spawn('sh', [path.join(process.cwd(), '../../scripts/agent/sync-cli-credentials.sh')], {
       env: {
@@ -45,22 +45,39 @@ describe('credential sync sidecar script', () => {
       },
       stdio: 'ignore',
     });
+    const exited = new Promise<number | null>((resolve) => {
+      child?.once('exit', (code) => resolve(code));
+    });
+
     await waitFor(() => fs.existsSync(path.join(sync, 'ready')));
-    expect(fs.readFileSync(path.join(sync, 'claude-credentials.json'), 'utf8')).toBe(
-      '{"token":"old"}'
-    );
-
-    fs.writeFileSync(path.join(claude, '.credentials.new'), '{"token":"new"}');
-    fs.renameSync(path.join(claude, '.credentials.new'), source);
-    fs.writeFileSync(path.join(sync, 'requests', 'login'), '');
-    await waitFor(() => fs.existsSync(path.join(sync, 'responses', 'login')));
-    expect(fs.readFileSync(path.join(sync, 'claude-credentials.json'), 'utf8')).toBe(
-      '{"token":"new"}'
-    );
-
-    fs.rmSync(source);
-    fs.writeFileSync(path.join(sync, 'requests', 'logout'), '');
-    await waitFor(() => fs.existsSync(path.join(sync, 'responses', 'logout')));
     expect(fs.existsSync(path.join(sync, 'claude-credentials.json'))).toBe(false);
+    expect(fs.existsSync(path.join(sync, 'codex-auth.json'))).toBe(false);
+    expect(fs.existsSync(path.join(sync, 'supports-claude'))).toBe(false);
+    expect(fs.existsSync(path.join(sync, 'supports-codex'))).toBe(false);
+
+    child.kill('SIGTERM');
+    expect(await exited).toBe(0);
+    child = null;
+  });
+
+  it('exits immediately after marking ready when SOTTO_CREDENTIAL_SYNC_ONCE=1', async () => {
+    const sync = path.join(tmpDir, 'once');
+    const proc = spawn(
+      'sh',
+      [path.join(process.cwd(), '../../scripts/agent/sync-cli-credentials.sh')],
+      {
+        env: {
+          ...process.env,
+          SOTTO_SYNC_ROOT: sync,
+          SOTTO_CREDENTIAL_SYNC_ONCE: '1',
+        },
+        stdio: 'ignore',
+      }
+    );
+    const code = await new Promise<number | null>((resolve) => {
+      proc.once('exit', (exitCode) => resolve(exitCode));
+    });
+    expect(code).toBe(0);
+    expect(fs.existsSync(path.join(sync, 'ready'))).toBe(true);
   });
 });

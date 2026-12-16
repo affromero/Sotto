@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 VOLUMES = (
     'sotto_postgres_data', 'sotto_sotto_redis_data', 'sotto-storage',
-    'sotto-executions', 'sotto-cli-credentials',
+    'sotto-executions',
 )
 CONTAINERS = (
     'sotto-prod-postgres', 'sotto-prod-redis', 'sotto-prod-pgbouncer',

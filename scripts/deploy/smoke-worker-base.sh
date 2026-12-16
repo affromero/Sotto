@@ -4,8 +4,8 @@ image="${1:?Usage: smoke-worker-base.sh IMAGE}"
 docker run --rm --network none --entrypoint node "$image" -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
 docker run --rm --network none --entrypoint sh "$image" -ec '
   test ! -d /root/.npm/_cacache
-  claude --version
-  codex --version
+  ! command -v claude >/dev/null 2>&1
+  ! command -v codex >/dev/null 2>&1
   ffmpeg -version >/dev/null
   qpdf --version
   python3 --version
