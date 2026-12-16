@@ -14,8 +14,7 @@ final class ClassPreparationUITests: XCTestCase {
         app.launch()
 
         let link = app.textFields["Paste pairing link"]
-        tap(link, in: app, atCenter: true)
-        link.typeText(server.url.absoluteString + "/?token=class-fixture")
+        focusAndType(link, text: server.url.absoluteString + "/?token=class-fixture", in: app)
         tap(app.buttons["Pair from link"], in: app, atCenter: true)
         tap(app.staticTexts["Class learner"], in: app)
         tap(app.buttons["Allow AI processing"], in: app)
@@ -68,6 +67,24 @@ final class ClassPreparationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Review needed"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["20% overall, 1 of 5 sections passed."].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(fixture.completedJourney)
+    }
+
+    private func focusAndType(_ field: XCUIElement, text: String, in app: XCUIApplication) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for attempt in 0..<4 {
+            if attempt == 0 {
+                tap(field, in: app, atCenter: true)
+            } else if attempt == 1 {
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            } else {
+                field.tap()
+            }
+            let expectation = XCTNSPredicateExpectation(predicate: focused, object: field)
+            if XCTWaiter.wait(for: [expectation], timeout: 5) == .completed {
+                break
+            }
+        }
+        field.typeText(text)
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication, atCenter: Bool = false) {
