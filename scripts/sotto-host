@@ -663,9 +663,9 @@ cmd_agent_bridge() {
     exec sidedoor-cli-bridge --socket "$socket_path" --token-file "$token_file" --state-dir "$bridge_dir" "$@"
   fi
   if command -v npx >/dev/null 2>&1; then
-    exec npx --yes --package thesidedoor-core@0.8.0 sidedoor-cli-bridge --socket "$socket_path" --token-file "$token_file" --state-dir "$bridge_dir" "$@"
+    exec npx --yes --package thesidedoor-core@0.8.1 sidedoor-cli-bridge --socket "$socket_path" --token-file "$token_file" --state-dir "$bridge_dir" "$@"
   fi
-  fail "Install sidedoor-cli-bridge (npm i -g thesidedoor-core@0.8.0) or Node.js/npx to run the host bridge."
+  fail "Install sidedoor-cli-bridge (npm i -g thesidedoor-core@0.8.1) or Node.js/npx to run the host bridge."
 }
 
 CHECK_ONLY=0
