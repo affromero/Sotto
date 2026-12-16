@@ -8,6 +8,7 @@
 
 services:
   web:
+    init: true
     image: ${SOTTO_WEB_IMAGE:-sotto-web}:${SOTTO_IMAGE_TAG:-local}
     build:
       context: .

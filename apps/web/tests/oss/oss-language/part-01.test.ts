@@ -500,6 +500,7 @@ describe('self-hosted language-learning surfaces', () => {
     expect(appComposeSource).toContain(
       'image: ${SOTTO_WEB_IMAGE:-sotto-web}:${SOTTO_IMAGE_TAG:-local}'
     );
+    expect(appComposeSource).toMatch(/^  web:\n(?:    .*\n)*?    init: true$/m);
     expect(appComposeSource).toContain('NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}');
     expect(workersComposeSource).toContain(
       'image: ${SOTTO_WORKERS_IMAGE:-sotto-workers}:${SOTTO_IMAGE_TAG:-local}'

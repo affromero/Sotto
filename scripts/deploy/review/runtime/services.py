@@ -273,6 +273,7 @@ def validate_created_candidate(
     host = record(actual['HostConfig'], 'candidate host configuration')
     logging = record(desired['logging'], 'candidate logging')
     if (host.get('Privileged') is not False
+            or (desired.get('init') is True and host.get('Init') is not True)
             or host.get('PublishAllPorts') is not False
             or host.get('ReadonlyRootfs') is not False
             or host.get('NetworkMode') not in {NETWORK, PROJECT + '_egress'}
