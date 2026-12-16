@@ -756,7 +756,31 @@ class ReleaseAdmissionTests(unittest.TestCase):
             'review': 'true',
         })
 
+    def test_arm_store_build_excludes_both_legacy_publish_paths(self) -> None:
+        self.environment.update({
+            'GITHUB_EVENT_NAME': 'workflow_dispatch', 'REVIEW_ARM64': 'true',
+            'REVIEW_ONLY': 'false',
+        })
+        (self.root / 'delivery/verified/source-validation.json').write_text(
+            json.dumps({
+                'sha': SHA, 'runtime_changed': True, 'source_validated': True,
+            }))
+        step = 'Validate release revision and runtime scope'
+        rejected = self.run_step('deploy.yml', step)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('require review_only', rejected.stderr)
+        self.environment['REVIEW_ONLY'] = 'true'
+        accepted = self.run_step('deploy.yml', step)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        output = dict(line.split('=', 1) for line in
+                      (self.root / 'output').read_text().splitlines())
+        self.assertEqual(output, {
+            'sha': SHA, 'runtime': 'true', 'publish': 'false',
+            'review': 'false',
+        })
+
     def test_review_flag_cannot_activate_from_an_automatic_event(self) -> None:
+        self.environment['REVIEW_ARM64'] = 'true'
         self.environment['REVIEW_ONLY'] = 'true'
         (self.root / 'delivery/verified/source-validation.json').write_text(
             json.dumps({
@@ -814,13 +838,30 @@ class ReleaseAdmissionTests(unittest.TestCase):
         for workflow in ('deploy.yml', 'oss-image.yml'):
             with self.subTest(workflow=workflow):
                 content = (WORKFLOWS / workflow).read_text()
+                tooling = 'ref: ${{ github.sha }}\n          path: tooling'
+                if workflow == 'deploy.yml':
+                    arm = content.split('\n  store-arm64:\n')[1].split('\n  local-stt:\n')[0]
+                    self.assertIn(tooling, arm)
+                    self.assertIn('ref: ${{ env.RELEASE_SHA }}\n          path: source', arm)
+                    self.assertIn('test "$(git -C ../tooling rev-parse HEAD)" = "$GITHUB_SHA"', arm)
+                    self.assertIn('--arg tooling "$GITHUB_SHA"', arm)
+                    self.assertEqual(content.count('$GITHUB_SHA'), 2)
+                    self.assertEqual(content.count('github.sha'), 2)
+                    self.assertIn(
+                        "github.event_name == 'workflow_dispatch' && inputs.review_arm64 "
+                        "&& 'a9aa0a08a49074d71f736d93cff1f38800594aee' || "
+                        "github.event.workflow_run.head_sha || github.sha", content)
                 lines = content.splitlines()
                 checkouts = [index for index, line in enumerate(lines)
                              if 'uses: actions/checkout@' in line]
                 self.assertGreater(len(checkouts), 0)
                 for index in checkouts:
-                    self.assertIn('ref: ${{ env.RELEASE_SHA }}',
-                                  '\n'.join(lines[index + 1:index + 4]))
+                    settings = '\n'.join(lines[index + 1:index + 4])
+                    if workflow == 'deploy.yml' and tooling in settings:
+                        continue
+                    self.assertIn('ref: ${{ env.RELEASE_SHA }}', settings)
+                if workflow == 'deploy.yml':
+                    continue
                 remaining = content.replace(
                     '${{ github.event.workflow_run.head_sha || github.sha }}',
                     '')

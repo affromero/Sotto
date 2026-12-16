@@ -8,14 +8,18 @@ on:
   workflow_dispatch:
     inputs:
       review_only:
-        description: Build only the isolated App Review web image
+        description: Build only isolated App Review images
+        type: boolean
+        default: false
+      review_arm64:
+        description: Rebuild the pinned store review web and worker on ARM64 (requires review_only)
         type: boolean
         default: false
 
 env:
   DOCKER_BUILD_RECORD_UPLOAD: false
   DOCKER_BUILD_SUMMARY: false
-  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  RELEASE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.review_arm64 && 'a9aa0a08a49074d71f736d93cff1f38800594aee' || github.event.workflow_run.head_sha || github.sha }}
 
 permissions:
   contents: read
@@ -23,7 +27,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.review_only && 'review-images' || 'production-images' }}-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.review_arm64 && 'store-arm64' || github.event_name == 'workflow_dispatch' && inputs.review_only && 'review-images' || 'production-images' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -89,6 +93,7 @@ jobs:
           SOTTO_PUBLIC_APP_URL: ${{ vars.SOTTO_PUBLIC_APP_URL }}
           SOTTO_PERSONAL_APP_URL: ${{ vars.SOTTO_PERSONAL_APP_URL }}
           REVIEW_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.review_only && 'true' || 'false' }}
+          REVIEW_ARM64: ${{ github.event_name == 'workflow_dispatch' && inputs.review_arm64 && 'true' || 'false' }}
         run: |
           python3 - <<'PY'
           import json
@@ -107,12 +112,15 @@ jobs:
               raise SystemExit('Dispatch ci.yml on main to validate this commit before rebuilding images')
           runtime = manual or record['runtime_changed']
           review = manual and os.environ.get('REVIEW_ONLY') == 'true'
+          arm = manual and os.environ.get('REVIEW_ARM64') == 'true'
+          if arm and not review:
+              raise SystemExit('ARM64 store builds require review_only')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f"runtime={str(runtime).lower()}\n")
               output.write(f"sha={record['sha']}\n")
               publish = not review and bool(os.environ['SOTTO_PUBLIC_APP_URL'] and os.environ['SOTTO_PERSONAL_APP_URL'])
               output.write(f"publish={str(publish).lower()}\n")
-              output.write(f"review={str(review).lower()}\n")
+              output.write(f"review={str(review and not arm).lower()}\n")
           PY
 
   worker-base:
@@ -463,6 +471,87 @@ jobs:
         with:
           name: review-release-${{ env.RELEASE_SHA }}-${{ github.run_attempt }}
           path: delivery/review-release.json
+          if-no-files-found: error
+          retention-days: 14
+
+  store-arm64:
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' && inputs.review_only && inputs.review_arm64 && needs.ci.outputs.publish == 'false'
+    runs-on: ubuntu-24.04-arm
+    env:
+      SOURCE_RUN_ID: ${{ needs.ci.outputs.source-run-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: tooling
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          path: source
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          enable-cache: false
+      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6
+        with:
+          version: v29.2.0
+          daemon-config: '{"features":{"containerd-snapshotter":true}}'
+      - name: Build and smoke both store images
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git -C ../tooling rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = aarch64
+          base="review-worker-base:$RELEASE_SHA"
+          web="ghcr.io/affromero/sotto-review-web:$RELEASE_SHA-arm64"
+          worker="ghcr.io/affromero/sotto-workers-prod:$RELEASE_SHA-review-arm64"
+          build() {
+            docker buildx build --builder default --load --platform linux/arm64 --provenance=false "$@" .
+          }
+          build -f apps/web/Dockerfile.workers-base -t "$base" \
+            --build-arg PLAYWRIGHT_VERSION="$(node scripts/deploy/images/playwright-version.cjs)"
+          bash scripts/deploy/smoke-worker-base.sh "$base"
+          build -f apps/web/Dockerfile.workers -t "$worker" --build-arg WORKER_BASE_IMAGE="$base" \
+            --build-arg COMMIT_SHA="$RELEASE_SHA" --build-arg RUNTIME_UID=1000
+          bash scripts/deploy/smoke-worker-image.sh "$worker" 1000
+          build -f apps/web/Dockerfile -t "$web" --build-arg COMMIT_SHA="$RELEASE_SHA" \
+            --build-arg RUNTIME_UID=1000 --build-arg NEXT_PUBLIC_APP_URL=https://demo.sotto.fm \
+            --label io.sotto.public-origin=https://demo.sotto.fm
+          bash scripts/deploy/smoke-web-image.sh "$web" 1000
+          for image in "$worker" "$web"; do
+            test "$(docker image inspect -f '{{.Architecture}} {{.Config.User}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "arm64 1000 $RELEASE_SHA"
+          done
+          echo "WEB=$web" >> "$GITHUB_ENV"
+          echo "WORKER=$worker" >> "$GITHUB_ENV"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish and verify immutable store references
+        working-directory: tooling
+        run: |
+          set -euo pipefail
+          collect() { uv run --no-project --python /usr/bin/python3 python -m "$@"; }
+          docker push "$WEB"
+          docker push "$WORKER"
+          collect scripts.deploy.review.artifact collect --platform linux/arm64 \
+            --release-sha "$RELEASE_SHA" --reference "$(docker image inspect -f '{{index .RepoDigests 0}}' "$WEB")" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --source-run-id "$SOURCE_RUN_ID" --receipt delivery/review-release.json
+          collect scripts.deploy.images.collect --role workers --platform linux/arm64 \
+            --release-sha "$RELEASE_SHA" --reference "$(docker image inspect -f '{{index .RepoDigests 0}}' "$WORKER")" \
+            --output delivery/workers.json
+          jq -n --arg source "$RELEASE_SHA" --arg tooling "$GITHUB_SHA" \
+            '{source:$source,tooling:$tooling}' > delivery/revisions.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: store-arm64-${{ env.RELEASE_SHA }}-${{ github.run_attempt }}
+          path: tooling/delivery/*.json
           if-no-files-found: error
           retention-days: 14
 
