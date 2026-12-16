@@ -185,9 +185,12 @@ export function registerSchemaIdentityCases(getContext: () => AssessmentSchemaCo
           targetLang: 'ru',
         },
       });
-      const cls = await database.courseClass.create({
-        data: { courseId: course.id, lessonId: lesson.id, order: 1 },
-      });
+      const cls = { id: randomUUID() };
+      await migrator.query(
+        `INSERT INTO "CourseClass" (id, "courseId", "lessonId", "order", "updatedAt")
+         VALUES ($1, $2, $3, 1, now())`,
+        [cls.id, course.id, lesson.id]
+      );
       const section = { id: randomUUID() };
       await migrator.query(
         `INSERT INTO "ClassSection" (id, "classId", skill, seed, spec, "updatedAt")
@@ -364,9 +367,12 @@ export function registerSchemaIdentityCases(getContext: () => AssessmentSchemaCo
       const course = await database.course.create({
         data: { userId: user.id, curriculumId: curriculum.id, nativeLang: 'es', targetLang: 'ru' },
       });
-      const cls = await database.courseClass.create({
-        data: { courseId: course.id, lessonId: lesson.id, order: 1, status: 'IN_PROGRESS' },
-      });
+      const cls = { id: randomUUID() };
+      await connection.query(
+        `INSERT INTO "CourseClass" (id, "courseId", "lessonId", "order", status, "updatedAt")
+         VALUES ($1, $2, $3, 1, 'IN_PROGRESS', now())`,
+        [cls.id, course.id, lesson.id]
+      );
       const operationId = randomUUID();
       const saved = { id: randomUUID() };
       await database.$executeRaw`
