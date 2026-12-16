@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from images.fixtures import PROVENANCE, receipt
+from scripts.tests.review.runtime import admitted_runtime_fixture
 
 from scripts.deploy.review.runtime.recovery import image_import
 from scripts.deploy.review.state import private_json
@@ -92,6 +93,32 @@ class ReviewImageImportTests(unittest.TestCase):
 
         self.operations.docker.side_effect = guest
         return engine
+
+    def test_helper_pins_guest_socket_and_rejects_engine_drift(self):
+        engine = self.arm_guest()
+        attempt = Mock(directory=self.root)
+        attempt.manifest.return_value = admitted_runtime_fixture()
+        host = image_import.HostOperations(attempt, Mock(), arm_engine=engine)
+        self.enterContext(patch.object(host, 'docker', self.operations.docker))
+        self.enterContext(patch(
+            'scripts.deploy.review.runtime.inventory.environment.runtime_helper_environment',
+            return_value={},
+        ))
+        worker = self.receipts[0]
+        command = host.tool_command(worker, 'node', ['--version'])
+        self.assertEqual(command[:4], [
+            'docker', '--host', 'unix:///run/user/502/docker.sock', 'run',
+        ])
+        self.assertEqual(command[command.index('--platform') + 1], 'linux/arm64')
+        for platform in ('linux/amd64', 'linux/other', None):
+            wrong = dict(worker, platform=platform)
+            if platform is None:
+                del wrong['platform']
+            with self.assertRaisesRegex(ValueError, 'helper-platform-mismatch'):
+                host.tool_command(wrong, 'node', ['--version'])
+        self.engine = 'different'
+        with self.assertRaisesRegex(ValueError, 'engine-mismatch'):
+            host.tool_command(worker, 'node', ['--version'])
 
     def test_arm_import_requires_matching_rootless_engine(self):
         engine = self.arm_guest()

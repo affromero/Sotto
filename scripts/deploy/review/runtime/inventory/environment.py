@@ -36,6 +36,55 @@ MIGRATE_DEPLOY = ('--no-install', 'prisma', 'migrate', 'deploy',
                   '--config=/app/prisma.config.ts')
 
 
+def build_helper_command(
+    operations: HostOperations, values: dict[str, str],
+    receipt: Mapping[str, object], entrypoint: str,
+    arguments: Sequence[str], platform: str, network: str,
+    mounts: Sequence[str], container_name: str | None,
+) -> list[str]:
+    from scripts.deploy.review.runtime.policy import helper_memory, runtime_policy
+
+    values.update({'COMMIT_SHA': cast(str, receipt['sha']),
+                   'HOME': '/home/sotto',
+                   'CODEX_HOME': '/home/sotto/.codex'})
+    heap = runtime_policy(operations.manifest)['helperHeapMiB']
+    values['NODE_OPTIONS'] = (values.get('NODE_OPTIONS', '')
+                             + f' --max-old-space-size={heap}').strip()
+    encoded = ''.join(f'{name}={value}\n'
+                      for name, value in sorted(values.items())).encode()
+    private_env = operations.attempt.directory / (
+        'tool-' + hashlib.sha256(encoded).hexdigest() + '.env'
+    )
+    if not private_env.exists():
+        operations.private_file(private_env, encoded)
+    elif bounded_bytes(private_env, private=True) != encoded:
+        raise ValueError('stage-tool-environment-changed')
+    command = ['docker']
+    if operations.arm_engine is not None:
+        command.extend(['--host', os.environ['DOCKER_HOST']])
+    if container_name is None:
+        command.extend(['run', '--rm', '-i'])
+    else:
+        command.extend(['create', '-i', '--name', container_name,
+                        '--label', 'io.sotto.review-attempt='
+                        + operations.attempt.manifest_hash])
+    command.extend([
+        '--pull', 'never', '--platform',
+        platform, '--read-only', '--tmpfs', '/tmp',
+        '--network', network, '--user', '1000',
+        '--memory', str(helper_memory(operations.manifest)),
+        '--memory-swap', str(helper_memory(operations.manifest)),
+        '--workdir', '/app/apps/web', '--env-file',
+        str(private_env), '--env', 'TSX_DISABLE_CACHE=1',
+        '--env', 'TSX_TSCONFIG_PATH=/app/apps/web/tsconfig.json',
+    ])
+    for mount in mounts:
+        command.extend(['--mount', mount])
+    command.extend(['--entrypoint', entrypoint,
+                    cast(str, receipt['reference']), *arguments])
+    return command
+
+
 def review_code_mount(operations: HostOperations) -> str:
     return (f'type=bind,src={operations.root / "scripts/deploy"},'
             'dst=/app/scripts/deploy,readonly')

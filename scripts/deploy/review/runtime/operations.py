@@ -104,7 +104,13 @@ class HostOperations:
     private_environment: dict[str, str]
     retained_initial_release: bool
 
-    def __init__(self, attempt: Attempt, lock: DeploymentLock) -> None:
+    arm_engine: str | None = None
+
+    def __init__(
+        self, attempt: Attempt, lock: DeploymentLock, *,
+        arm_engine: str | None = None,
+    ) -> None:
+        self.arm_engine = arm_engine
         self.attempt = attempt
         self.lock = lock
         self.root = Path(__file__).resolve().parents[4]
@@ -291,11 +297,22 @@ class HostOperations:
 
         verify_review_storage(self)
 
+    def engine_platform(self) -> str:
+        if self.arm_engine is None:
+            return PLATFORMS[0]
+        from scripts.deploy.review.runtime.recovery.image_import import (
+            verify_arm_engine,
+        )
+        verify_arm_engine(self, self.arm_engine)
+        return 'linux/arm64'
+
     def preflight(self) -> dict[str, object]:
         endpoint = os.environ.get('DOCKER_HOST') or self.docker(
             'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}',
         ).decode().strip()
-        if (endpoint not in {'unix:///var/run/docker.sock',
+        if self.arm_engine is not None:
+            self.engine_platform()
+        elif (endpoint not in {'unix:///var/run/docker.sock',
                               'unix:///run/docker.sock'}
                 or not sys.platform.startswith('linux')):
             raise ValueError('local-linux-docker-daemon-required')
@@ -355,7 +372,8 @@ class HostOperations:
             if {image['reference'] for image in images} != references:
                 raise ValueError('final-runtime-image-receipts-required')
         for receipt in images:
-            self.verify_image(receipt, require_import=require_imports)
+            self.verify_image(receipt, require_import=require_imports,
+                              platform=self.engine_platform())
 
     def verify_image(
         self, receipt: dict[str, object], *, require_import: bool = True,
@@ -576,6 +594,7 @@ class HostOperations:
     ) -> list[str]:
         from scripts.deploy.review.runtime.inventory.environment import (
             admit_predecessor_helper_environment,
+            build_helper_command,
             runtime_helper_environment,
         )
 
@@ -586,6 +605,9 @@ class HostOperations:
             raise ValueError('unsupported-reviewed-tool-network')
         if predecessor_tool != 'pause' and predecessor is None:
             raise ValueError('retained-review-predecessor-required')
+        platform = self.engine_platform()
+        if receipt.get('platform', PLATFORMS[0]) != platform:
+            raise ValueError('review-helper-platform-mismatch')
         if predecessor is None:
             values = runtime_helper_environment(self)
         else:
@@ -598,43 +620,10 @@ class HostOperations:
                 self.successor_helper_capacity()
             else:
                 self.capacity()
-        values.update({'COMMIT_SHA': cast(str, receipt['sha']),
-                       'HOME': '/home/sotto',
-                       'CODEX_HOME': '/home/sotto/.codex'})
-        heap = runtime_policy(self.manifest)['helperHeapMiB']
-        values['NODE_OPTIONS'] = (values.get('NODE_OPTIONS', '')
-                                 + f' --max-old-space-size={heap}').strip()
-        encoded = ''.join(f'{name}={value}\n'
-                          for name, value in sorted(values.items())).encode()
-        private_env = self.attempt.directory / (
-            'tool-' + hashlib.sha256(encoded).hexdigest() + '.env'
+        return build_helper_command(
+            self, values, receipt, entrypoint, arguments, platform,
+            network, mounts, container_name,
         )
-        if not private_env.exists():
-            self.private_file(private_env, encoded)
-        elif bounded_bytes(private_env, private=True) != encoded:
-            raise ValueError('stage-tool-environment-changed')
-        command = ['docker']
-        if container_name is None:
-            command.extend(['run', '--rm', '-i'])
-        else:
-            command.extend(['create', '-i', '--name', container_name,
-                            '--label', 'io.sotto.review-attempt='
-                            + self.attempt.manifest_hash])
-        command.extend([
-            '--pull', 'never', '--platform',
-            'linux/amd64', '--read-only', '--tmpfs', '/tmp',
-            '--network', network, '--user', '1000',
-            '--memory', str(helper_memory(self.manifest)),
-            '--memory-swap', str(helper_memory(self.manifest)),
-            '--workdir', '/app/apps/web', '--env-file',
-            str(private_env), '--env', 'TSX_DISABLE_CACHE=1',
-            '--env', 'TSX_TSCONFIG_PATH=/app/apps/web/tsconfig.json',
-        ])
-        for mount in mounts:
-            command.extend(['--mount', mount])
-        command.extend(['--entrypoint', entrypoint,
-                        cast(str, receipt['reference']), *arguments])
-        return command
 
     def check_stage(
         self, stage: Mapping[str, object], previous: Mapping[str, object],
