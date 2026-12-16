@@ -510,7 +510,7 @@ jobs:
           web="ghcr.io/affromero/sotto-review-web:$RELEASE_SHA-arm64"
           worker="ghcr.io/affromero/sotto-workers-prod:$RELEASE_SHA-review-arm64"
           build() {
-            docker buildx build --builder default --load --platform linux/arm64 --provenance=false "$@" .
+            docker build --platform linux/arm64 --provenance=false "$@" .
           }
           build -f apps/web/Dockerfile.workers-base -t "$base" \
             --build-arg PLAYWRIGHT_VERSION="$(node scripts/deploy/images/playwright-version.cjs)"
