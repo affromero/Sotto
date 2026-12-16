@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { logger } from '../logger';
 
 const PINCHTAB_TIMEOUT_MS = 30000;
@@ -45,31 +46,28 @@ export async function extractViaPinchtab(url: string): Promise<string> {
     }
 
     // Another worker can change the active tab between navigation and extraction.
-    const navigation = await navResponse.json();
+    const navigation = (await navResponse.json()) as { tabId?: string };
     if (typeof navigation?.tabId !== 'string' || !navigation.tabId.trim()) {
       throw new Error('Pinchtab /navigate returned no tab ID');
     }
     tabId = navigation.tabId;
-    const textResponse = await fetch(
-      `${baseUrl}/text?tabId=${encodeURIComponent(navigation.tabId)}`,
-      {
-        headers,
-        signal: controller.signal,
+    const endpoint = `${baseUrl}/text?tabId=${encodeURIComponent(tabId)}`;
+    for (;;) {
+      const textResponse = await fetch(endpoint, { headers, signal: controller.signal });
+      if (!textResponse.ok) {
+        const body = await textResponse.text().catch(() => '');
+        throw new Error(`Pinchtab /text failed: HTTP ${textResponse.status} — ${body}`);
       }
-    );
-
-    if (!textResponse.ok) {
-      const body = await textResponse.text().catch(() => '');
-      throw new Error(`Pinchtab /text failed: HTTP ${textResponse.status} — ${body}`);
+      const data = (await textResponse.json()) as { text?: string; url?: string };
+      // A new tab can be visible before its first navigation commits.
+      if (data.url === 'about:blank') {
+        await delay(250, undefined, { signal: controller.signal });
+        continue;
+      }
+      if (!data.text) throw new Error('Pinchtab /text returned empty content');
+      logger.info('Pinchtab extraction succeeded', { url, length: data.text.length });
+      return data.text;
     }
-
-    const data = (await textResponse.json()) as { text?: string };
-    if (!data.text) {
-      throw new Error('Pinchtab /text returned empty content');
-    }
-
-    logger.info('Pinchtab extraction succeeded', { url, length: data.text.length });
-    return data.text;
   } finally {
     clearTimeout(timeout);
     if (tabId) {

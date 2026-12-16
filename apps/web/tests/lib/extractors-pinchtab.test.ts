@@ -81,6 +81,22 @@ describe('pinchtab client', () => {
       expect(open.size).toBe(0);
     });
 
+    it('waits for the new tab to leave about:blank before reading the article', async () => {
+      process.env.PINCHTAB_URL = 'http://localhost:9867';
+      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+      const url = 'https://example.com/article';
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ tabId: 'slow' }))
+        .mockResolvedValueOnce(Response.json({ url: 'about:blank', text: '' }))
+        .mockResolvedValueOnce(Response.json({ url, text: 'Loaded article' }))
+        .mockResolvedValueOnce(Response.json({ closed: true }));
+      await expect(extractViaPinchtab(url)).resolves.toBe('Loaded article');
+      expect(fetchSpy.mock.calls.slice(1, 3).map(([target]) => target)).toEqual([
+        'http://localhost:9867/text?tabId=slow',
+        'http://localhost:9867/text?tabId=slow',
+      ]);
+    });
+
     it('navigates then extracts text content', async () => {
       process.env.PINCHTAB_URL = 'http://localhost:9867';
       const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
