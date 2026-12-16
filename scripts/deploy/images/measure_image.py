@@ -1,4 +1,4 @@
-"""Measure built Linux amd64 images off-server for capacity admission.
+"""Measure built Linux amd64 or arm64 images off-server for capacity admission.
 
 Keep this algorithm equivalent to the maintained production measure-image.py.
 Serving hosts must consume its receipt instead of saving image archives.
@@ -67,7 +67,15 @@ def layer_reader(
         yield source
 
 
-def archive_layers(archive_path: Path) -> tuple[int, int]:
+PLATFORMS = ('linux/amd64', 'linux/arm64')
+
+
+def archive_layers(
+    archive_path: Path, *, platform: str = PLATFORMS[0],
+) -> tuple[int, int]:
+    if platform not in PLATFORMS:
+        raise ValueError('Unsupported image platform')
+    architecture = platform.split('/')[1]
     with tarfile.open(archive_path, 'r:') as archive:
         manifest_file = archive.extractfile('manifest.json')
         if manifest_file is None:
@@ -82,10 +90,11 @@ def archive_layers(archive_path: Path) -> tuple[int, int]:
             with config_file:
                 config = json.load(config_file)
             if (config.get('os') == 'linux'
-                    and config.get('architecture') == 'amd64'):
+                    and config.get('architecture') == architecture):
                 selected.append(manifest)
         if len(selected) != 1:
-            raise ValueError('Expected exactly one Linux amd64 saved image')
+            raise ValueError(
+                f'Expected exactly one Linux {architecture} saved image')
         allocated = 0
         file_count = 0
         for name in set(selected[0]['Layers']):
@@ -124,9 +133,11 @@ class Counter(io.RawIOBase):
         return size
 
 
-def measure(image: str) -> Measurement:
+def measure(image: str, *, platform: str = PLATFORMS[0]) -> Measurement:
+    if platform not in PLATFORMS:
+        raise ValueError('Unsupported image platform')
     history = subprocess.check_output([
-        'docker', 'history', '--platform', 'linux/amd64', '--no-trunc',
+        'docker', 'history', '--platform', platform, '--no-trunc',
         '--human=false', '--format', '{{.Size}}', image,
     ], text=True).splitlines()
     if not history or any(not value.isdecimal() for value in history):
@@ -138,10 +149,10 @@ def measure(image: str) -> Measurement:
             prefix='sotto-image-measure-') as directory:
         archive = Path(directory) / 'image.tar'
         subprocess.run([
-            'docker', 'save', '--platform', 'linux/amd64', '-o', str(archive),
+            'docker', 'save', '--platform', platform, '-o', str(archive),
             image,
         ], check=True)
-        allocated, files = archive_layers(archive)
+        allocated, files = archive_layers(archive, platform=platform)
         counter = Counter()
         with archive.open('rb') as source:
             with gzip.GzipFile(
@@ -164,4 +175,6 @@ if __name__ == '__main__':
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image')
-    print(json.dumps(measure(parser.parse_args().image)))
+    parser.add_argument('--platform', choices=PLATFORMS, default=PLATFORMS[0])
+    args = parser.parse_args()
+    print(json.dumps(measure(args.image, platform=args.platform)))

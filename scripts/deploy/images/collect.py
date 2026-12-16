@@ -10,7 +10,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
-from scripts.deploy.images.measure_image import measure
+from scripts.deploy.images.measure_image import PLATFORMS, measure
 from scripts.deploy.images.metadata import (
     SOURCE,
     digest,
@@ -28,7 +28,10 @@ def collect_identity(
     sha: str, reference: str,
     expected_labels: Mapping[str, str] | None = None,
     expected_user: str | None = None,
+    *, platform: str = PLATFORMS[0],
 ) -> dict[str, object]:
+    if platform not in PLATFORMS:
+        raise ValueError('Unsupported image platform')
     source_sha(sha)
     inspected = json.loads(subprocess.check_output([
         'docker', 'image', 'inspect', reference,
@@ -41,7 +44,7 @@ def collect_identity(
     repo_digests = image.get('RepoDigests')
     if (not isinstance(repo_digests, list)
             or image.get('Os') != 'linux'
-            or image.get('Architecture') != 'amd64'
+            or image.get('Architecture') != platform.split('/')[1]
             or labels.get('org.opencontainers.image.revision') != sha
             or labels.get('org.opencontainers.image.source') != SOURCE
             or reference not in repo_digests):
@@ -68,8 +71,8 @@ def collect_identity(
         'schemaVersion': 1, 'sha': sha, 'reference': reference,
         'imageId': actual_id, 'configDigest': digest(
             manifest_config.get('digest'), 'config digest', 'sha256:'),
-        'platform': 'linux/amd64', 'source': SOURCE, 'revision': sha,
-        'measurement': measure(reference),
+        'platform': platform, 'source': SOURCE, 'revision': sha,
+        'measurement': measure(reference, platform=platform),
         'provenance': {
             'repository': os.environ['GITHUB_REPOSITORY'],
             'workflow': '.github/workflows/deploy.yml',
@@ -81,21 +84,27 @@ def collect_identity(
     return result
 
 
-def collect(role: str, sha: str, reference: str) -> dict[str, object]:
+def collect(
+    role: str, sha: str, reference: str, *, platform: str = PLATFORMS[0],
+) -> dict[str, object]:
     image_reference(role, reference)
-    result = collect_identity(sha, reference)
+    result = collect_identity(sha, reference, platform=platform)
     result['role'] = role
     if role == 'workers':
         result['runtime'] = {
-            'schemaHash': probe(reference, DEPLOY / 'images/schema.cjs'),
+            'schemaHash': probe(
+                reference, DEPLOY / 'images/schema.cjs', platform=platform),
             'rollingContract': probe(
-                reference, DEPLOY / 'checks/rolling-contract.cjs'),
+                reference, DEPLOY / 'checks/rolling-contract.cjs',
+                platform=platform),
             'queueNames': json.loads(probe(
-                reference, DEPLOY / 'images/queue-names.cjs', tsx=True)),
+                reference, DEPLOY / 'images/queue-names.cjs', tsx=True,
+                platform=platform)),
             'providerAssets': json.loads(probe(
-                reference, DEPLOY / 'runtime/provider-assets.cjs')),
+                reference, DEPLOY / 'runtime/provider-assets.cjs',
+                platform=platform)),
         }
-    return validate_receipt(result, role, sha, reference)
+    return validate_receipt(result, role, sha, reference, platform=platform)
 
 
 def main() -> None:
@@ -105,8 +114,10 @@ def main() -> None:
     parser.add_argument('--release-sha', required=True)
     parser.add_argument('--reference', required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--platform', choices=PLATFORMS, default=PLATFORMS[0])
     args = parser.parse_args()
-    result = collect(args.role, args.release_sha, args.reference)
+    result = collect(args.role, args.release_sha, args.reference,
+                     platform=args.platform)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
 

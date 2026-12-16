@@ -67,6 +67,34 @@ class ImageMeasurementTests(ReceiptFixture):
         with self.assertRaisesRegex(ValueError, 'Unsupported'):
             self.module.archive_layers(path)
 
+    def test_arm64_measurement_requires_matching_history_and_archive(self) -> None:
+        archive = self.archive()
+
+        def docker_save(
+            command: list[str], check: bool,
+        ) -> subprocess.CompletedProcess[str]:
+            self.assertTrue(check)
+            self.assertEqual(command[2:4], ['--platform', 'linux/arm64'])
+            shutil.copyfile(archive, command[command.index('-o') + 1])
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch('subprocess.check_output', return_value='4096\n') as history:
+            with patch('subprocess.run', side_effect=docker_save):
+                with self.assertRaisesRegex(ValueError, 'Linux arm64'):
+                    self.module.measure('local:test', platform='linux/arm64')
+                image_archive(
+                    archive, tar_bytes([(tarfile.TarInfo('file'), b'x')]),
+                    architecture='arm64')
+                result = self.module.measure('local:test', platform='linux/arm64')
+        self.assertEqual(history.call_args.args[0][2:4],
+                         ['--platform', 'linux/arm64'])
+        self.assertEqual(result['layer_file_count'], 1)
+        self.assertEqual(result['expanded_bytes'], 4096)
+
+    def test_unsupported_platform_is_rejected_before_measurement(self) -> None:
+        with self.assertRaisesRegex(ValueError, 'Unsupported image platform'):
+            self.module.measure('local:test', platform='linux/arm')
+
     def test_transfer_and_expansion_keep_both_conservative_bounds(
         self,
     ) -> None:

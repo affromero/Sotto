@@ -6,6 +6,18 @@ from images.fixtures import PROVENANCE, SHA, ReceiptFixture, field, receipt
 
 
 class ImageMetadataTests(ReceiptFixture):
+    def test_assembly_requires_one_explicit_target_for_all_roles(self) -> None:
+        self.receipts['workers']['platform'] = 'linux/arm64'
+        self.assertNotEqual(self.aggregate(platform='linux/arm64')[0], 0)
+        for item in self.receipts.values():
+            item['platform'] = 'linux/arm64'
+        self.assertNotEqual(self.aggregate()[0], 0)
+        status, output, metadata = self.aggregate(platform='linux/arm64')
+        self.assertEqual(status, 0, output)
+        assert metadata is not None
+        self.assertEqual(metadata['platform'], 'linux/arm64')
+        self.assertEqual(metadata['images'], self.receipts)
+
     def test_rerun_preserves_successful_receipts_from_earlier_attempts(
         self,
     ) -> None:

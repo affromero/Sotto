@@ -57,6 +57,9 @@ class ImageCollectorFixture(ReceiptFixture):
             import sys
             root = Path(os.environ['DOCKER_FIXTURE'])
             args = sys.argv[1:]
+            if args[0] in ('run', 'history', 'save'):
+                expected = os.environ.get('PLATFORM_TEST', 'linux/amd64')
+                assert args[args.index('--platform')+1] == expected
             if args[:2] == ['image', 'inspect']:
                 print((root / 'inspection.json').read_text())
             elif args[:3] == ['buildx', 'imagetools', 'inspect']:
@@ -98,16 +101,36 @@ class ImageCollectorFixture(ReceiptFixture):
             'SOURCE_RUN_ID': '100',
         }
 
-    def capture(self) -> subprocess.CompletedProcess[str]:
+    def arm_image(self) -> None:
+        self.image['Architecture'] = 'arm64'
+        self.env['PLATFORM_TEST'] = 'linux/arm64'
+        image_archive(self.root / 'archive.tar', tar_bytes([
+            (tarfile.TarInfo('file'), b'x' * 4097),
+        ]), architecture='arm64')
+
+    def capture(self, *options: str) -> subprocess.CompletedProcess[str]:
         (self.root / 'inspection.json').write_text(json.dumps([self.image]))
         return subprocess.run([
             sys.executable, '-m', 'scripts.deploy.images.collect',
             '--role', 'workers', '--release-sha', SHA,
             '--reference', self.reference,
             '--output', str(self.root / 'receipt.json'),
-        ], cwd=ROOT, env=self.env, text=True, capture_output=True)
+            *options,
+        ], cwd=ROOT, env=self.env, text=True, capture_output=True, check=False)
 
 class ImageCollectorTests(ImageCollectorFixture):
+    def test_arm_worker_requires_matching_image_and_runtime_probes(self) -> None:
+        options = ('--platform', 'linux/arm64')
+        self.assertNotEqual(self.capture(*options).returncode, 0)
+        self.arm_image()
+        self.assertNotEqual(self.capture().returncode, 0)
+        self.assertFalse((self.root / 'receipt.json').exists())
+        result = self.capture(*options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads((self.root / 'receipt.json').read_text())
+        self.assertEqual(receipt['platform'], 'linux/arm64')
+        self.assertEqual(receipt['runtime']['schemaHash'], 'd' * 64)
+
     def test_receipt_preserves_actual_id_config_measurements_and_probes(
         self,
     ) -> None:
