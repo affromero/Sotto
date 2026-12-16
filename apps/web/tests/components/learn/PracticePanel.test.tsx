@@ -309,4 +309,37 @@ describe('PracticePanel durable generation', () => {
       )
     ).toHaveLength(1);
   });
+
+  it('scopes practice requests and vocabulary links to course notes only when toggled on', async () => {
+    render(<PracticePanel courseId="course-1" courseName="German" initialCourseNotesOnly />);
+    await screen.findByText('In progress');
+
+    expect(screen.getByRole('button', { name: 'Course notes only' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.queryByText(/due$/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice Vocabulary' }));
+    expect(navigation.push).toHaveBeenCalledWith('/learn/vocabulary?course=course-1&scope=notes');
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ ...savedExercises('sess-notes'), courseNotesOnly: true })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Practice Grammar' }));
+    expect(await screen.findByText('Choose a greeting for Mia.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Course notes refresher. Focused only on your saved notes and uploaded materials.'
+      )
+    ).toBeInTheDocument();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'POST'
+    );
+    expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
+      kind: 'GRAMMAR',
+      courseNotesOnly: true,
+    });
+  });
 });

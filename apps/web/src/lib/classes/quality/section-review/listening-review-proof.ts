@@ -49,6 +49,7 @@ function context(p: ListeningContentParams) {
     sourceContent: p.sourceContent,
     sourceMetadata: p.sourceMetadata,
     sourceUrl: p.sourceUrl,
+    disableWebSearch: p.disableWebSearch,
     ttsProvider: p.ttsProvider,
     deferAudio: p.deferAudio,
     reviewScope: p.reviewScope,
@@ -299,6 +300,7 @@ export function createListeningReviewAuthority() {
       sourceContent?: string;
       sourceMetadata?: ListeningContentParams['sourceMetadata'];
       sourceUrl?: string;
+      disableWebSearch?: boolean;
       ttsProvider: ListeningContentParams['ttsProvider'];
       deferAudio?: boolean;
     }
@@ -319,6 +321,7 @@ export function createListeningReviewAuthority() {
       record.params.note !== scope.note ||
       record.params.sourceContent !== scope.sourceContent ||
       record.params.sourceUrl !== scope.sourceUrl ||
+      record.params.disableWebSearch !== scope.disableWebSearch ||
       record.params.ttsProvider !== scope.ttsProvider ||
       record.params.deferAudio !== scope.deferAudio ||
       JSON.stringify(record.params.sourceMetadata) !== JSON.stringify(scope.sourceMetadata) ||

@@ -400,7 +400,8 @@ private struct CourseDetailPane: View {
                     primaryIcon: primaryActionIcon,
                     generating: generation != nil,
                     onPrimary: startOrResumeClass,
-                    onPractice: startPractice,
+                    onPractice: { startPractice($0) },
+                    onPracticeCourseNotes: { startPractice($0, courseNotesOnly: true) },
                     due: model.practiceOverview,
                     onLive: openLive,
                     onExam: openExam,
@@ -520,13 +521,13 @@ private struct CourseDetailPane: View {
         await model.loadPracticeOverview(courseId: course.id)
     }
 
-    private func startPractice(_ kind: String) {
+    private func startPractice(_ kind: String, courseNotesOnly: Bool = false) {
         if kind == "VOCAB" {
-            model.vocabularyCourseId = course.id
+            model.openVocabularyStudy(courseId: course.id, courseNotesOnly: courseNotesOnly)
             return
         }
         model.run {
-            await model.startPractice(courseId: course.id, kind: kind)
+            await model.startPractice(courseId: course.id, kind: kind, courseNotesOnly: courseNotesOnly)
         }
     }
 

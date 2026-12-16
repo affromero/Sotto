@@ -89,6 +89,27 @@ describe('CourseClassHistory', () => {
     expect(await screen.findByText('Ready')).toBeInTheDocument();
   });
 
+  it('labels course-notes refresher classes separately from curriculum classes', () => {
+    render(
+      <CourseClassHistory
+        courseTitle="German for English speakers"
+        classes={[
+          makeClass({
+            id: 'class-notes',
+            order: 4,
+            courseNotesOnly: true,
+            sourceTitle: 'Course notes refresher',
+            lesson: { title: 'Course notes refresher', level: 'B1' },
+          }),
+        ]}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Course notes refresher' })).toBeInTheDocument();
+    expect(screen.getByText(/Course notes · B1/)).toBeInTheDocument();
+    expect(screen.queryByText(/Class 4/)).not.toBeInTheDocument();
+  });
+
   it('shows an empty state before the learner starts a class', () => {
     render(<CourseClassHistory courseTitle="German for English speakers" classes={[]} />);
 

@@ -4,6 +4,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { prismaUnfiltered as prisma } from '@/lib/prisma';
 import { buildClassDocument } from '@/lib/class-document';
 import { classIntroFromSeed } from '@/lib/classes/class-intro';
+import { resolveClassLessonDisplay } from '@/lib/course-notes/scope';
 import { renderWorksheetHtml } from '@/lib/worksheet-html';
 import { logger } from '@/lib/logger';
 import { readSottoWorkerJob, sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
@@ -79,12 +80,13 @@ export async function processWorksheetPdf(
   const targetVocab = Array.isArray(cls.lesson.targetVocab)
     ? (cls.lesson.targetVocab as Array<{ lemma: string; gloss: string; pos?: string }>)
     : [];
+  const displayLesson = resolveClassLessonDisplay(cls);
   const intro = classIntroFromSeed(cls.adaptiveSeed, {
-    level: cls.lesson.level,
+    level: displayLesson.level,
     nativeLang: cls.course.nativeLang,
     targetLang: cls.course.targetLang,
-    title: cls.lesson.title,
-    objective: cls.lesson.objective,
+    title: displayLesson.title,
+    objective: displayLesson.objective,
     grammarPoints,
     targetVocab,
     sourceTitle: cls.sourceTitle,
@@ -94,11 +96,7 @@ export async function processWorksheetPdf(
     id: cls.id,
     nativeLang: cls.course.nativeLang,
     targetLang: cls.course.targetLang,
-    lesson: {
-      title: cls.lesson?.title ?? '',
-      level: cls.lesson?.level ?? '',
-      objective: cls.lesson?.objective ?? '',
-    },
+    lesson: displayLesson,
     intro,
     sections: cls.sections.map((s) => ({
       id: s.id,

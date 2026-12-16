@@ -110,13 +110,19 @@ describe('optional lesson language help', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Help in your language' }));
     expect(await screen.findByText(help.explanation)).toBeVisible();
-    const comparison = screen.getByRole('region', {
+    const dialog = screen.getByRole('dialog', { name: lesson.title });
+    const comparison = within(dialog).getByRole('region', {
       name: 'Correction explanation in your language',
     });
     expect(within(comparison).getByText('Incorrect', { exact: true })).toBeVisible();
     expect(within(comparison).getByText(lesson.commonMistake.incorrect)).toBeVisible();
     expect(within(comparison).getByText('Correct', { exact: true })).toBeVisible();
     expect(within(comparison).getByText(lesson.commonMistake.correction)).toBeVisible();
+    expect(within(dialog).getByRole('heading', { name: 'How it works' })).toBeVisible();
+    expect(within(dialog).getByText('Example 01')).toBeVisible();
+    expect(within(dialog).getAllByText('Say it').length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText('Why it works').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('Hint')).toBeVisible();
   });
 
   it('keeps the guided answer concealed while beginner help is opened and reopened', async () => {

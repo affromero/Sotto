@@ -27,8 +27,9 @@ impl Api for SottoClient {
         course_id: &str,
         kind: types::PracticeKind,
         request_id: uuid::Uuid,
+        course_notes_only: bool,
     ) -> Result<types::StartPracticeResponse> {
-        SottoClient::start_practice(self, course_id, kind, request_id).await
+        SottoClient::start_practice(self, course_id, kind, request_id, course_notes_only).await
     }
 
     async fn resume_practice(&self, session_id: &str) -> Result<types::StartPracticeResponse> {
@@ -106,8 +107,12 @@ impl Api for SottoClient {
         SottoClient::repair_class(self, class_id, expected_attempt).await
     }
 
-    async fn next_class(&self, course_id: &str) -> Result<NextClassOutcome> {
-        SottoClient::next_class(self, course_id).await
+    async fn next_class(
+        &self,
+        course_id: &str,
+        course_notes_only: bool,
+    ) -> Result<NextClassOutcome> {
+        SottoClient::next_class(self, course_id, course_notes_only).await
     }
 
     async fn class_prelude(&self, class_id: &str) -> Result<types::ClassPreludeResponse> {

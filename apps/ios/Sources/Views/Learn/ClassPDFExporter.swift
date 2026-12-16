@@ -30,7 +30,12 @@ enum ClassPDFExporter {
             writer.writeTitle(title)
 
             if let lesson = classDetail.lesson {
-                writer.writeLine("Class \(classDetail.order) · \(lesson.level)", style: .meta)
+                writer.writeLine(
+                    classDetail.courseNotesOnly == true
+                        ? "Course notes refresher · \(lesson.level)"
+                        : "Class \(classDetail.order) · \(lesson.level)",
+                    style: .meta
+                )
                 if let objective = lesson.objective, !objective.isEmpty {
                     writer.writeLine(objective, style: .body)
                 }

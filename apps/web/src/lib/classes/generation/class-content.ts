@@ -34,8 +34,16 @@ import { grammarRepairSourceHash } from '@/lib/classes/repair/grammar-repair-sou
 import { SectionQualityError } from '@/lib/classes/section-quality';
 import { captureMaterialDocuments } from '@/lib/course-materials/documents';
 import { getCourseVocabularyTargets } from '@/lib/course-materials/vocabulary-context';
-import { getCourseNote } from '@/lib/course-notes';
+import { getCourseNote, getEditableCourseNote } from '@/lib/course-notes';
+import {
+  assertCourseNotesAvailable,
+  buildCourseNotesPromptContext,
+  COURSE_NOTES_CLASS_TITLE,
+  readCourseNotesVocab,
+} from '@/lib/course-notes/scope';
+import { readCourseMaterialContext } from '@/lib/course-materials/context';
 import { getDueItems } from '@/lib/knowledge-graph';
+import { prisma, prismaUnfiltered } from '@/lib/prisma';
 import { objectiveReviewContext } from '@/lib/learning-map/adaptation/review';
 import {
   captureClassAssessmentScope,
@@ -54,8 +62,7 @@ import { getVocabularySupportContext } from '@/lib/learning/vocabulary/support';
 import { getVocabularyTargets } from '@/lib/learning/vocabulary/targets';
 import { logger } from '@/lib/logger';
 import { buildLearnerContext } from '@/lib/pedagogy';
-import { prisma } from '@/lib/prisma';
-import type { ClassTeaching, SkillRequirements, SkillType } from '@sotto/shared';
+import type { ClassTeaching, PedagogyStyle, SkillRequirements, SkillType } from '@sotto/shared';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -359,6 +366,7 @@ interface ClassContentBuildParams {
   attempt: number;
   sourceTitle: string | null;
   sourceUrl: string | null;
+  courseNotesOnly?: boolean;
   sourceBefore: { title: string | null; url: string | null };
   override?: SectionOverride;
   listeningSource?: {
@@ -383,13 +391,18 @@ export async function buildClassContent(
   };
   if (p.execution.initialA1Class !== initialA1Policy)
     throw new SectionQualityError('The initial A1 teaching policy changed during generation.');
+  const courseNotesOnly = p.courseNotesOnly === true;
   const reviewScope = {
     level: p.requirements.level,
     targetLang: p.requirements.targetLang,
     kind: 'FULL' as const,
   };
-  const due = await getDueItems(p.courseId, 8, reviewScope);
-  const objectiveReview = objectiveReviewContext(due.objectives, reviewScope, new Date());
+  const due = courseNotesOnly
+    ? { vocab: [], grammar: [], objectives: [] }
+    : await getDueItems(p.courseId, 8, reviewScope);
+  const objectiveReview = courseNotesOnly
+    ? { text: '', entries: [] }
+    : objectiveReviewContext(due.objectives, reviewScope, new Date());
   const corpus = p.preserveTeaching
     ? undefined
     : await getCourseVocabularyTargets({
@@ -405,38 +418,90 @@ export async function buildClassContent(
     corpus === undefined
       ? await getCourseNote(p.courseId, `${generationKey}:${p.attempt}`)
       : corpus.context;
-  const note = noteForAttempt(
-    [
-      buildLearnerContext(
-        [await getVocabularySupportContext(p.courseId, p.userId), capturedContext]
-          .filter(Boolean)
-          .join('\n\n'),
-        p.course.pedagogy as Parameters<typeof buildLearnerContext>[1]
-      ),
-      objectiveReview.text,
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-    generationKey,
-    p.attempt
-  );
-  await assertClassStillGenerating(p.classId, p.attempt);
+  const supportContext = await getVocabularySupportContext(p.courseId, p.userId);
+  const attemptVariation = `Class attempt ${p.attempt} for ${generationKey}: generate a fresh variation. Do not reuse the same examples, questions, prompts, or distractors from earlier attempts.`;
+  let note: string;
   let targets = (p.preserveTeaching && classTargetsFromSeed(p.existingSeed)) || {
-    vocab: lessonInputs(p.lesson).targetVocab,
-    grammarPoints: lessonInputs(p.lesson).grammarPoints,
+    vocab: courseNotesOnly ? [] : lessonInputs(p.lesson).targetVocab,
+    grammarPoints: courseNotesOnly ? [] : lessonInputs(p.lesson).grammarPoints,
   };
-  if (corpus) {
-    const candidates = corpus.imported ? corpus.vocab : targets.vocab;
-    targets = {
-      ...targets,
-      vocab: await getVocabularyTargets(p.courseId, due.vocab, candidates, 8),
-    };
-    if (corpus.imported && !targets.vocab.length)
-      throw new Error('No new or due vocabulary was available in the imported material.');
+  if (courseNotesOnly) {
+    await assertCourseNotesAvailable(prismaUnfiltered, p.courseId, p.userId);
+    const notesSnapshot = await readCourseMaterialContext(
+      prismaUnfiltered,
+      p.courseId,
+      p.userId,
+      `${generationKey}:${p.attempt}`,
+      await getEditableCourseNote(p.courseId)
+    );
+    note = buildCourseNotesPromptContext({
+      pedagogy: p.course.pedagogy as PedagogyStyle,
+      support: supportContext,
+      courseNotesText: capturedContext || notesSnapshot.text,
+      extras: [attemptVariation],
+    });
+    if (!p.preserveTeaching) {
+      const materialFragments = notesSnapshot.fragments
+        .filter((fragment) => fragment.documentId !== 'editable-course-note')
+        .map((fragment) => fragment.text);
+      const editableNote = await getEditableCourseNote(p.courseId);
+      const scopedWords = await readCourseNotesVocab(prismaUnfiltered, {
+        courseId: p.courseId,
+        userId: p.userId,
+        targetLang: p.requirements.targetLang,
+        limit: 8,
+        seed: `${generationKey}:${p.attempt}`,
+        editableNote,
+        materialFragments,
+      });
+      const combined = new Map<string, { lemma: string; gloss: string; pos?: string }>();
+      for (const word of scopedWords) {
+        const key = word.lemma.trim().toLowerCase();
+        if (!key || combined.has(key)) continue;
+        combined.set(key, {
+          lemma: word.lemma,
+          gloss: word.translation,
+          ...(word.partOfSpeech ? { pos: word.partOfSpeech } : {}),
+        });
+      }
+      for (const word of corpus?.vocab ?? []) {
+        const key = word.lemma.trim().toLowerCase();
+        if (!key || combined.has(key)) continue;
+        combined.set(key, word);
+      }
+      targets = { vocab: [...combined.values()].slice(0, 8), grammarPoints: [] };
+    }
+  } else {
+    note = noteForAttempt(
+      [
+        buildLearnerContext(
+          [supportContext, capturedContext].filter(Boolean).join('\n\n'),
+          p.course.pedagogy as Parameters<typeof buildLearnerContext>[1]
+        ),
+        objectiveReview.text,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      generationKey,
+      p.attempt
+    );
+    if (corpus) {
+      const candidates = corpus.imported ? corpus.vocab : targets.vocab;
+      targets = {
+        ...targets,
+        vocab: await getVocabularyTargets(p.courseId, due.vocab, candidates, 8),
+      };
+      if (corpus.imported && !targets.vocab.length)
+        throw new Error('No new or due vocabulary was available in the imported material.');
+    }
   }
+  await assertClassStillGenerating(p.classId, p.attempt);
   const { grammarPoints } = targets;
   const targetVocab = targets.vocab;
   const lessonLevel = p.requirements.level;
+  const lessonTitle = courseNotesOnly
+    ? (p.sourceTitle ?? COURSE_NOTES_CLASS_TITLE)
+    : p.lesson.title;
   const lessonObjective = p.override?.objective ?? p.lesson.objective;
   await assertClassStillGenerating(p.classId, p.attempt);
   markClassPreparationStageCompleted('setup');
@@ -450,7 +515,7 @@ export async function buildClassContent(
         level: lessonLevel,
         nativeLang: p.requirements.nativeLang,
         targetLang: p.requirements.targetLang,
-        title: p.lesson.title,
+        title: lessonTitle,
         objective: lessonObjective,
         grammarPoints,
         targetVocab,
@@ -468,7 +533,7 @@ export async function buildClassContent(
     level: lessonLevel,
     nativeLang: p.requirements.nativeLang,
     targetLang: p.requirements.targetLang,
-    title: p.lesson.title,
+    title: lessonTitle,
     objective: lessonObjective,
     grammarPoints,
     targetVocab,
@@ -483,6 +548,7 @@ export async function buildClassContent(
       lesson: { id: p.lesson.id, title: p.lesson.title, objective: p.lesson.objective },
       sourceBefore: p.sourceBefore,
       sourceAfter: { title: p.sourceTitle, url: p.sourceUrl },
+      ...(courseNotesOnly ? { courseNotesOnly: true } : {}),
     },
   };
   const teaching =
@@ -556,6 +622,7 @@ export async function buildClassContent(
           sourceContent: p.listeningSource?.sourceContent,
           sourceMetadata: p.listeningSource?.sourceMetadata,
           sourceUrl: p.listeningSource?.sourceUrl,
+          ...(courseNotesOnly ? { disableWebSearch: true } : {}),
           retry: p.retry,
           ...(p.preserveTeaching ? { repairQuiz: { retry: p.retrySection } } : {}),
           requireInitialA1Proof:
@@ -728,6 +795,7 @@ export async function buildClassContent(
         sourceContent: p.listeningSource?.sourceContent,
         sourceMetadata: p.listeningSource?.sourceMetadata,
         sourceUrl: p.listeningSource?.sourceUrl,
+        ...(courseNotesOnly ? { disableWebSearch: true } : {}),
         ttsProvider: p.requirements.ttsProvider as Parameters<
           typeof prepareClassListening
         >[0]['ttsProvider'],

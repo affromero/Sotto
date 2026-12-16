@@ -70,9 +70,11 @@ impl SottoClient {
         course_id: &str,
         kind: types::PracticeKind,
         request_id: uuid::Uuid,
+        course_notes_only: bool,
     ) -> Result<types::StartPracticeResponse> {
         let body = types::StartPracticeRequest {
             kind,
+            course_notes_only: course_notes_only.then_some(true),
             focus_target_id: None,
             learning_selection: None,
             request_id: Some(request_id),
@@ -316,14 +318,23 @@ impl SottoClient {
     /// generated) because the route returns two distinct bodies by status:
     /// `201 { classId }` or `200 { done: true }`. Dispatches on the status into
     /// [`NextClassOutcome`]. The 409 "gated" case surfaces as an error.
-    pub async fn next_class(&self, course_id: &str) -> Result<NextClassOutcome> {
+    pub async fn next_class(
+        &self,
+        course_id: &str,
+        course_notes_only: bool,
+    ) -> Result<NextClassOutcome> {
         let url = format!("{}/api/v1/courses/{}/next-class", self.base_url, course_id);
-        // The route accepts an optional `{ sourceUrl?, topic? }` body; an empty
-        // object requests a normal curriculum class.
+        // The route accepts an optional `{ sourceUrl?, topic?, courseNotesOnly? }`
+        // body; an empty object requests a normal curriculum class.
+        let payload = if course_notes_only {
+            serde_json::json!({ "courseNotesOnly": true })
+        } else {
+            serde_json::json!({})
+        };
         let resp = self
             .http
             .post(&url)
-            .json(&serde_json::json!({}))
+            .json(&payload)
             .send()
             .await
             .map_err(|e| eyre!("next-class request failed: {e}"))?;

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { courseNotesPageSchema } from '@sotto/shared';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import styles from './CourseNotesPanel.module.css';
 import { MaterialUploader } from './course-materials/MaterialUploader';
 import { CourseAnalysisPanel } from './course-materials/CourseAnalysisPanel';
@@ -15,6 +16,14 @@ interface CourseNotesPanelProps {
   courseId: string;
   nativeLang: string;
   targetLang: string;
+  activeClassId?: string | null;
+  profileId?: string;
+}
+
+interface GenerationProgress {
+  status: string;
+  classId: string | null;
+  detail?: string;
 }
 
 interface NotesResponse {
@@ -63,20 +72,38 @@ export function CourseNotesPanel(props: CourseNotesPanelProps) {
   return <CourseNotesEditor key={props.courseId} {...props} />;
 }
 
-function CourseNotesEditor({ courseId, nativeLang, targetLang }: CourseNotesPanelProps) {
+function CourseNotesEditor({
+  courseId,
+  nativeLang,
+  targetLang,
+  activeClassId = null,
+  profileId,
+}: CourseNotesPanelProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [body, setBody] = useState('');
+  const [savedBody, setSavedBody] = useState('');
   const [materials, setMaterials] = useState<NotesPage['materials']>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [materialBusy, setMaterialBusy] = useState(false);
   const [materialError, setMaterialError] = useState('');
+  const [studyBusy, setStudyBusy] = useState(false);
+  const [studyStatus, setStudyStatus] = useState('');
+  const [studyError, setStudyError] = useState('');
   const inventory = useRef<AbortController | null>(null);
+  const studyController = useRef<AbortController | null>(null);
   const seenCursors = useRef(new Set<string>());
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => () => inventory.current?.abort(), []);
+  useEffect(
+    () => () => {
+      inventory.current?.abort();
+      studyController.current?.abort();
+    },
+    []
+  );
 
   useEffect(() => {
     if (!open || loaded) return;
@@ -90,6 +117,7 @@ function CourseNotesEditor({ courseId, nativeLang, targetLang }: CourseNotesPane
         const data = await readInventory(courseId, current);
         if (current.signal.aborted || inventory.current !== current) return;
         setBody(data.body);
+        setSavedBody(data.body);
         setMaterials(data.materials);
         setNextCursor(data.nextCursor);
         seenCursors.current = new Set(data.nextCursor ? [data.nextCursor] : []);
@@ -124,7 +152,9 @@ function CourseNotesEditor({ courseId, nativeLang, targetLang }: CourseNotesPane
         setError(data.error ?? 'Could not save course notes.');
         return;
       }
-      setBody(data.body ?? '');
+      const nextBody = data.body ?? '';
+      setBody(nextBody);
+      setSavedBody(nextBody);
       setMessage(statusText(data, 'Saved'));
     } catch {
       setError('Could not save course notes.');
@@ -179,7 +209,135 @@ function CourseNotesEditor({ courseId, nativeLang, targetLang }: CourseNotesPane
     }
   }
 
+  async function pollRefresherClass(signal: AbortSignal) {
+    const endpoint = `/api/v1/courses/${encodeURIComponent(courseId)}/generation`;
+    const headers: Record<string, string> = profileId
+      ? { 'x-sotto-expected-profile-id': profileId }
+      : {};
+    while (!signal.aborted) {
+      try {
+        const res = await fetch(endpoint, {
+          cache: 'no-store',
+          credentials: 'include',
+          headers,
+          signal,
+        });
+        if (!res.ok) throw new Error('Could not read class preparation status.');
+        const progress = (await res.json()) as GenerationProgress;
+        if (signal.aborted) return;
+        if (['FAILED', 'UNRESOLVED', 'CANCELLED'].includes(progress.status)) {
+          setStudyError(
+            progress.status === 'CANCELLED'
+              ? 'Refresher class preparation was cancelled.'
+              : (progress.detail ?? 'Could not prepare the refresher class.')
+          );
+          setStudyStatus('');
+          setStudyBusy(false);
+          return;
+        }
+        if (
+          progress.classId &&
+          !['GENERATING', 'CANCELLING', 'FAILED', 'UNRESOLVED', 'CANCELLED'].includes(
+            progress.status
+          )
+        ) {
+          setStudyStatus('');
+          setStudyBusy(false);
+          router.push(`/learn/class/${progress.classId}`);
+          return;
+        }
+        setStudyStatus(progress.detail || 'Preparing your course-notes refresher class...');
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === 'AbortError') return;
+        if (signal.aborted) return;
+        setStudyError('Could not read refresher class progress. Refresh the page to check status.');
+        setStudyStatus('');
+        setStudyBusy(false);
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, 1500);
+        const onAbort = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+  }
+
+  async function startRefresherClass() {
+    setStudyError('');
+    setStudyStatus('');
+    if (activeClassId) {
+      router.push(`/learn/class/${activeClassId}`);
+      return;
+    }
+    studyController.current?.abort();
+    const current = new AbortController();
+    studyController.current = current;
+    setStudyBusy(true);
+    let polling = false;
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Prefer: 'respond-async',
+        ...(profileId ? { 'x-sotto-expected-profile-id': profileId } : {}),
+      };
+      const res = await fetch(`/api/v1/courses/${encodeURIComponent(courseId)}/next-class`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ courseNotesOnly: true }),
+        signal: current.signal,
+      });
+      if (current.signal.aborted) return;
+      if (res.status === 201) {
+        const data = (await res.json()) as { classId: string };
+        router.push(`/learn/class/${data.classId}`);
+        return;
+      }
+      if (res.status === 202) {
+        polling = true;
+        setStudyStatus('Preparing your course-notes refresher class...');
+        void pollRefresherClass(current.signal);
+        return;
+      }
+      if (res.status === 409) {
+        const data = (await res.json().catch(() => ({}))) as {
+          activeClassId?: string;
+          status?: string;
+          error?: string;
+        };
+        if (data.activeClassId) {
+          router.push(`/learn/class/${data.activeClassId}`);
+          return;
+        }
+        if (data.status === 'GENERATING') {
+          polling = true;
+          setStudyStatus('Preparing your course-notes refresher class...');
+          void pollRefresherClass(current.signal);
+          return;
+        }
+        setStudyError(data.error ?? 'Finish the current class before starting a new one.');
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setStudyError(data.error ?? 'Could not start a course-notes refresher class.');
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') return;
+      setStudyError('Could not reach Sotto to start a refresher class.');
+    } finally {
+      if (!polling && !current.signal.aborted) setStudyBusy(false);
+    }
+  }
+
   const busy = phase !== 'idle';
+  const hasSavedContent = savedBody.trim().length > 0 || materials.length > 0;
+  const hasUnsavedChanges = body !== savedBody;
   const remaining = Math.max(0, MAX_NOTE_LENGTH - body.length);
 
   if (!open) {
@@ -290,6 +448,61 @@ function CourseNotesEditor({ courseId, nativeLang, targetLang }: CourseNotesPane
           {phase === 'saving' ? 'Saving...' : 'Save notes'}
         </button>
       </div>
+      {loaded && hasSavedContent && (
+        <section className={styles.studySection} aria-label="Study from course notes">
+          <div className={styles.studyCopy}>
+            <h3 className={styles.studyTitle}>Study from course notes</h3>
+            <p className={styles.studyHint}>
+              Refresh only your saved notes and uploaded materials. Refresher classes stay separate
+              from curriculum progress.
+            </p>
+            {hasUnsavedChanges && (
+              <p className={styles.studyNote}>Save your edits first to include them.</p>
+            )}
+            {activeClassId && (
+              <p className={styles.studyNote}>
+                An active class is waiting. Opening it before starting a new refresher.
+              </p>
+            )}
+          </div>
+          <div className={styles.studyActions}>
+            <button
+              type="button"
+              className={styles.primary}
+              onClick={() => void startRefresherClass()}
+              disabled={busy || studyBusy}
+            >
+              {studyBusy
+                ? 'Preparing refresher...'
+                : activeClassId
+                  ? 'Open active class'
+                  : 'Take refresher class'}
+            </button>
+            <Link
+              className={styles.secondary}
+              href={`/learn/practice?course=${encodeURIComponent(courseId)}&scope=notes`}
+            >
+              Practice from notes
+            </Link>
+            <Link
+              className={styles.secondary}
+              href={`/learn/vocabulary?course=${encodeURIComponent(courseId)}&scope=notes`}
+            >
+              Vocabulary from notes
+            </Link>
+          </div>
+          {studyStatus ? (
+            <p className={styles.status} role="status">
+              {studyStatus}
+            </p>
+          ) : null}
+          {studyError ? (
+            <p className={styles.error} role="alert">
+              {studyError}
+            </p>
+          ) : null}
+        </section>
+      )}
       {loaded && <MaterialUploader courseId={courseId} onComplete={reloadMaterials} />}
       <CourseAnalysisPanel
         courseId={courseId}

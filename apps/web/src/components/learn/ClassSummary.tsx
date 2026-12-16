@@ -26,6 +26,7 @@ import styles from './ClassSummary.module.css';
 interface ClassSummaryProps {
   lesson: { title: string; level: string; objective: string };
   order: number;
+  courseNotesOnly?: boolean;
   result: ClassSubmitResult;
   sections: ClassSection[];
   vocabulary: ClassVocabularyItem[];
@@ -37,6 +38,7 @@ interface ClassSummaryProps {
 export function ClassSummary({
   lesson,
   order,
+  courseNotesOnly = false,
   result,
   sections,
   vocabulary,
@@ -73,7 +75,7 @@ export function ClassSummary({
         <div className={styles.wrapHero}>
           <div className={styles.wrapTop}>
             <div className={styles.wrapLesson}>
-              {lesson.level} · Class {order}
+              {lesson.level} · {courseNotesOnly ? 'Course notes refresher' : `Class ${order}`}
               <span>{lesson.title}</span>
             </div>
             <div className={styles.wrapTime}>
@@ -94,9 +96,13 @@ export function ClassSummary({
             <ClassGlyph name={passed ? 'gate' : 'spark'} size={18} />
             <div className={styles.wuText}>
               {passed ? (
-                <>
-                  Your <b>{lesson.level} gate</b> cleared. The next class is ready when you are.
-                </>
+                courseNotesOnly ? (
+                  <>Course notes refresher complete. Your curriculum progress stays unchanged.</>
+                ) : (
+                  <>
+                    Your <b>{lesson.level} gate</b> cleared. The next class is ready when you are.
+                  </>
+                )
               ) : (
                 <>
                   {result.passedSections} of {result.totalSections} sections cleared. Retry the

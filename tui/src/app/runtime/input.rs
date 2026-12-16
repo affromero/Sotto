@@ -328,6 +328,12 @@ impl App {
             } if matches!(key.code, KeyCode::Char('c')) => {
                 return Some(Action::NextClass);
             }
+            // CourseHome: `o` toggles course-notes-only scope for classes & practice.
+            View::CourseHome {
+                starting: false, ..
+            } if matches!(key.code, KeyCode::Char('o')) => {
+                return Some(Action::ToggleCourseNotesScope);
+            }
             // CourseHome: `e` starts a mock exam.
             View::CourseHome {
                 starting: false, ..
@@ -625,6 +631,7 @@ impl App {
                 due,
                 menu_cursor,
                 starting,
+                course_notes_only,
                 ..
             } => {
                 // Ignore a repeat Select while a start is already in flight so
@@ -643,11 +650,12 @@ impl App {
                         .get(*menu_cursor)
                         .copied()
                         .unwrap_or(SkillChoice::Vocab);
-                    // Vocab is gated on having vocab to review; listening/speaking
-                    // always attempt (the server answers `unavailable` if not).
-                    if skill != SkillChoice::Vocab || can_review_vocab(due) {
+                    // Vocab is gated on having vocab to review unless scoped to
+                    // course notes (server validates course-notes availability).
+                    if skill != SkillChoice::Vocab || *course_notes_only || can_review_vocab(due) {
                         let course = course.clone();
-                        self.start_skill(course, skill);
+                        let notes_only = *course_notes_only;
+                        self.start_skill_with_scope(course, skill, notes_only);
                     }
                 }
             }

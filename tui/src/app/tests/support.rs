@@ -37,6 +37,7 @@ impl Api for StubApi {
         _course_id: &str,
         _kind: types::PracticeKind,
         _request_id: uuid::Uuid,
+        _course_notes_only: bool,
     ) -> Result<types::StartPracticeResponse> {
         Ok(serde_json::from_value(serde_json::json!({
             "status": "unavailable",
@@ -153,7 +154,11 @@ impl Api for StubApi {
             class_id: class_id.into(),
         })
     }
-    async fn next_class(&self, _course_id: &str) -> Result<NextClassOutcome> {
+    async fn next_class(
+        &self,
+        _course_id: &str,
+        _course_notes_only: bool,
+    ) -> Result<NextClassOutcome> {
         Ok(NextClassOutcome::Done)
     }
 

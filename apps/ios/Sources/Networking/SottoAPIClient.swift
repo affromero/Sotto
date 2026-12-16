@@ -267,12 +267,12 @@ struct SottoAPIClient {
         let _: DeleteClassResponse = try await delete("/api/v1/classes/\(classId)")
     }
 
-    func startPractice(courseId: String, kind: String, requestId: UUID = UUID(), learningSelection: SottoLearningSelection? = nil) async throws -> SottoPracticeStart {
+    func startPractice(courseId: String, kind: String, requestId: UUID = UUID(), learningSelection: SottoLearningSelection? = nil, courseNotesOnly: Bool = false) async throws -> SottoPracticeStart {
         // The server builds a script and its audio here; the web client warns
         // this runs one to three minutes.
         do { return try await post(
             "/api/v1/courses/\(courseId)/practice",
-            body: StartPracticeRequest(kind: kind, requestId: requestId.uuidString, learningSelection: learningSelection),
+            body: StartPracticeRequest(kind: kind, requestId: requestId.uuidString, learningSelection: learningSelection, courseNotesOnly: courseNotesOnly ? true : nil),
             acceptedStatuses: [200, 201, 202],
             timeout: SottoAPIClient.generationTimeout
         ) } catch { throw SottoLearningMapFailure.normalized(error) }
@@ -879,6 +879,7 @@ private struct StartPracticeRequest: Encodable {
     let kind: String
     let requestId: String
     let learningSelection: SottoLearningSelection?
+    let courseNotesOnly: Bool?
 }
 
 private struct CreateCourseRequest: Encodable {
@@ -889,18 +890,18 @@ private struct CreateCourseRequest: Encodable {
 private struct NextClassGenerationRequest: Encodable {
     let sourceUrl: String?
     let topic: String?
+    let courseNotesOnly: Bool?
 
     init(source: SottoClassGenerationSource) {
         switch source {
         case .curriculum:
-            sourceUrl = nil
-            topic = nil
+            sourceUrl = nil; topic = nil; courseNotesOnly = nil
         case let .sourceUrl(value):
-            sourceUrl = value
-            topic = nil
+            sourceUrl = value; topic = nil; courseNotesOnly = nil
         case let .topic(value):
-            sourceUrl = nil
-            topic = value
+            sourceUrl = nil; topic = value; courseNotesOnly = nil
+        case .courseNotes:
+            sourceUrl = nil; topic = nil; courseNotesOnly = true
         }
     }
 }

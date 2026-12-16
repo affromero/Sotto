@@ -86,6 +86,7 @@
             menu_cursor: 0,
             notice: None,
             starting: false,
+            course_notes_only: false,
         }
     }
 

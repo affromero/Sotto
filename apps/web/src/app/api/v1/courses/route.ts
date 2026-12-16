@@ -38,6 +38,7 @@ export async function GET(request: NextRequest) {
             status: true,
             attempt: true,
             sourceTitle: true,
+            courseNotesOnly: true,
             createdAt: true,
             submittedAt: true,
             passedAt: true,
@@ -59,17 +60,17 @@ export async function GET(request: NextRequest) {
             where: { id: { in: activeIds }, course: { userId: authed.userId } },
             select: {
               id: true,
+              courseNotesOnly: true,
               lesson: { select: { level: true } },
             },
           })
         : [];
-    const activeLevelById = new Map(activeClasses.map((cls) => [cls.id, cls.lesson.level]));
+    const activeById = new Map(activeClasses.map((cls) => [cls.id, cls]));
     const sanitizedCourses = courses.map((course) => {
-      const activeLevel = course.activeClassId
-        ? activeLevelById.get(course.activeClassId)
-        : undefined;
+      const active = course.activeClassId ? activeById.get(course.activeClassId) : undefined;
       const activeClassId =
-        activeLevel && cefrRank(activeLevel) >= cefrRank(course.currentLevel)
+        active &&
+        (active.courseNotesOnly || cefrRank(active.lesson.level) >= cefrRank(course.currentLevel))
           ? course.activeClassId
           : null;
       return { ...course, activeClassId, classes: course.classes ?? [] };

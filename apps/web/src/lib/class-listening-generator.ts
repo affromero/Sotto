@@ -290,7 +290,7 @@ export async function composeListeningContent(
             sourceMetadata,
             // Web search enriches a topic that has no extracted text. Provider
             // selection stays explicit in resolveCapturedLearningAi.
-            webSearchEnabled: !sourceContent,
+            webSearchEnabled: !sourceContent && !p.disableWebSearch,
           }));
       } catch (error) {
         const rejected = scriptOutputProtocolFailure(error);

@@ -90,7 +90,11 @@ struct ClassSessionView: View {
     private var sessionSheets: some View {
         sessionScroll
             .background(SottoTheme.paper)
-            .navigationTitle(model.pencilWorkbook && layout.supportsHandwriting ? "Class \(currentClass.order) workbook" : "Class \(currentClass.order)")
+            .navigationTitle(
+                currentClass.courseNotesOnly == true
+                    ? (model.pencilWorkbook && layout.supportsHandwriting ? "Course notes workbook" : "Course notes")
+                    : (model.pencilWorkbook && layout.supportsHandwriting ? "Class \(currentClass.order) workbook" : "Class \(currentClass.order)")
+            )
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showingAssessment) {
                 ClassAssessmentView(classId: currentClass.id, attempt: currentClass.attempt ?? 1) { result in

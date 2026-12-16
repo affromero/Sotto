@@ -57,6 +57,7 @@ impl App {
         };
         let client = Arc::clone(&self.client);
         let selection = self.pending_selections.get(&request_id).cloned();
+        let course_notes_only = self.pending_course_notes_only.contains(&request_id);
         self.dispatch(
             self.request_gen,
             async move {
@@ -73,7 +74,11 @@ impl App {
                                     )
                                     .await
                             }
-                            None => client.start_practice(&course_id, kind, request_id).await,
+                            None => {
+                                client
+                                    .start_practice(&course_id, kind, request_id, course_notes_only)
+                                    .await
+                            }
                         }
                     } else {
                         client.resume_practice(&request_id.to_string()).await

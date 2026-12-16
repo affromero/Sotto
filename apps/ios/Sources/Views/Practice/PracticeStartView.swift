@@ -60,6 +60,10 @@ struct PracticeStartView: View {
                         Text("Practice difficulty: \(level.rawValue). This does not change your course level.")
                             .font(.callout).foregroundStyle(SottoTheme.muted)
                     }
+                    if currentStart.courseNotesOnly == true {
+                        Text("Course notes refresher. Focused only on your saved notes and uploaded materials.")
+                            .font(.callout).foregroundStyle(SottoTheme.muted)
+                    }
                     if let selection = currentStart.learningSelection {
                         ForEach(selection.objectives, id: \.id) { Text($0.title).font(.callout) }
                         if selection.materialFocusId != nil {

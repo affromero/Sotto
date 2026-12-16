@@ -31,6 +31,7 @@ export const vocabularyStudyStateSchema = z
     courseId: z.string().min(1),
     userId: z.string().min(1),
     mode: vocabularyStudyModeSchema,
+    courseNotesOnly: z.boolean().optional(),
     support: vocabularySupportSchema.nullable(),
     nativeLang: z.string().min(1),
     targetLang: z.string().min(1),
@@ -153,6 +154,7 @@ export function publicVocabularyStudy(
     courseId: state.courseId,
     profileId: state.userId,
     mode: state.mode,
+    ...(state.courseNotesOnly ? { courseNotesOnly: true } : {}),
     selfRatingSupported: true,
     ...(state.mode === 'FLASHCARDS' && {
       ratingSummary: {

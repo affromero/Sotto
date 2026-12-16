@@ -4,7 +4,7 @@ import type { ClassData } from '../classTypes';
 import styles from './ClassNavigation.module.css';
 
 interface ClassNavigationProps {
-  classInfo?: Pick<ClassData, 'order' | 'lesson'>;
+  classInfo?: Pick<ClassData, 'order' | 'lesson' | 'courseNotesOnly'>;
   currentSection: string;
   onOverview?: () => void;
   busy?: boolean;
@@ -27,7 +27,8 @@ export function ClassNavigation({
           <ol className={styles.location}>
             {classInfo && (
               <li>
-                Class {classInfo.order} · {classInfo.lesson.level}
+                {classInfo.courseNotesOnly ? 'Course notes refresher' : `Class ${classInfo.order}`}{' '}
+                · {classInfo.lesson.level}
               </li>
             )}
             <li aria-current="page">{currentSection}</li>

@@ -4,6 +4,7 @@
 import { Prisma } from '@/generated/prisma/client';
 import type { CefrLevel, SkillRequirements, SkillType } from '@sotto/shared';
 import { prepareClassSource, type PreparedClassSource } from './class-source';
+import { assertCourseNotesAvailable, COURSE_NOTES_CLASS_TITLE } from './course-notes/scope';
 import { classTargetsFromSeed } from './classes/lesson/class-targets';
 import { teachingFromSeed } from './classes/lesson/teaching';
 import {
@@ -64,12 +65,14 @@ export type NextClassResult =
   | { kind: 'requirements' }
   | { kind: 'created'; classId: string };
 
-/** Sourced class: build the next class around a real link/paper or an interest topic. */
+/** Sourced class: build the next class around a real link/paper, an interest topic, or strictly course notes. */
 export interface SourcedClassOpts {
   /** A link / news / paper / YouTube URL to extract, CEFR-level, and build the class from. */
   sourceUrl?: string;
   /** A topic (e.g. from the learner's interests) — web-search-seeded when no URL. */
   topic?: string;
+  /** Build a refresher class strictly from saved course notes and uploaded materials, separate from curriculum progression. */
+  courseNotesOnly?: boolean;
 }
 
 export async function createNextClass(
@@ -108,7 +111,7 @@ export async function createNextClass(
   }
 
   const passed = await prisma.courseClass.findMany({
-    where: { courseId, status: 'PASSED' },
+    where: { courseId, status: 'PASSED', courseNotesOnly: false },
     select: { lessonId: true },
   });
   const passedSet = new Set(passed.map((p) => p.lessonId));
@@ -129,8 +132,16 @@ export async function createNextClass(
     course = refreshedCourse;
   }
 
-  const lesson = selectNextLesson(course.curriculum.lessons, course.currentLevel, passedSet);
+  const courseNotesOnly = opts?.courseNotesOnly === true;
+  const levelLessons = course.curriculum.lessons.filter(
+    (item) => item.level === course.currentLevel
+  );
+  const lesson =
+    selectNextLesson(course.curriculum.lessons, course.currentLevel, passedSet) ??
+    (courseNotesOnly ? levelLessons.at(-1) : undefined);
   if (!lesson) return { kind: 'requirements' };
+
+  if (courseNotesOnly) await assertCourseNotesAvailable(prismaUnfiltered, courseId, userId);
 
   // Sourced mode: prepare the source BEFORE creating the class so a failed
   // extraction never leaves a half-built class. Authentic content levels to the
@@ -167,6 +178,9 @@ export async function createNextClass(
       sourceMetadata: prepared.sourceMetadata,
       sourceUrl: prepared.sourceUrl,
     };
+  } else if (courseNotesOnly) {
+    sourceTitle = COURSE_NOTES_CLASS_TITLE;
+    override = { level: course.currentLevel, objective: COURSE_NOTES_CLASS_TITLE };
   } else if (opts?.topic) {
     // Topic mode: no extracted text; the listening script web-searches the topic
     // for citations, and sections are built about the topic at the learner's level.
@@ -189,6 +203,7 @@ export async function createNextClass(
     status: 'GENERATING',
     sourceUrl,
     sourceTitle,
+    courseNotesOnly,
     skillRequirements: requirements as unknown as Prisma.InputJsonValue,
   };
   const cls = lifecycle
@@ -212,6 +227,7 @@ export async function createNextClass(
       attempt: 1,
       sourceTitle,
       sourceUrl,
+      courseNotesOnly,
       sourceBefore: { title: sourceTitle, url: sourceUrl },
       override,
       listeningSource,
@@ -300,7 +316,7 @@ export async function regenerateCurrentClass(
       scope: 'CLASS',
       nativeLang: cls.course.nativeLang,
       targetLang: cls.course.targetLang,
-      level: (cls.sourceUrl || cls.sourceTitle
+      level: (cls.sourceUrl || cls.sourceTitle || cls.courseNotesOnly
         ? cls.course.currentLevel
         : cls.lesson.level) as CefrLevel,
     }));
@@ -392,6 +408,10 @@ export async function regenerateCurrentClass(
         sourceMetadata: prepared.sourceMetadata,
         sourceUrl: prepared.sourceUrl,
       };
+    } else if (cls.courseNotesOnly) {
+      await assertCourseNotesAvailable(prismaUnfiltered, cls.courseId, userId);
+      sourceTitle = cls.sourceTitle ?? COURSE_NOTES_CLASS_TITLE;
+      override = { level: requirements.level, objective: sourceTitle };
     } else if (cls.sourceTitle) {
       override = { level: requirements.level, objective: cls.sourceTitle };
     }
@@ -401,6 +421,7 @@ export async function regenerateCurrentClass(
       requirements,
       skills,
       preserveTeaching: repair,
+      courseNotesOnly: cls.courseNotesOnly,
       retry: lifecycle?.retry,
       retrySection: lifecycle?.retrySection,
       deferAudio: lifecycle?.deferAudio,

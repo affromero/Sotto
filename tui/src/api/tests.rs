@@ -514,7 +514,7 @@
             let address = listener.local_addr().unwrap();
             let server = tokio::spawn(capture_with_response(listener, "202 Accepted", r#"{"status":"preparing","sessionId":"9ad1cf1c-ec3a-4605-8a85-d0a5b95160ac","preparationStatus":"QUEUED","message":"Waiting for worker","canRecover":false}"#));
             let client = SottoClient::new(&format!("http://{address}"), "test-key").unwrap();
-            let response = client.start_practice("course-1", types::PracticeKind::Full, request_id).await.unwrap();
+            let response = client.start_practice("course-1", types::PracticeKind::Full, request_id, false).await.unwrap();
             assert!(matches!(response, types::StartPracticeResponse::Preparing(saved) if saved.session_id == request_id.to_string()));
             let request = server.await.unwrap();
             assert!(request.starts_with("POST /api/v1/courses/course-1/practice "));
@@ -583,9 +583,56 @@
         let server = tokio::spawn(capture_with_response(listener, "409 Conflict",
             r#"{"activeClassId":"class-existing","status":"IN_PROGRESS"}"#));
         let client = SottoClient::new(&format!("http://{addr}"), "class-key").unwrap();
-        assert_eq!(client.next_class("course1").await.unwrap(),
+        assert_eq!(client.next_class("course1", false).await.unwrap(),
             NextClassOutcome::Created { class_id: "class-existing".into() });
         let request = server.await.unwrap();
         assert!(request.starts_with("POST /api/v1/courses/course1/next-class "));
         assert!(request.to_lowercase().contains("authorization: bearer class-key"));
+    }
+
+    #[tokio::test]
+    async fn course_notes_only_requests_send_flag_and_bearer_for_class_and_practice() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(capture_with_response(
+            listener,
+            "201 Created",
+            r#"{"classId":"class-notes-1"}"#,
+        ));
+        let client = SottoClient::new(&format!("http://{addr}"), "notes-key").unwrap();
+        assert_eq!(
+            client.next_class("course1", true).await.unwrap(),
+            NextClassOutcome::Created {
+                class_id: "class-notes-1".into()
+            }
+        );
+        let request = server.await.unwrap();
+        assert!(request.starts_with("POST /api/v1/courses/course1/next-class "));
+        assert!(request.to_lowercase().contains("authorization: bearer notes-key"));
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(body, serde_json::json!({ "courseNotesOnly": true }));
+
+        let request_id: uuid::Uuid = "9ad1cf1c-ec3a-4605-8a85-d0a5b95160ad".parse().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(capture_with_response(
+            listener,
+            "202 Accepted",
+            r#"{"status":"preparing","sessionId":"9ad1cf1c-ec3a-4605-8a85-d0a5b95160ad","preparationStatus":"QUEUED","message":"Waiting for worker","canRecover":false}"#,
+        ));
+        let client = SottoClient::new(&format!("http://{addr}"), "notes-key").unwrap();
+        let response = client
+            .start_practice("course1", types::PracticeKind::Grammar, request_id, true)
+            .await
+            .unwrap();
+        assert!(matches!(response, types::StartPracticeResponse::Preparing(_)));
+        let request = server.await.unwrap();
+        assert!(request.starts_with("POST /api/v1/courses/course1/practice "));
+        assert!(request.to_lowercase().contains("authorization: bearer notes-key"));
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").last().unwrap()).unwrap();
+        assert_eq!(body["kind"], "GRAMMAR");
+        assert_eq!(body["courseNotesOnly"], true);
+        assert_eq!(body["requestId"], request_id.to_string());
     }

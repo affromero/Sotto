@@ -207,6 +207,7 @@ export async function publishClassGeneration(
       lessonId: true,
       sourceTitle: true,
       sourceUrl: true,
+      courseNotesOnly: true,
       skillRequirements: true,
       course: { select: { nativeLang: true, targetLang: true } },
       lesson: { select: { title: true, objective: true } },
@@ -226,7 +227,8 @@ export async function publishClassGeneration(
         cls.lesson
       ) ||
       !isDeepStrictEqual(scope.sourceBefore, { title: cls.sourceTitle, url: cls.sourceUrl }) ||
-      !isDeepStrictEqual(scope.sourceAfter, { title, url })
+      !isDeepStrictEqual(scope.sourceAfter, { title, url }) ||
+      Boolean(scope.courseNotesOnly) !== Boolean(cls.courseNotesOnly)
     )
       throw new ClassGenerationCancelledError(input.classId);
   }

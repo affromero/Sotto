@@ -247,6 +247,11 @@
 .error {
   color: var(--color-error);
 }
+.scopeNotice {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+}
 .root :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;

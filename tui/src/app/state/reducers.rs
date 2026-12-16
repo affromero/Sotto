@@ -202,6 +202,7 @@ fn course_home_notice(course: Course, due: DueCounts, reason: Unavailable) -> Vi
         menu_cursor: 0,
         notice: Some(reason),
         starting: false,
+        course_notes_only: false,
     }
 }
 

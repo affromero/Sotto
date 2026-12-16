@@ -179,6 +179,7 @@ struct SottoCourseClassSummary: Decodable, Identifiable, Equatable {
     let failedAt: String?
     let lesson: SottoCourseLessonSummary
     let submission: SottoCourseSubmissionSummary?
+    var courseNotesOnly: Bool? = nil
 }
 
 struct SottoCourseLessonSummary: Decodable, Equatable {
@@ -220,6 +221,7 @@ enum SottoClassGenerationSource: Equatable {
     case curriculum
     case sourceUrl(String)
     case topic(String)
+    case courseNotes
 }
 
 struct NextClassCreatedResponse: Decodable {
@@ -258,8 +260,10 @@ struct SottoGenerationProgress: Decodable, Equatable {
 struct SottoInitialPreparation: Decodable, Equatable {
     let sourceUrl: String?
     let topic: String?
+    var courseNotesOnly: Bool? = nil
 
     var source: SottoClassGenerationSource {
+        if courseNotesOnly == true { return .courseNotes }
         if let sourceUrl { return .sourceUrl(sourceUrl) }
         if let topic { return .topic(topic) }
         return .curriculum
@@ -350,6 +354,7 @@ struct SottoClassDetail: Decodable, Identifiable, Equatable {
     var lessonHelpRevision: String? = nil
     var taskMaterialRevision: String? = nil
     var submission: SottoClassSavedSubmission? = nil
+    var courseNotesOnly: Bool? = nil
 }
 
 struct SottoClassSavedSubmission: Decodable, Equatable {

@@ -28,6 +28,8 @@ import {
   ProviderCreditsExhaustedError,
   speechCreditsMessage,
 } from '@/lib/providers/shared/speech-availability';
+import { classTargetsFromSeed } from '@/lib/classes/lesson/class-targets';
+import { CourseNotesUnavailableError, resolveClassLessonDisplay } from '@/lib/course-notes/scope';
 import { classIntroFromSeed } from '@/lib/classes/class-intro';
 import { patchLearningProgress } from '@/lib/learning/progress-route';
 import {
@@ -177,18 +179,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       }),
     }));
 
-    const grammarPoints = Array.isArray(cls.lesson.grammarPoints)
-      ? (cls.lesson.grammarPoints as string[])
-      : [];
-    const targetVocab = Array.isArray(cls.lesson.targetVocab)
-      ? (cls.lesson.targetVocab as Array<{ lemma: string; gloss: string; pos?: string }>)
-      : [];
+    const displayLesson = resolveClassLessonDisplay(cls);
+    const seedTargets = cls.courseNotesOnly ? classTargetsFromSeed(cls.adaptiveSeed) : undefined;
+    const grammarPoints = cls.courseNotesOnly
+      ? (seedTargets?.grammarPoints ?? [])
+      : Array.isArray(cls.lesson.grammarPoints)
+        ? (cls.lesson.grammarPoints as string[])
+        : [];
+    const targetVocab = cls.courseNotesOnly
+      ? (seedTargets?.vocab ?? [])
+      : Array.isArray(cls.lesson.targetVocab)
+        ? (cls.lesson.targetVocab as Array<{ lemma: string; gloss: string; pos?: string }>)
+        : [];
     const intro = classIntroFromSeed(cls.adaptiveSeed, {
-      level: cls.lesson.level,
+      level: displayLesson.level,
       nativeLang: cls.course.nativeLang,
       targetLang: cls.course.targetLang,
-      title: cls.lesson.title,
-      objective: cls.lesson.objective,
+      title: displayLesson.title,
+      objective: displayLesson.objective,
       grammarPoints,
       targetVocab,
       sourceTitle: cls.sourceTitle,
@@ -202,6 +210,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         taskMaterialRevision: loaded?.taskMaterialRevision ?? null,
         lessonHelpRevision: loaded?.lessonHelpRevision ?? null,
         id: cls.id,
+        courseNotesOnly: cls.courseNotesOnly,
         skillRequirements: cls.skillRequirements,
         readingVocabulary: cls.readingVocabulary,
         attempt: cls.attempt,
@@ -223,11 +232,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         // Sourced-class attribution (null for curriculum classes).
         sourceUrl: cls.sourceUrl,
         sourceTitle: cls.sourceTitle,
-        lesson: {
-          title: cls.lesson.title,
-          level: cls.lesson.level,
-          objective: cls.lesson.objective,
-        },
+        lesson: displayLesson,
         intro,
         ...(cls.teaching ? { teaching: cls.teaching } : {}),
         vocabulary: targetVocab
@@ -251,6 +256,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (error: unknown) {
+    if (error instanceof CourseNotesUnavailableError) return errorResponse(error.message, 422);
     if (error instanceof PristineRegenerationConflict || error instanceof PreparationConflictError)
       return errorResponse(error.message, 409);
     logger.error('Failed to load class', {
@@ -304,6 +310,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
   } catch (error: unknown) {
+    if (error instanceof CourseNotesUnavailableError) return errorResponse(error.message, 422);
     if (error instanceof PristineRegenerationConflict || error instanceof PreparationConflictError)
       return errorResponse(error.message, 409);
     if (error instanceof ProviderCreditsExhaustedError)

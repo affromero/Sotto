@@ -26,6 +26,7 @@ import { SIDEDOOR_STATE_ID } from '@/lib/sidedoor/access/state/store';
 import { captureCourseStorage } from '@/lib/sidedoor/storage/core/course-storage';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
 import { resolveCapturedLearningAi, captureLearningModerationCredential } from '@/lib/learning-ai';
+import { assertCourseNotesAvailable } from '@/lib/course-notes/scope';
 import { learningCredentialFingerprint } from './preparation-selection';
 import { canReadLocalSubscription } from './preparation/subscription-reserve';
 import { parseAgentModelId } from '@/lib/agent-models/id';
@@ -86,6 +87,7 @@ export async function requestClassPreparation(
   input: {
     sourceUrl?: string;
     topic?: string;
+    courseNotesOnly?: boolean;
     intent?: {
       kind: 'REGENERATE' | 'REPAIR';
       classId: string;
@@ -110,6 +112,7 @@ export async function requestClassPreparation(
       input.intent ||
       input.sourceUrl ||
       input.topic ||
+      input.courseNotesOnly !== undefined ||
       input.expectedPreviousPreparation ||
       input.reviewMode !== undefined ||
       input.reviewEffort !== undefined
@@ -150,6 +153,7 @@ export async function requestClassPreparation(
       resumeOperationId: input.resumeOperationId,
       sourceUrl: previous.payload.sourceUrl,
       topic: previous.payload.topic,
+      courseNotesOnly: previous.payload.courseNotesOnly,
       timeZone: previous.operation.timeZone,
       deferAudio: previous.operation.deferAudio,
       maxProviderRequests: previous.operation.maxProviderRequests ?? undefined,
@@ -170,11 +174,18 @@ export async function requestClassPreparation(
     operationId: revision,
     ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
     ...(input.topic ? { topic: input.topic } : {}),
+    ...(input.courseNotesOnly ? { courseNotesOnly: true } : {}),
   });
   if (input.expectedPreviousPreparation && input.intent)
     throw new PreparationConflictError('Choose either a new class or an existing class.');
   const inputFingerprint = createHash('sha256')
-    .update(JSON.stringify({ sourceUrl: input.sourceUrl || null, topic: input.topic || null }))
+    .update(
+      JSON.stringify({
+        sourceUrl: input.sourceUrl || null,
+        topic: input.topic || null,
+        ...(input.courseNotesOnly ? { courseNotesOnly: true } : {}),
+      })
+    )
     .digest('hex');
   const ai = await resolveCapturedLearningAi(execution.userId, execution);
   if (
@@ -414,6 +425,8 @@ export async function requestClassPreparation(
         : null;
       if (input.intent && (!target || target.status === 'PASSED'))
         throw new PreparationConflictError('Class not found or already passed.');
+      if (input.courseNotesOnly || target?.courseNotesOnly)
+        await assertCourseNotesAvailable(database, courseId, actor.userId);
       const requirements =
         (input.intent?.kind !== 'REGENERATE' && target
           ? readSkillRequirements(target.skillRequirements)
@@ -422,7 +435,7 @@ export async function requestClassPreparation(
           scope: 'CLASS',
           nativeLang: course.nativeLang,
           targetLang: course.targetLang,
-          level: (target && !target.sourceUrl && !target.sourceTitle
+          level: (target && !target.sourceUrl && !target.sourceTitle && !target.courseNotesOnly
             ? target.lesson.level
             : course.currentLevel) as CefrLevel,
         }));
@@ -432,6 +445,7 @@ export async function requestClassPreparation(
           where: {
             courseId,
             status: 'PASSED',
+            courseNotesOnly: false,
             skillRequirements: { path: ['level'], equals: 'A1' },
             ...(target ? { createdAt: { lt: target.createdAt } } : {}),
           },
@@ -443,6 +457,7 @@ export async function requestClassPreparation(
         operationId: id,
         ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
         ...(input.topic ? { topic: input.topic } : {}),
+        ...(input.courseNotesOnly ? { courseNotesOnly: true } : {}),
       });
       const grantSpec: DelegationGrant = {
         id,
@@ -709,6 +724,7 @@ export async function readClassPreparation(courseId: string, userId: string) {
       initialPreparation: {
         sourceUrl: payload.data.sourceUrl ?? null,
         topic: payload.data.topic ?? null,
+        ...(payload.data.courseNotesOnly ? { courseNotesOnly: true } : {}),
       },
     };
   });

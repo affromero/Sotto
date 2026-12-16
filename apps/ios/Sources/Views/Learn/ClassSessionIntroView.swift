@@ -14,7 +14,7 @@ struct ClassHeroHeader: View {
             SottoAdaptiveStack(spacing: layout == .compact ? 14 : 24) {
                 VStack(alignment: .leading, spacing: 10) {
                     SottoAdaptiveStack(verticalAlignment: .center, spacing: 8) {
-                        Text("Class \(classDetail.order)")
+                        Text(classDetail.courseNotesOnly == true ? "Course notes refresher" : "Class \(classDetail.order)")
                         if let level = classDetail.lesson?.level {
                             Text(level)
                         }

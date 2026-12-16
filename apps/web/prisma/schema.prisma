@@ -1355,6 +1355,7 @@ model CourseClass {
   worksheetPdfUrl   String?
   sourceUrl         String? // sourced class: the real article/paper/link it was built from (null = curriculum class)
   sourceTitle       String? // human-readable source title for display
+  courseNotesOnly   Boolean     @default(false) // refresher class built only from course notes/materials; excluded from curriculum progression
   submittedAt       DateTime?
   passedAt          DateTime?
   failedAt          DateTime?

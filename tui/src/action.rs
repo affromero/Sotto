@@ -232,6 +232,8 @@ pub(crate) enum Action {
     /// Switch to the profile under the switcher cursor (Enter): rebuild the Api
     /// client for that profile, persist active, and reload.
     SwitchAccount,
+    /// Toggle course-notes-only scope on CourseHome (`o`).
+    ToggleCourseNotesScope,
 }
 
 /// Result of an async API call, shareable across cloned actions. `Ok` carries

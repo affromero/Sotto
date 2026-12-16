@@ -46,12 +46,14 @@ export function VocabularyStudio({
   support,
   sessionId,
   profileId,
+  initialCourseNotesOnly = false,
 }: {
   courseId: string;
   courseName: string;
   support: VocabularySupport | null;
   sessionId?: string;
   profileId?: string;
+  initialCourseNotesOnly?: boolean;
 }) {
   const router = useRouter();
   const [dictionary, setDictionary] = useState<Dictionary | null>(null);
@@ -59,6 +61,7 @@ export function VocabularyStudio({
   const [state, setState] = useState('all');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
+  const [courseNotesOnly, setCourseNotesOnly] = useState(initialCourseNotesOnly);
   const [mode, setMode] = useState<VocabularyStudyMode>(
     support === 'WORD_RECALL'
       ? 'WORD_RECALL'
@@ -77,6 +80,7 @@ export function VocabularyStudio({
     requestId: string;
     mode: VocabularyStudyMode;
     wordIds?: string[];
+    courseNotesOnly?: boolean;
   } | null>(null);
   const base = `/api/v1/courses/${courseId}/vocabulary`;
 
@@ -133,8 +137,10 @@ export function VocabularyStudio({
   const leave = useCallback(() => {
     setStudy(null);
     setRefresh((value) => value + 1);
-    router.replace(`/learn/vocabulary?course=${courseId}`);
-  }, [courseId, router]);
+    const query = new URLSearchParams({ course: courseId });
+    if (courseNotesOnly) query.set('scope', 'notes');
+    router.replace(`/learn/vocabulary?${query.toString()}`);
+  }, [courseId, courseNotesOnly, router]);
 
   async function begin() {
     setBusy(true);
@@ -142,7 +148,11 @@ export function VocabularyStudio({
     const input = pendingAdmission ?? {
       requestId: crypto.randomUUID(),
       mode,
-      ...(selected.length ? { wordIds: [...selected] } : {}),
+      ...(courseNotesOnly
+        ? { courseNotesOnly: true }
+        : selected.length
+          ? { wordIds: [...selected] }
+          : {}),
     };
     setPendingAdmission(input);
     try {
@@ -204,6 +214,11 @@ export function VocabularyStudio({
   if (study)
     return (
       <div className={styles.root} role="region" aria-label="Vocabulary">
+        {study.courseNotesOnly && (
+          <p className={styles.scopeNotice} role="status">
+            Course notes refresher. Only words from your saved notes and uploaded materials.
+          </p>
+        )}
         <VocabularyStudyRunner
           key={study.sessionId}
           start={study}
@@ -236,12 +251,28 @@ export function VocabularyStudio({
           <p className={styles.eyebrow}>A little practice, often</p>
           <h2>Make the meaning stick.</h2>
           <p>
-            {selected.length
-              ? `${selected.length} selected words`
-              : 'A small set of due words and new introductions, paced by your recall.'}
+            {courseNotesOnly
+              ? 'Only words from your saved course notes and uploaded materials.'
+              : selected.length
+                ? `${selected.length} selected words`
+                : 'A small set of due words and new introductions, paced by your recall.'}
           </p>
         </div>
         <div className={styles.startControls}>
+          <label className={styles.mode}>
+            <input
+              type="checkbox"
+              checked={courseNotesOnly}
+              disabled={busy || pendingAdmission !== null}
+              onChange={(event) => {
+                const next = event.target.checked;
+                setCourseNotesOnly(next);
+                if (next) setSelected([]);
+                setPendingAdmission(null);
+              }}
+            />
+            Course notes only
+          </label>
           <fieldset className={styles.modes} disabled={busy || pendingAdmission !== null}>
             <legend>Practice mode</legend>
             {Object.entries(STUDY_MODES).map(([key, value]) => (
@@ -259,16 +290,18 @@ export function VocabularyStudio({
           </fieldset>
           <button
             className={styles.primary}
-            disabled={busy || dictionary?.total === 0}
+            disabled={busy || (!courseNotesOnly && dictionary?.total === 0)}
             onClick={() => void begin()}
           >
             {busy
               ? 'Opening…'
               : pendingAdmission
                 ? 'Retry saved attempt'
-                : selected.length
-                  ? 'Practice selection'
-                  : 'Start practice'}
+                : courseNotesOnly
+                  ? 'Practice course notes'
+                  : selected.length
+                    ? 'Practice selection'
+                    : 'Start practice'}
           </button>
         </div>
       </section>
@@ -371,13 +404,14 @@ export function VocabularyStudio({
                     aria-label={`Select ${word.lemma}`}
                     checked={selected.includes(word.id)}
                     disabled={!selected.includes(word.id) && selected.length >= 24}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      if (event.target.checked && courseNotesOnly) setCourseNotesOnly(false);
                       setSelected((current) =>
                         event.target.checked
                           ? [...current, word.id]
                           : current.filter((id) => id !== word.id)
-                      )
-                    }
+                      );
+                    }}
                   />
                 </label>
                 <div className={styles.lexeme}>

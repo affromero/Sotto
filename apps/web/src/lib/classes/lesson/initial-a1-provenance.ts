@@ -59,6 +59,7 @@ export async function classTaskMaterialHash(
       readingVocabulary: true,
       sourceTitle: true,
       sourceUrl: true,
+      courseNotesOnly: true,
       skillRequirements: true,
       adaptiveSeed: true,
       course: { select: { userId: true, nativeLang: true, targetLang: true } },
@@ -165,6 +166,7 @@ export async function classTaskMaterialHash(
     readingVocabulary: cls.readingVocabulary,
     sourceTitle: cls.sourceTitle,
     sourceUrl: cls.sourceUrl,
+    ...(cls.courseNotesOnly ? { courseNotesOnly: true } : {}),
     skillRequirements: cls.skillRequirements,
     course: cls.course,
     lesson: cls.lesson,
@@ -313,6 +315,7 @@ async function readPreludeInTransaction(
       createdAt: true,
       sourceTitle: true,
       sourceUrl: true,
+      courseNotesOnly: true,
       skillRequirements: true,
       adaptiveSeed: true,
       course: { select: { nativeLang: true, targetLang: true } },
@@ -355,6 +358,7 @@ async function readPreludeInTransaction(
     where: {
       courseId: cls.courseId,
       status: 'PASSED',
+      courseNotesOnly: false,
       createdAt: { lt: cls.createdAt },
       OR: [
         { skillRequirements: { path: ['level'], equals: 'A1' } },

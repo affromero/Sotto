@@ -76,6 +76,7 @@ type StartPracticeContent =
 export type StartPracticeResult = StartPracticeContent & {
   practiceLevel?: CefrLevel | null;
   learningSelection?: LearningSelectionSnapshot | null;
+  courseNotesOnly?: boolean;
   progressRevision?: number;
   skillRequirements?: SkillRequirements;
   learnerAnswers?: Record<string, number>;
@@ -167,6 +168,7 @@ export async function startPractice(
         ...result,
         practiceLevel: generation.practiceLevel,
         learningSelection: generation.learningSelection ?? null,
+        ...(generation.courseNotesOnly ? { courseNotesOnly: true } : {}),
       }
     : result;
 }
@@ -183,6 +185,7 @@ async function buildPractice(
     (await capturePracticeContext(courseId, userId, kind, execution, options));
   const { requirements, seedToken, focusTargets, note, seed: capturedSeed } = context;
   const learningSelection = context.learningSelection ?? null;
+  const courseNotesOnly = context.courseNotesOnly === true;
   const practiceLevel = context.practiceLevel ?? context.course.currentLevel;
   const course = { ...context.course, currentLevel: practiceLevel };
   if (course.id !== courseId || course.userId !== userId || requirements.scope !== kind)
@@ -190,7 +193,7 @@ async function buildPractice(
   if (requirements.level !== practiceLevel)
     throw new PracticeIncompleteError('Practice difficulty changed after admission.');
   const seed =
-    kind === 'VOCAB' && capturedSeed === null
+    kind === 'VOCAB' && capturedSeed === null && !courseNotesOnly
       ? await captureVocabularyPracticeSeed(course, practiceLevel)
       : capturedSeed;
   const finish = async (result: StartPracticeResult) => {
@@ -246,6 +249,7 @@ async function buildPractice(
         execution,
         requirements,
         learningSelection,
+        courseNotesOnly,
         lifecycle
       )
     );
@@ -261,6 +265,7 @@ async function buildPractice(
         execution,
         requirements,
         learningSelection,
+        courseNotesOnly,
         lifecycle
       )
     );
@@ -275,6 +280,7 @@ async function buildPractice(
         execution,
         requirements,
         learningSelection,
+        courseNotesOnly,
         lifecycle
       )
     );
@@ -302,6 +308,7 @@ async function buildPractice(
       execution,
       requirements,
       learningSelection,
+      courseNotesOnly,
       lifecycle
     )
   );
@@ -375,6 +382,7 @@ async function startMc(
   execution: import('@/lib/sidedoor/credentials/runtime/provider-execution').SottoProviderExecution,
   requirements: SkillRequirements,
   learningSelection: LearningSelectionSnapshot | null,
+  courseNotesOnly = false,
   lifecycle?: PracticeBuildLifecycle
 ): Promise<StartPracticeResult> {
   const generatedItems = await buildSectionMcItems(
@@ -386,7 +394,8 @@ async function startMc(
     'q',
     execution,
     requirements,
-    learningSelection
+    learningSelection,
+    courseNotesOnly
   );
   const focusItems = await buildFocusItems(focusTargets, 'f', course, execution, note);
   const items = [...focusItems, ...generatedItems];
@@ -434,7 +443,8 @@ async function buildSectionMcItems(
   idPrefix: string,
   execution: import('@/lib/sidedoor/credentials/runtime/provider-execution').SottoProviderExecution,
   requirements: SkillRequirements,
-  learningSelection: LearningSelectionSnapshot | null
+  learningSelection: LearningSelectionSnapshot | null,
+  courseNotesOnly = false
 ): Promise<PracticeMcItem[]> {
   const questions = await generateSectionQuestions({
     userId: course.userId,
@@ -455,6 +465,7 @@ async function buildSectionMcItems(
     execution,
     requirements,
     learningSelection,
+    courseNotesOnly,
     grammarKeys: seed.grammarPoints,
     skill: kind,
     questions,
@@ -481,6 +492,7 @@ async function startFull(
   execution: import('@/lib/sidedoor/credentials/runtime/provider-execution').SottoProviderExecution,
   requirements: SkillRequirements,
   learningSelection: LearningSelectionSnapshot | null,
+  courseNotesOnly = false,
   lifecycle?: PracticeBuildLifecycle
 ): Promise<StartPracticeResult> {
   const generated = await Promise.allSettled([
@@ -493,7 +505,8 @@ async function startFull(
       'g',
       execution,
       requirements,
-      learningSelection
+      learningSelection,
+      courseNotesOnly
     ),
     buildSectionMcItems(
       course,
@@ -504,7 +517,8 @@ async function startFull(
       'r',
       execution,
       requirements,
-      learningSelection
+      learningSelection,
+      courseNotesOnly
     ),
     requirements.skills.LISTENING.state === 'REQUIRED'
       ? composeListeningContent({
@@ -520,6 +534,7 @@ async function startFull(
           objective: seed.objective,
           mustIncludeVocab: seed.targetVocab.map((v) => ({ word: v.lemma, translation: v.gloss })),
           note,
+          ...(courseNotesOnly ? { disableWebSearch: true } : {}),
         })
       : Promise.resolve(null),
     composeWritingPrompts({
@@ -549,6 +564,7 @@ async function startFull(
     execution,
     requirements,
     learningSelection,
+    courseNotesOnly,
     grammarKeys: seed.grammarPoints,
     prompts: generated[3].value,
   });
@@ -602,6 +618,7 @@ async function startFull(
         execution,
         requirements,
         learningSelection,
+        courseNotesOnly,
         grammarKeys: seed.grammarPoints,
         questions: listening.comprehensionQuestions,
         turns: listening.turns,
@@ -744,6 +761,7 @@ async function startListening(
   execution: import('@/lib/sidedoor/credentials/runtime/provider-execution').SottoProviderExecution,
   requirements: SkillRequirements,
   learningSelection: LearningSelectionSnapshot | null,
+  courseNotesOnly = false,
   lifecycle?: PracticeBuildLifecycle
 ): Promise<StartPracticeResult> {
   const listening = await composeListeningContent({
@@ -759,6 +777,7 @@ async function startListening(
     objective: seed.objective,
     mustIncludeVocab: seed.targetVocab.map((v) => ({ word: v.lemma, translation: v.gloss })),
     note,
+    ...(courseNotesOnly ? { disableWebSearch: true } : {}),
   });
   const { episodeId, comprehensionQuestions } = listening;
   const reviewedListening = await reviewPracticeListeningQuestions({
@@ -767,6 +786,7 @@ async function startListening(
     execution,
     requirements,
     learningSelection,
+    courseNotesOnly,
     grammarKeys: seed.grammarPoints,
     questions: comprehensionQuestions,
     turns: listening.turns,
@@ -899,6 +919,7 @@ async function startWriting(
   execution: import('@/lib/sidedoor/credentials/runtime/provider-execution').SottoProviderExecution,
   requirements: SkillRequirements,
   learningSelection: LearningSelectionSnapshot | null,
+  courseNotesOnly = false,
   lifecycle?: PracticeBuildLifecycle
 ): Promise<StartPracticeResult> {
   // Writing prompts hang off the session, so create it first.
@@ -933,6 +954,7 @@ async function startWriting(
     execution,
     requirements,
     learningSelection,
+    courseNotesOnly,
     grammarKeys: seed.grammarPoints,
     prompts: raw,
   });

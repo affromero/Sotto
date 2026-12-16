@@ -13,6 +13,7 @@ import { objectiveReviewCounts } from '@/lib/learning-map/adaptation/review';
 import { errorResponse } from '@/lib/api-response';
 import { logger } from '@/lib/logger';
 import { PracticeCourseNotFoundError } from '@/lib/practice-service';
+import { CourseNotesUnavailableError } from '@/lib/course-notes/scope';
 import {
   requestPracticePreparation,
   practicePreparationProgress,
@@ -54,6 +55,7 @@ async function start(request: NextRequest, { params }: RouteParams) {
         focusTargetId: parsed.data.focusTargetId,
         requestId: parsed.data.requestId,
         learningSelection: parsed.data.learningSelection,
+        courseNotesOnly: parsed.data.courseNotesOnly,
       }
     );
     if (operation.status === 'COMPLETED')
@@ -63,6 +65,7 @@ async function start(request: NextRequest, { params }: RouteParams) {
     if (error instanceof SyntaxError) return errorResponse('Invalid practice request.', 400);
     if (error instanceof RequestBodyTooLargeError)
       return errorResponse('Practice request exceeds its byte limit.', 413);
+    if (error instanceof CourseNotesUnavailableError) return errorResponse(error.message, 422);
     if (error instanceof LearningMapError) return errorResponse(error.message, error.status);
     if (error instanceof MaterialAnalysisConflict)
       return errorResponse(error.message, error.status);

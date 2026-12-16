@@ -50,6 +50,7 @@ interface TeachingParams {
     lesson: { id: string; title: string; objective: string };
     sourceBefore: { title: string | null; url: string | null };
     sourceAfter: { title: string | null; url: string | null };
+    courseNotesOnly?: boolean;
   };
 }
 
@@ -160,7 +161,9 @@ export function sealInitialA1TeachingSeed(
     scope.reviewScope.course.nativeLang !== scope.nativeLang ||
     scope.reviewScope.course.targetLang !== scope.targetLang ||
     !scope.reviewScope.lesson.id ||
-    scope.reviewScope.lesson.title !== scope.title ||
+    (scope.reviewScope.courseNotesOnly
+      ? (scope.reviewScope.sourceAfter.title ?? scope.reviewScope.lesson.title)
+      : scope.reviewScope.lesson.title) !== scope.title ||
     (scope.reviewScope.sourceAfter.title ?? scope.reviewScope.lesson.objective) !== scope.objective
   )
     throw new SectionQualityError('The initial A1 teaching scope is unavailable.');

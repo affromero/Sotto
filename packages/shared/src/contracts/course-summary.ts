@@ -38,6 +38,7 @@ export const courseSummarySchema = z.object({
         status: classStatusSchema,
         attempt: z.number().int(),
         sourceTitle: z.string().nullable(),
+        courseNotesOnly: z.boolean().optional(),
         createdAt: z.string(),
         submittedAt: z.string().nullable(),
         passedAt: z.string().nullable(),

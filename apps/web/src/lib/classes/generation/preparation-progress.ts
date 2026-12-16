@@ -2,7 +2,11 @@ import type { ClassPreparation } from '../preparation-state';
 
 export function preparationProgress(
   operation: ClassPreparation & {
-    initialPreparation?: { sourceUrl: string | null; topic: string | null };
+    initialPreparation?: {
+      sourceUrl: string | null;
+      topic: string | null;
+      courseNotesOnly?: boolean;
+    };
   }
 ) {
   const detail = {

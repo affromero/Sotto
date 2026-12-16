@@ -380,15 +380,24 @@ export const generatedScriptSchema = z.object({
     .catch([]),
 });
 
-// Sourced classes: build the next class from a real link or an interest topic.
-export const sourcedClassSchema = z.object({
-  sourceUrl: z.string().url().max(2048).optional(),
-  topic: z.string().trim().min(1).max(200).optional(),
-  subscriptionReservePercent: z.number().int().min(1).max(99).optional(),
-  reviewMode: preparationReviewModeSchema.optional(),
-  reviewEffort: preparationReviewEffortSchema.optional(),
-  resumeOperationId: z.uuid().optional(),
-});
+// Sourced classes: build the next class from a real link, an interest topic, or strictly course notes.
+export const sourcedClassSchema = z
+  .object({
+    sourceUrl: z.string().url().max(2048).optional(),
+    topic: z.string().trim().min(1).max(200).optional(),
+    courseNotesOnly: z.boolean().optional(),
+    subscriptionReservePercent: z.number().int().min(1).max(99).optional(),
+    reviewMode: preparationReviewModeSchema.optional(),
+    reviewEffort: preparationReviewEffortSchema.optional(),
+    resumeOperationId: z.uuid().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.courseNotesOnly && (value.sourceUrl || value.topic))
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Choose either course notes, a link, or a topic.',
+      });
+  });
 
 // Device pairing ("scan to connect")
 export const pairDeviceSchema = z.object({

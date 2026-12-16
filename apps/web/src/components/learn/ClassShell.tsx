@@ -721,6 +721,7 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
           prerequisiteDirections={currentDirections}
           onDirectionsChange={setPrerequisiteDirections}
           order={cls.order}
+          courseNotesOnly={cls.courseNotesOnly}
           sections={sections}
           writingHistory={cls.writingHistory}
           speakingHistory={cls.speakingHistory}
@@ -745,6 +746,7 @@ function ClassShellContent({ classId, initialSectionId }: ClassShellProps) {
         <ClassSummary
           lesson={cls.lesson}
           order={cls.order}
+          courseNotesOnly={cls.courseNotesOnly}
           result={result}
           sections={feedbackSections}
           vocabulary={cls.vocabulary}

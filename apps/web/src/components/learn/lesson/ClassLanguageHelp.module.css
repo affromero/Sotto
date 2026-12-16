@@ -9,11 +9,12 @@
   min-height: 44px;
   padding: 10px 15px;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--paper);
   color: var(--accent);
   font-family: var(--sans);
   font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -25,10 +26,11 @@
 
 .dialog {
   margin: auto;
-  width: min(880px, calc(100% - 32px));
-  max-height: calc(100dvh - 32px);
+  width: min(880px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
   padding: 0;
   border: 1px solid var(--line-strong);
+  border-radius: 10px;
   background: var(--paper);
   color: var(--ink);
   overflow-y: auto;
@@ -42,10 +44,11 @@
 .header {
   position: sticky;
   top: 0;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   gap: 20px;
-  padding: 24px 28px;
+  padding: 20px 28px;
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
@@ -58,17 +61,25 @@
 .header h2 {
   margin: 6px 0 0;
   font-family: var(--serif);
-  font-size: 25px;
+  font-size: clamp(22px, 2.5vw, 27px);
   font-weight: 500;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
-.label {
+.label,
+.lessonLabel {
   margin: 0;
   font-family: var(--mono);
   font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   color: var(--accent);
+}
+
+.lessonLabel {
+  margin-bottom: 8px;
 }
 
 .closeButton {
@@ -82,70 +93,229 @@
 }
 
 .content {
+  display: grid;
+  gap: 28px;
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.nativeTitle {
+  margin: 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--serif);
+  font-size: clamp(22px, 2.4vw, 28px);
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.sectionTitle {
+  margin: 0 0 12px;
+  font-family: var(--sans);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.explanationSection {
+  min-width: 0;
+}
+
+.explanation {
+  display: grid;
+  gap: 16px;
+  max-width: 66ch;
+}
+
+.explanation p {
+  margin: 0;
   font-size: 16px;
   line-height: 1.75;
 }
 
-.content section + section {
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
+.correction {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--accent) 5%, var(--paper));
 }
 
-.content h3 {
-  font-size: 16px;
-  color: var(--accent);
-}
-
-.nativeTitle {
-  margin-top: 0;
-  font-size: 18px;
-  color: var(--ink-soft);
-}
-
-.examples {
-  padding: 0;
-  list-style: none;
-}
-
-.examples li + li {
-  margin-top: 28px;
-}
-
-.target,
-.incorrect {
+.correctionTitle {
+  margin: 0 0 18px;
   font-family: var(--serif);
-  font-size: 25px;
-  line-height: 1.5;
+  font-size: 23px;
+  font-weight: 450;
+  line-height: 1.3;
+  color: var(--ink);
 }
 
-.target {
-  border-left: 3px solid var(--accent);
-  padding-left: 16px;
+.comparison {
+  margin: 0;
 }
 
-.comparison dt {
-  font-weight: 600;
+.incorrectRow,
+.correctedRow {
+  padding-left: 14px;
+  border-left: 3px solid var(--line-strong);
+}
+
+.incorrectRow {
+  border-color: var(--bad);
+}
+
+.correctedRow {
+  border-color: var(--good);
 }
 
 .comparison dd {
-  margin: 0 0 16px;
+  margin: 6px 0 0;
 }
 
-.incorrect,
-.meaning {
+.correctionArrow {
+  display: block;
+  margin: 10px 0 10px 12px;
+  color: var(--accent);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.correctionNote {
+  margin: 18px 0 0;
   color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.examples {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.workedExample {
+  display: grid;
+  gap: 16px;
+  padding-block: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.exampleSituation,
+.exampleResponse {
+  min-width: 0;
+}
+
+.examplePrompt {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.sayItCard {
+  margin: 0 0 16px;
+  padding: 16px 18px;
+  border-radius: 0 14px 14px 14px;
+  background: color-mix(in oklab, var(--accent) 8%, var(--paper));
+}
+
+.fieldLabel {
+  margin: 0;
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.target,
+.incorrect,
+.corrected {
+  margin: 6px 0 0;
+  font-family: var(--serif);
+  font-size: 21px;
+  line-height: 1.5;
+}
+
+.target,
+.corrected {
+  color: var(--ink);
+}
+
+.incorrect {
+  color: var(--ink-soft);
+}
+
+.meaningBlock {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.meaning {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.exampleReason {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.guidedPractice {
+  padding: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--well);
+}
+
+.guidedTarget {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--accent) 7%, var(--paper));
+}
+
+.guidedPrompt {
+  margin: 6px 0 16px;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.hintCard {
+  padding-left: 14px;
+  border-left: 3px solid var(--accent);
+}
+
+.hintText {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.6;
 }
 
 .failure {
   color: var(--bad);
 }
 
+@media (min-width: 640px) {
+  .workedExample {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: 28px;
+  }
+}
+
 @media (max-width: 600px) {
   .header {
     flex-direction: column-reverse;
-    gap: 14px;
-    padding: 16px 20px;
+    gap: 12px;
+    padding: 16px 18px;
   }
 
   .closeButton {
@@ -155,6 +325,11 @@
   .content,
   .status,
   .failure {
-    padding: 20px;
+    padding: 18px;
+  }
+
+  .correction,
+  .guidedPractice {
+    padding: 18px;
   }
 }

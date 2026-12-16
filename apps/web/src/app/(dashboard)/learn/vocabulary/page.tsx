@@ -9,7 +9,7 @@ export const metadata = { title: 'Vocabulary' };
 export default async function VocabularyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ course?: string; session?: string }>;
+  searchParams: Promise<{ course?: string; session?: string; scope?: string }>;
 }) {
   const userId = (await auth())?.user?.id;
   if (!userId) return null;
@@ -40,6 +40,7 @@ export default async function VocabularyPage({
         support={course.vocabularySupport}
         profileId={userId}
         sessionId={params.session}
+        initialCourseNotesOnly={params.scope === 'notes'}
       />
     </main>
   );

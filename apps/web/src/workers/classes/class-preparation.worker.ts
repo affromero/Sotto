@@ -4,6 +4,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { prismaUnfiltered as prisma } from '@/lib/prisma';
 import { createNextClass, regenerateCurrentClass } from '@/lib/class-service';
 import { ClassSourceError } from '@/lib/class-source';
+import { CourseNotesUnavailableError } from '@/lib/course-notes/scope';
 import { logger } from '@/lib/logger';
 import { withClassPreparationUsage, type PreparationStage } from '@/lib/classes/preparation/usage';
 import { normalizePreparationReviewMode } from '@/lib/classes/preparation/review-policy';
@@ -404,7 +405,11 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
               controller.abort(new PreparationConflictError('The provider outcome is unresolved.'));
             }),
           },
-          { sourceUrl: work.payload.sourceUrl, topic: work.payload.topic },
+          {
+            sourceUrl: work.payload.sourceUrl,
+            topic: work.payload.topic,
+            courseNotesOnly: work.payload.courseNotesOnly,
+          },
           {
             deferAudio: operation.deferAudio,
             requirements: operation.requirements,
@@ -499,7 +504,9 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
             operation,
             work.fingerprint,
             Boolean(uncertain),
-            error instanceof ClassSourceError ? 'source_unreadable' : 'generation_failed',
+            error instanceof ClassSourceError || error instanceof CourseNotesUnavailableError
+              ? 'source_unreadable'
+              : 'generation_failed',
             failure,
             [...completedStages]
           )
