@@ -126,7 +126,7 @@ jobs:
   worker-base:
     needs: ci
     if: needs.ci.outputs.runtime == 'true' && needs.ci.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
@@ -147,28 +147,31 @@ jobs:
         with:
           context: .
           file: apps/web/Dockerfile.workers-base
+          platforms: linux/arm64
+          provenance: false
           load: true
           build-args: PLAYWRIGHT_VERSION=${{ env.PLAYWRIGHT_VERSION }}
           tags: |
-            ghcr.io/affromero/sotto-workers-base:${{ env.RELEASE_SHA }}
-            ghcr.io/affromero/sotto-workers-base:node24
-          cache-from: type=registry,ref=ghcr.io/affromero/sotto-workers-base:buildcache-prod-amd64
-          cache-to: type=registry,ref=ghcr.io/affromero/sotto-workers-base:buildcache-prod-amd64,mode=max,ignore-error=true
+            ghcr.io/affromero/sotto-workers-base:${{ env.RELEASE_SHA }}-arm64
+            ghcr.io/affromero/sotto-workers-base:node24-arm64
+          cache-from: type=registry,ref=ghcr.io/affromero/sotto-workers-base:buildcache-prod-arm64
+          cache-to: type=registry,ref=ghcr.io/affromero/sotto-workers-base:buildcache-prod-arm64,mode=max,ignore-error=true
       - name: Verify and publish worker base
         id: publish
         run: |
           set -euo pipefail
-          base="ghcr.io/affromero/sotto-workers-base:$RELEASE_SHA"
+          base="ghcr.io/affromero/sotto-workers-base:${RELEASE_SHA}-arm64"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$base")" = linux/arm64
           bash scripts/deploy/smoke-worker-base.sh "$base"
           docker push "$base"
           reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
           echo "digest=${reference##*@}" >> "$GITHUB_OUTPUT"
-          docker push ghcr.io/affromero/sotto-workers-base:node24
+          docker push ghcr.io/affromero/sotto-workers-base:node24-arm64
 
   showcase:
     needs: ci
     if: needs.ci.outputs.runtime == 'true' && needs.ci.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     outputs:
       image: ${{ steps.publish.outputs.image }}
       metadata-id: ${{ steps.metadata.outputs.artifact-id }}
@@ -193,26 +196,29 @@ jobs:
         with:
           context: .
           file: apps/web/Dockerfile
+          platforms: linux/arm64
+          provenance: false
           load: true
           build-args: |
             COMMIT_SHA=${{ env.RELEASE_SHA }}
             RUNTIME_UID=1000
             NEXT_PUBLIC_APP_URL=${{ vars.SOTTO_PUBLIC_APP_URL }}
             NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '' }}
-          tags: ghcr.io/affromero/sotto-web-prod:${{ env.RELEASE_SHA }}
-          cache-from: type=registry,ref=ghcr.io/affromero/sotto-web-prod:buildcache-amd64
-          cache-to: type=registry,ref=ghcr.io/affromero/sotto-web-prod:buildcache-amd64,mode=max,ignore-error=true
+          tags: ghcr.io/affromero/sotto-web-prod:${{ env.RELEASE_SHA }}-arm64
+          cache-from: type=registry,ref=ghcr.io/affromero/sotto-web-prod:buildcache-arm64
+          cache-to: type=registry,ref=ghcr.io/affromero/sotto-web-prod:buildcache-arm64,mode=max,ignore-error=true
       - name: Verify and publish showcase web
         id: publish
         run: |
           set -euo pipefail
-          image="ghcr.io/affromero/sotto-web-prod:$RELEASE_SHA"
+          image="ghcr.io/affromero/sotto-web-prod:${RELEASE_SHA}-arm64"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$RELEASE_SHA"
           bash scripts/deploy/smoke-web-image.sh "$image" 1000
           docker push "$image"
           reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           echo "image=$reference" >> "$GITHUB_OUTPUT"
-          python3 -m scripts.deploy.images.collect --role showcase --release-sha "$RELEASE_SHA" --reference "$reference" --output delivery/showcase.json
+          python3 -m scripts.deploy.images.collect --platform linux/arm64 --role showcase --release-sha "$RELEASE_SHA" --reference "$reference" --output delivery/showcase.json
         env:
           SOURCE_RUN_ID: ${{ needs.ci.outputs.source-run-id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -226,7 +232,7 @@ jobs:
   personal:
     needs: ci
     if: needs.ci.outputs.runtime == 'true' && needs.ci.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     outputs:
       image: ${{ steps.publish.outputs.image }}
       metadata-id: ${{ steps.metadata.outputs.artifact-id }}
@@ -251,26 +257,29 @@ jobs:
         with:
           context: .
           file: apps/web/Dockerfile
+          platforms: linux/arm64
+          provenance: false
           load: true
           build-args: |
             COMMIT_SHA=${{ env.RELEASE_SHA }}
             RUNTIME_UID=1000
             NEXT_PUBLIC_APP_URL=${{ vars.SOTTO_PERSONAL_APP_URL }}
             NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '' }}
-          tags: ghcr.io/affromero/sotto-web-personal-prod:${{ env.RELEASE_SHA }}
-          cache-from: type=registry,ref=ghcr.io/affromero/sotto-web-personal-prod:buildcache-amd64
-          cache-to: type=registry,ref=ghcr.io/affromero/sotto-web-personal-prod:buildcache-amd64,mode=max,ignore-error=true
+          tags: ghcr.io/affromero/sotto-web-personal-prod:${{ env.RELEASE_SHA }}-arm64
+          cache-from: type=registry,ref=ghcr.io/affromero/sotto-web-personal-prod:buildcache-arm64
+          cache-to: type=registry,ref=ghcr.io/affromero/sotto-web-personal-prod:buildcache-arm64,mode=max,ignore-error=true
       - name: Verify and publish personal web
         id: publish
         run: |
           set -euo pipefail
-          image="ghcr.io/affromero/sotto-web-personal-prod:$RELEASE_SHA"
+          image="ghcr.io/affromero/sotto-web-personal-prod:${RELEASE_SHA}-arm64"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$RELEASE_SHA"
           bash scripts/deploy/smoke-web-image.sh "$image" 1000
           docker push "$image"
           reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           echo "image=$reference" >> "$GITHUB_OUTPUT"
-          python3 -m scripts.deploy.images.collect --role personal --release-sha "$RELEASE_SHA" --reference "$reference" --output delivery/personal.json
+          python3 -m scripts.deploy.images.collect --platform linux/arm64 --role personal --release-sha "$RELEASE_SHA" --reference "$reference" --output delivery/personal.json
         env:
           SOURCE_RUN_ID: ${{ needs.ci.outputs.source-run-id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -284,7 +293,7 @@ jobs:
   workers:
     needs: [ci, worker-base]
     if: needs.ci.outputs.runtime == 'true' && needs.ci.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     outputs:
       image: ${{ steps.publish.outputs.image }}
       metadata-id: ${{ steps.metadata.outputs.artifact-id }}
@@ -309,25 +318,28 @@ jobs:
         with:
           context: .
           file: apps/web/Dockerfile.workers
+          platforms: linux/arm64
+          provenance: false
           load: true
           build-args: |
             WORKER_BASE_IMAGE=ghcr.io/affromero/sotto-workers-base@${{ needs.worker-base.outputs.digest }}
             COMMIT_SHA=${{ env.RELEASE_SHA }}
             RUNTIME_UID=1000
-          tags: ghcr.io/affromero/sotto-workers-prod:${{ env.RELEASE_SHA }}
-          cache-from: type=registry,ref=ghcr.io/affromero/sotto-workers-prod:buildcache-amd64
-          cache-to: type=registry,ref=ghcr.io/affromero/sotto-workers-prod:buildcache-amd64,mode=max,ignore-error=true
+          tags: ghcr.io/affromero/sotto-workers-prod:${{ env.RELEASE_SHA }}-arm64
+          cache-from: type=registry,ref=ghcr.io/affromero/sotto-workers-prod:buildcache-arm64
+          cache-to: type=registry,ref=ghcr.io/affromero/sotto-workers-prod:buildcache-arm64,mode=max,ignore-error=true
       - name: Verify and publish production worker
         id: publish
         run: |
           set -euo pipefail
-          image="ghcr.io/affromero/sotto-workers-prod:$RELEASE_SHA"
+          image="ghcr.io/affromero/sotto-workers-prod:${RELEASE_SHA}-arm64"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$RELEASE_SHA"
           bash scripts/deploy/smoke-worker-image.sh "$image" 1000
           docker push "$image"
           reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           echo "image=$reference" >> "$GITHUB_OUTPUT"
-          python3 -m scripts.deploy.images.collect --role workers --release-sha "$RELEASE_SHA" --reference "$reference" --output delivery/workers.json
+          python3 -m scripts.deploy.images.collect --platform linux/arm64 --role workers --release-sha "$RELEASE_SHA" --reference "$reference" --output delivery/workers.json
         env:
           SOURCE_RUN_ID: ${{ needs.ci.outputs.source-run-id }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -403,6 +415,7 @@ jobs:
           SOURCE_RUN_ID: ${{ needs.ci.outputs.source-run-id }}
         run: |
           python3 -m scripts.deploy.images.metadata \
+            --platform linux/arm64 \
             --release delivery/production-release.json \
             --receipts delivery/image-metadata \
             --output delivery/production-release-metadata.json \
