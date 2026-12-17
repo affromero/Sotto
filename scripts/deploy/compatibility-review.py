@@ -429,6 +429,15 @@ def captured_runtime(path: Path) -> dict[str, tuple[str, str]]:
     return result
 
 
+def check_owner(labels: object, release: object, project: str, service: str) -> None:
+    if not isinstance(labels, dict) or any(labels.get(key) != value for key, value in {
+        'org.opencontainers.image.revision': release,
+        'com.docker.compose.project': project,
+        'com.docker.compose.service': service,
+    }.items()):
+        raise ValueError('Runtime release or ownership changed')
+
+
 def inspect_enabled_runtime(
     identifier: str, image: str, release: str, project: str, service: str,
     directory: Path | None = None,
@@ -445,17 +454,11 @@ def inspect_enabled_runtime(
     config, state = row.get('Config'), row.get('State')
     if not isinstance(config, dict) or not isinstance(state, dict):
         raise ValueError('Actual runtime configuration required')
-    labels = config.get('Labels')
+    check_owner(config.get('Labels'), release, project, service)
     if row.get('Id') != identifier or row.get('Image') != image or state.get(
         'Running'
     ) is not True or state.get('OOMKilled') is not False:
         raise ValueError('Healthy exact captured runtime required')
-    if not isinstance(labels, dict) or any(labels.get(key) != value for key, value in {
-        'org.opencontainers.image.revision': release,
-        'com.docker.compose.project': project,
-        'com.docker.compose.service': service,
-    }.items()):
-        raise ValueError('Runtime release or ownership changed')
     entries = config.get('Env')
     if not isinstance(entries, list) or not all(isinstance(item, str) for item in entries):
         raise ValueError('Runtime environment metadata required')
@@ -521,22 +524,26 @@ def runtime_project(stack: str, layout: str, service: str) -> str:
     return stack + '-' + layout if service == 'web' and layout != 'single' else stack
 
 
-def existing_continuity(bound: Path, old_slot: str) -> None:
-    continuity = bound_continuity(bound)
+def previous_runtimes(continuity: Mapping[str, object]) -> dict[str, dict[str, str]]:
     web = captured_runtime(Path(os.environ['PREVIOUS_APP_IMAGES']))
     workers = captured_runtime(Path(os.environ['PREVIOUS_WORKER_IMAGES']))
     if set(web) != {'web'} or set(workers) != WORKERS:
         raise ValueError('Existing web and all three workers required')
     reviewed = cast(dict[str, dict[str, str]], continuity['previousRuntimes'])
-    stack = os.environ['SOTTO_STACK']
-    for service, (identifier, image) in {**web, **workers}.items():
+    for service, captured in (web | workers).items():
         runtime = reviewed[service]
-        if (runtime['containerId'], runtime['imageId']) != (identifier, image):
+        if (runtime['containerId'], runtime['imageId']) != captured:
             raise ValueError('Captured previous runtime differs from review')
-        project = runtime_project(stack, old_slot, service)
+    return reviewed
+
+
+def existing_continuity(bound: Path, old_slot: str) -> None:
+    continuity = bound_continuity(bound)
+    for service, runtime in previous_runtimes(continuity).items():
+        project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
         inspect_enabled_runtime(
-            identifier, image, cast(str, continuity['previousReleaseSha']),
-            project, service,
+            runtime['containerId'], runtime['imageId'],
+            cast(str, continuity['previousReleaseSha']), project, service,
             activation_mode=runtime.get('activationMode', 'release-record'),
         )
 
@@ -873,29 +880,28 @@ def schema_preparation(directory: Path) -> None:
 
 def stopped_continuity(bound: Path, old_slot: str) -> dict[str, object]:
     continuity = bound_continuity(bound)
-    runtimes = captured_runtime(Path(os.environ['PREVIOUS_WORKER_IMAGES']))
-    runtimes.update(captured_runtime(Path(os.environ['PREVIOUS_APP_IMAGES'])))
-    if set(runtimes) != WORKERS | {'web'}:
-        raise ValueError('All four previous runtimes required')
-    reviewed = cast(dict[str, dict[str, str]], continuity['previousRuntimes'])
     proof: dict[str, object] = {}
-    for service, (identifier, image) in runtimes.items():
-        if (identifier, image) != (
-            reviewed[service]['containerId'], reviewed[service]['imageId']
-        ):
-            raise ValueError('Stopped runtime differs from review')
+    for service, runtime in previous_runtimes(continuity).items():
+        identifier, image = runtime['containerId'], runtime['imageId']
         rows = json.loads(runtime_command(['inspect', identifier]))
-        if not isinstance(rows, list) or len(rows) != 1:
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
             raise ValueError('Unique stopped runtime required')
         row = rows[0]
-        state = row.get('State', {})
+        project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
+        config, host, state = row.get('Config'), row.get('HostConfig'), row.get('State')
+        labels = config.get('Labels') if isinstance(config, dict) else None
+        check_owner(labels, continuity['previousReleaseSha'], project, service)
+        policy = host.get('RestartPolicy') if isinstance(host, dict) else None
+        if policy != {'Name': 'unless-stopped', 'MaximumRetryCount': 0}:
+            raise ValueError('Stopped runtime restart policy changed')
         if row.get('Id') != identifier or row.get('Image') != image or (
-            state.get('Running') is not False
-            or state.get('OOMKilled') is not False
+            not isinstance(state, dict) or state.get('Status') != 'exited'
+            or state.get('Error') != '' or type(state.get('ExitCode')) is not int
+            or any(state.get(key) is not False for key in
+                   ('Dead', 'Paused', 'Restarting', 'Running', 'OOMKilled'))
             or state.get('ExitCode') not in ((0, 143) if service == 'web' else (0,))
         ):
             raise ValueError('Graceful captured runtime settlement required')
-        project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
         running = runtime_command([
             'ps', '-q', '--no-trunc', '--filter',
             'label=com.docker.compose.project=' + project,
@@ -903,10 +909,8 @@ def stopped_continuity(bound: Path, old_slot: str) -> dict[str, object]:
         ])
         if running.strip():
             raise ValueError('A replacement previous service remains running')
-        proof[service] = {
-            'containerId': identifier, 'imageId': image,
-            'exitCode': state['ExitCode'],
-        }
+        proof[service] = {'containerId': identifier, 'imageId': image,
+                          'exitCode': state['ExitCode']}
     return proof
 
 
@@ -961,10 +965,7 @@ def main() -> int:
         if arguments and arguments[0] == 'enabled-activation' and len(arguments) == 3:
             enabled_activation(Path(arguments[1]), arguments[2])
             return 0
-        if (
-            arguments and arguments[0] == 'prepare-activation'
-            and len(arguments) == 2
-        ):
+        if arguments and arguments[0] == 'prepare-activation' and len(arguments) == 2:
             prepare_activation(Path(arguments[1]), os.environ)
             return 0
         if arguments and arguments[0] == 'activate' and len(arguments) == 3:

@@ -354,8 +354,10 @@ class SchemaReviewTests(unittest.TestCase):
         fixture = self.case.legacy_continuity_fixture()
         previous = fixture['review']['providerActivation']['previousRuntimes']
         for runtime in previous.values():
-            fixture['rows'][runtime['containerId']]['State'].update(
-                Running=False, OOMKilled=False, ExitCode=0)
+            row = fixture['rows'][runtime['containerId']]
+            row['HostConfig'] = {'RestartPolicy': {'Name': 'unless-stopped', 'MaximumRetryCount': 0}}
+            row['State'].update(Running=False, OOMKilled=False, ExitCode=0,
+                                Status='exited', Error='', Dead=False, Paused=False, Restarting=False)
 
         def docker(arguments: list[str], **options: object) -> subprocess.CompletedProcess:
             if arguments[:2] == ['docker', 'ps']:
@@ -375,12 +377,28 @@ class SchemaReviewTests(unittest.TestCase):
             for runtime in previous.values():
                 state = fixture['rows'][runtime['containerId']]['State']
                 original = deepcopy(state)
-                for field, value in [('Running', True), ('OOMKilled', True), ('ExitCode', 137)]:
+                for field, value in [('Running', True), ('OOMKilled', True), ('ExitCode', 137),
+                                     ('Status', 'created'), ('Error', 'failed'), ('ExitCode', False),
+                                     ('Paused', True), ('Dead', True), ('Restarting', True)]:
                     state.update(original)
                     state[field] = value
                     with self.subTest(field=field), self.assertRaises(ValueError):
                         REVIEW.stopped_continuity(fixture['bound'], 'blue')
                 state.update(original)
+            web = fixture['rows'][previous['web']['containerId']]
+            with self.assertRaises(ValueError):
+                REVIEW.stopped_continuity(fixture['bound'], 'single')
+            labels = web['Config']['Labels']
+            labels['com.docker.compose.project'] = self.case.environment['SOTTO_STACK']
+            web['State']['ExitCode'] = 143
+            proof = REVIEW.stopped_continuity(fixture['bound'], 'single')
+            self.assertEqual(proof['web']['exitCode'], 143)
+            for key in labels:
+                with self.subTest(label=key), patch.dict(labels, {key: 'foreign'}), self.assertRaises(ValueError):
+                    REVIEW.stopped_continuity(fixture['bound'], 'single')
+            web['HostConfig']['RestartPolicy']['Name'] = 'always'
+            with self.assertRaises(ValueError):
+                REVIEW.stopped_continuity(fixture['bound'], 'single')
 
 
 class SchemaControllerTests(unittest.TestCase):
