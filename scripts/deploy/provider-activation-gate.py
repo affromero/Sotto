@@ -26,8 +26,6 @@ def established_gate() -> bool:
     if len({identifier for identifier, _ in runtimes.values()}) != len(runtimes):
         raise ValueError('Distinct previous runtime containers are required')
     slot, stack = os.environ['OLD_SLOT'], os.environ['SOTTO_STACK']
-    if slot not in {'blue', 'green'}:
-        raise ValueError('Exact previous slot required')
     destination = Path('/run/sotto-provider-activation')
     found = False
     for service, (identifier, image) in runtimes.items():
@@ -42,7 +40,7 @@ def established_gate() -> bool:
                 not isinstance(mounts, list)):
             raise ValueError('Healthy captured previous runtime required')
         labels = config.get('Labels')
-        project = stack + '-' + slot if service == 'web' else stack
+        project = review.runtime_project(stack, slot, service)
         if (not isinstance(labels, dict) or
                 labels.get('com.docker.compose.project') != project or
                 labels.get('com.docker.compose.service') != service):

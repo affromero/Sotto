@@ -59,6 +59,29 @@ class DockerBoundary:
 
 
 class WorkerRetirementTests(unittest.TestCase):
+    def test_only_matching_docker_init_can_supervise_an_idle_worker(self):
+        table = (f'PID PPID COMMAND\n100 98 /sbin/docker-init -- docker-entrypoint.sh {MAIN}\n'
+                 f'101 100 {MAIN}\n102 101 {ESBUILD}\n')
+        initial = json.loads(observation())
+        initial[0]['HostConfig'] = {'Init': True}
+        inspected = json.dumps(initial)
+        docker = DockerBoundary([inspected, observation(running=False)], table)
+        with patch.object(PROCESSES.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as stop:
+            PROCESSES.stop_worker(WORKER, docker)
+        stop.assert_called_once_with(['docker', 'stop', '--time', '-1', WORKER], check=False, pass_fds=ANY)
+        for config, processes in [
+            (observation(), table),
+            (inspected, PROCESS_TABLE),
+            (inspected, table.replace('101 100', '101 99')),
+            (inspected, table.replace('1024', '512', 1)),
+            (inspected, table + '103 100 sh\n'),
+            (inspected, table + '100 98 sh\n'),
+        ]:
+            with self.subTest(processes=processes), patch.object(PROCESSES.subprocess, 'run') as stop:
+                with self.assertRaises(ValueError):
+                    PROCESSES.stop_worker(WORKER, DockerBoundary([config], processes))
+                stop.assert_not_called()
+
     def test_worker_and_owned_esbuild_exit_gracefully_without_a_kill_deadline(self):
         docker = DockerBoundary([observation(), observation(running=False)])
         with patch.object(PROCESSES.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as stop:
@@ -459,6 +482,26 @@ class CompatibilityReviewTests(unittest.TestCase):
         return {'review': review, 'rows': rows, 'candidates': candidates,
                 'directory': directory, 'bound': bound,
                 'save_review': save_review, 'docker': docker}
+
+    def test_single_project_requires_exact_previous_and_candidate_web_ownership(self):
+        fixture = self.legacy_continuity_fixture()
+        with patch.dict(os.environ, self.environment), patch.object(
+            REVIEW.subprocess, 'run', side_effect=fixture['docker']
+        ):
+            with self.assertRaises(ValueError):
+                REVIEW.overlap_continuity(fixture['bound'], fixture['directory'], 'blue', 'single')
+            with self.assertRaises(ValueError):
+                REVIEW.existing_continuity(fixture['bound'], 'single')
+            previous = fixture['review']['providerActivation']['previousRuntimes']['web']
+            for identifier in (previous['containerId'], fixture['candidates']['web']):
+                labels = fixture['rows'][identifier]['Config']['Labels']
+                labels['com.docker.compose.project'] = self.environment['SOTTO_STACK']
+            REVIEW.existing_continuity(fixture['bound'], 'single')
+            REVIEW.candidate_continuity(fixture['directory'], 'single')
+            with self.assertRaises(ValueError):
+                REVIEW.candidate_continuity(fixture['directory'], 'green')
+            with self.assertRaises(ValueError):
+                REVIEW.existing_continuity(fixture['bound'], 'none')
 
     def test_reviewed_implicit_previous_provider_keeps_candidates_gated(self):
         fixture = self.legacy_continuity_fixture()
