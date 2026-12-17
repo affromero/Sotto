@@ -510,16 +510,21 @@ describe('self-hosted language-learning surfaces', () => {
     );
     expect(webDockerSource).toContain('npm rebuild thesidedoor-flock');
     expect(workerDockerSource).toContain('npm rebuild thesidedoor-flock');
-    expect(appComposeSource).toContain('SOTTO_CREDENTIAL_SYNC_DIR: /run/cli-credentials');
-    expect(appComposeSource).toContain('${SOTTO_STACK:?Set SOTTO_STACK}-cli-credentials');
-    expect(workersComposeSource).toContain('credential-sync:');
-    expect(workersComposeSource).toContain('${CODEX_AUTH_DIR:-/dev/null}:/host-codex:ro');
-    expect(workersComposeSource).toContain(
-      './scripts/agent/sync-cli-credentials.sh:/usr/local/bin/sync-cli-credentials:ro'
-    );
-    expect(deploySource).toContain('=== Syncing host CLI credentials ===');
-    expect(webDockerSource).toContain('"@openai/codex@${CODEX_VERSION}"');
-    expect(workerBaseDockerSource).toContain('"@openai/codex@${CODEX_VERSION}"');
+    expect(appComposeSource).not.toContain('SOTTO_CREDENTIAL_SYNC_DIR');
+    expect(appComposeSource).not.toContain('cli-credentials');
+    expect(workersComposeSource).not.toContain('credential-sync:');
+    expect(workersComposeSource).not.toContain('CODEX_AUTH_DIR');
+    expect(workersComposeSource).not.toContain('sync-cli-credentials.sh');
+    expect(deploySource).not.toContain('=== Syncing host CLI credentials ===');
+    expect(deploySource).not.toContain('credential-sync');
+    expect(webDockerSource).not.toContain('CLAUDE_CODE_VERSION');
+    expect(webDockerSource).not.toContain('CODEX_VERSION');
+    expect(webDockerSource).not.toContain('@anthropic-ai/claude-code');
+    expect(webDockerSource).not.toContain('@openai/codex');
+    expect(workerBaseDockerSource).not.toContain('CLAUDE_CODE_VERSION');
+    expect(workerBaseDockerSource).not.toContain('CODEX_VERSION');
+    expect(workerBaseDockerSource).not.toContain('@anthropic-ai/claude-code');
+    expect(workerBaseDockerSource).not.toContain('@openai/codex');
     expect(webDockerSource).toContain('openssh-client');
     expect(workerBaseDockerSource).toContain('openssh-client');
     expect(workerBaseDockerSource).toContain('ARG PLAYWRIGHT_VERSION');

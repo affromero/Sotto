@@ -123,6 +123,29 @@ class ReviewTopologyTests(unittest.TestCase):
             )['SOTTO_SPEAKING_REFERENCE_KEYRING'],
             'PRIVATE-AUDIO-KEYRING',
         )
+
+    def test_cli_bridge_settings_are_preserved_without_disclosure(self) -> None:
+        config = cast(dict[str, object], self.containers[0]['Config'])
+        entries = cast(list[str], config['Env'])
+        entries.extend([
+            'SIDEDOOR_CLI_BRIDGE_SOCKET=/run/sidedoor-cli-bridge/bridge.sock',
+            'SIDEDOOR_CLI_BRIDGE_TOKEN=PRIVATE-BRIDGE-TOKEN',
+        ])
+        original = self.observe()
+        self.assertNotIn('PRIVATE-BRIDGE-TOKEN', json.dumps(original))
+        preserved = classified_environment(
+            {
+                **self.private,
+                'SIDEDOOR_CLI_BRIDGE_SOCKET': '/run/sidedoor-cli-bridge/bridge.sock',
+                'SIDEDOOR_CLI_BRIDGE_TOKEN': 'PRIVATE-BRIDGE-TOKEN',
+            },
+            {},
+        )
+        self.assertEqual(
+            preserved['SIDEDOOR_CLI_BRIDGE_SOCKET'],
+            '/run/sidedoor-cli-bridge/bridge.sock',
+        )
+        self.assertEqual(preserved['SIDEDOOR_CLI_BRIDGE_TOKEN'], 'PRIVATE-BRIDGE-TOKEN')
         entries[-1] = 'SOTTO_SPEAKING_REFERENCE_KEYRING=CHANGED-AUDIO-KEYRING'
         with self.assertRaisesRegex(ValueError, 'topology changed'):
             verify_capture(original, self.observe())
