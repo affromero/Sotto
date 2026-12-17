@@ -515,21 +515,25 @@ def inspect_enabled_runtime(
     enabled_activation(source, release)
 
 
+def runtime_project(stack: str, layout: str, service: str) -> str:
+    if layout not in {'blue', 'green', 'single'}:
+        raise ValueError('Exact runtime layout required')
+    return stack + '-' + layout if service == 'web' and layout != 'single' else stack
+
+
 def existing_continuity(bound: Path, old_slot: str) -> None:
     continuity = bound_continuity(bound)
     web = captured_runtime(Path(os.environ['PREVIOUS_APP_IMAGES']))
     workers = captured_runtime(Path(os.environ['PREVIOUS_WORKER_IMAGES']))
-    if set(web) != {'web'} or set(workers) != WORKERS or old_slot not in {'blue', 'green'}:
+    if set(web) != {'web'} or set(workers) != WORKERS:
         raise ValueError('Existing web and all three workers required')
     reviewed = cast(dict[str, dict[str, str]], continuity['previousRuntimes'])
     stack = os.environ['SOTTO_STACK']
     for service, (identifier, image) in {**web, **workers}.items():
         runtime = reviewed[service]
-        if {key: runtime[key] for key in ('containerId', 'imageId')} != {
-            'containerId': identifier, 'imageId': image,
-        }:
+        if (runtime['containerId'], runtime['imageId']) != (identifier, image):
             raise ValueError('Captured previous runtime differs from review')
-        project = stack + '-' + old_slot if service == 'web' else stack
+        project = runtime_project(stack, old_slot, service)
         inspect_enabled_runtime(
             identifier, image, cast(str, continuity['previousReleaseSha']),
             project, service,
@@ -538,12 +542,10 @@ def existing_continuity(bound: Path, old_slot: str) -> None:
 
 
 def candidate_continuity(directory: Path, slot: str) -> None:
-    if slot not in {'blue', 'green'}:
-        raise ValueError('Exact candidate slot required')
     stack, release = os.environ['SOTTO_STACK'], os.environ['SOTTO_RELEASE_SHA']
     enabled_activation(directory, release)
     for service in ['web', *sorted(WORKERS)]:
-        project = stack + '-' + slot if service == 'web' else stack
+        project = runtime_project(stack, slot, service)
         identifiers = runtime_command([
             'ps', '-q', '--no-trunc', '--filter', 'label=com.docker.compose.project=' + project,
             '--filter', 'label=com.docker.compose.service=' + service,
@@ -558,14 +560,12 @@ def candidate_continuity(directory: Path, slot: str) -> None:
 def overlap_continuity(bound: Path, directory: Path, old_slot: str, slot: str) -> None:
     continuity = bound_continuity(bound)
     web = captured_runtime(Path(os.environ['PREVIOUS_APP_IMAGES']))
-    if set(web) != {'web'} or old_slot not in {'blue', 'green'}:
+    if set(web) != {'web'} or {old_slot, slot} != {'blue', 'green'}:
         raise ValueError('Captured previous web required')
     identifier, image = web['web']
     reviewed = cast(dict[str, dict[str, str]], continuity['previousRuntimes'])
     runtime = reviewed['web']
-    if {key: runtime[key] for key in ('containerId', 'imageId')} != {
-        'containerId': identifier, 'imageId': image,
-    }:
+    if (runtime['containerId'], runtime['imageId']) != (identifier, image):
         raise ValueError('Captured previous web differs from review')
     inspect_enabled_runtime(identifier, image, cast(str, continuity['previousReleaseSha']),
                             os.environ['SOTTO_STACK'] + '-' + old_slot, 'web',
@@ -875,7 +875,7 @@ def stopped_continuity(bound: Path, old_slot: str) -> dict[str, object]:
     continuity = bound_continuity(bound)
     runtimes = captured_runtime(Path(os.environ['PREVIOUS_WORKER_IMAGES']))
     runtimes.update(captured_runtime(Path(os.environ['PREVIOUS_APP_IMAGES'])))
-    if set(runtimes) != WORKERS | {'web'} or old_slot not in {'blue', 'green'}:
+    if set(runtimes) != WORKERS | {'web'}:
         raise ValueError('All four previous runtimes required')
     reviewed = cast(dict[str, dict[str, str]], continuity['previousRuntimes'])
     proof: dict[str, object] = {}
@@ -895,9 +895,7 @@ def stopped_continuity(bound: Path, old_slot: str) -> dict[str, object]:
             or state.get('ExitCode') not in ((0, 143) if service == 'web' else (0,))
         ):
             raise ValueError('Graceful captured runtime settlement required')
-        project = os.environ['SOTTO_STACK']
-        if service == 'web':
-            project += '-' + old_slot
+        project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
         running = runtime_command([
             'ps', '-q', '--no-trunc', '--filter',
             'label=com.docker.compose.project=' + project,

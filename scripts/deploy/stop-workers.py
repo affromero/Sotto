@@ -9,7 +9,7 @@ import sys
 import time
 
 
-def require_idle_processes(output):
+def require_idle_processes(output, *, docker_init=False):
     rows = [line.split(None, 2) for line in output.splitlines()[1:] if line.strip()]
     if not rows or any(len(row) != 3 for row in rows):
         raise ValueError('Worker process ownership is unknown')
@@ -17,9 +17,15 @@ def require_idle_processes(output):
         r'node --max-old-space-size=[0-9]+ --import tsx src/workers/index\.ts', row[2])]
     if len(mains) != 1:
         raise ValueError('Worker main process identity is unknown')
-    main_pid = mains[0][0]
+    main_pid, main_parent, main_command = mains[0]
+    if len({row[0] for row in rows}) != len(rows):
+        raise ValueError('Duplicate worker process identity')
+    if docker_init:
+        expected = '/sbin/docker-init -- docker-entrypoint.sh ' + main_command
+        if not any(pid == main_parent and command == expected for pid, _, command in rows):
+            raise ValueError('Worker init process identity is unknown')
     for pid, parent, command in rows:
-        if pid == main_pid:
+        if pid == main_pid or (docker_init and pid == main_parent):
             continue
         if parent != main_pid or not re.fullmatch(
             r'/app/node_modules/@esbuild/linux-(?:x64|arm64)/bin/esbuild --service=[0-9.]+ --ping', command):
@@ -35,7 +41,10 @@ def stop_container(container, docker, *, worker):
     if not before['State']['Running'] or before['State']['OOMKilled']:
         raise ValueError('Captured worker is not running normally')
     if worker:
-        require_idle_processes(docker('top', container, '-eo', 'pid,ppid,args'))
+        require_idle_processes(
+            docker('top', container, '-eo', 'pid,ppid,args'),
+            docker_init=before.get('HostConfig', {}).get('Init') is True,
+        )
     # An interrupted client never authorizes another stop or a forced kill.
     # Keep the shared lock inherited if the supervising shell is interrupted.
     try:

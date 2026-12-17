@@ -82,6 +82,17 @@ class ProviderActivationGateTests(unittest.TestCase):
         ):
             return GATE.established_gate()
 
+    def test_single_project_requires_web_and_workers_under_one_owner(self):
+        self.environment['OLD_SLOT'] = 'single'
+        with self.assertRaises(ValueError):
+            self.detect()
+        labels = self.rows[self.identifiers['web']]['Config']['Labels']
+        labels['com.docker.compose.project'] = self.environment['SOTTO_STACK']
+        self.assertFalse(self.detect())
+        self.environment['OLD_SLOT'] = 'unknown'
+        with self.assertRaises(ValueError):
+            self.detect()
+
     def test_unconfigured_activation_reports_no_explicit_gate(self):
         self.assertFalse(self.detect())
 
