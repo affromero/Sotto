@@ -121,23 +121,21 @@ with (root / 'calls.jsonl').open('a') as stream:
     stream.write(json.dumps([name, *args]) + '\n')
 if name == 'docker' and args[0] == 'compose' and 'run' in args and 'SOTTO_DEPLOY_QUEUE=' in args[-1]:
     args = ['exec', '-i', 'candidate-control', 'node', '--import', 'tsx', '-e', args[-1]]
-def finish(value='', code=0):
+def save_state():
     pending = state_path.with_suffix('.next')
     pending.write_text(json.dumps(state))
     pending.replace(state_path)
+def finish(value='', code=0):
+    save_state()
     if value: print(value)
     sys.exit(code)
 def delayed(phase):
     state['phase'] = phase
-    pending = state_path.with_suffix('.next')
-    pending.write_text(json.dumps(state))
-    pending.replace(state_path)
+    save_state()
     time.sleep(0.12)
-old = 'sha256:' + 'b' * 64
-new = 'sha256:' + 'c' * 64
+old, new = 'sha256:' + 'b' * 64, 'sha256:' + 'c' * 64
 sha = 'a' * 40
-old_web = '1' * 64
-candidate_web = '2' * 64
+old_web, candidate_web = '1' * 64, '2' * 64
 services = ('workers-heavy', 'workers-pipeline', 'workers-light')
 old_workers = {service: str(index + 3) * 64 for index, service in enumerate(services)}
 new_workers = {service: str(index + 6) * 64 for index, service in enumerate(services)}
@@ -150,8 +148,11 @@ def runtime_row(identifier):
     project = os.environ['SOTTO_STACK'] + ('-' + (state['new_slot'] if candidate else state['old_slot']) if service == 'web' else '')
     source = state.get('candidate_activation', state.get('old_activation', '')) if candidate else state.get('old_activation', '')
     row = {'Id': identifier, 'State': {'Running': state['running'].get(identifier, True),
-        'ExitCode': 143 if identifier in (old_web, candidate_web) and not state['running'].get(identifier, True) else 0,
+        'Status': 'running' if state['running'].get(identifier, True) else 'exited',
+        'Dead': False, 'Paused': False, 'Restarting': False,
+        'ExitCode': 143 if service == 'web' and not state['running'].get(identifier, True) else 0,
         'OOMKilled': False, 'Error': ''}, 'Image': image_for(identifier), 'RestartCount': 0,
+        'HostConfig': {'RestartPolicy': {'Name': 'unless-stopped', 'MaximumRetryCount': 0}},
         'Config': {'Labels': {'org.opencontainers.image.revision': sha if candidate else 'd' * 40,
             'com.docker.compose.project': project, 'com.docker.compose.service': service},
             'Env': ['SOTTO_RELEASE_SHA=' + (sha if candidate else 'd' * 40),
