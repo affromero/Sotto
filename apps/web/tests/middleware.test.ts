@@ -10,6 +10,7 @@ import {
 } from 'thesidedoor-core/access';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import sitemap from '@/app/sitemap';
 import { PrismaClient, type Prisma } from '@/generated/prisma/client';
 import { SottoAccessStore } from '@/lib/sidedoor/access/core/access-store';
 import { selectSottoProfile } from '@/lib/sidedoor/access/core/profiles';
@@ -189,6 +190,15 @@ describe('public proxy routes without a database', () => {
       }
     }
   );
+  it('allows anonymous showcase visitors through to every sitemap page', async () => {
+    vi.stubEnv('SELF_HOSTED', 'false');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://sotto.fm');
+    for (const { url } of sitemap()) {
+      const response = await proxy(request(new URL(url).pathname));
+      expect(response.headers.get('x-middleware-next'), url).toBe('1');
+    }
+  });
+
   it('keeps the managed showcase available when shared state is unavailable', async () => {
     vi.stubEnv('SELF_HOSTED', 'false');
     expect((await proxy(request('/privacy'))).headers.get('x-middleware-next')).toBe('1');

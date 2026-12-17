@@ -6,18 +6,7 @@ export const revalidate = 3600;
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = getAppBaseUrl();
 
-  return [
-    '',
-    '/about',
-    '/download',
-    '/join',
-    '/terms',
-    '/privacy',
-    '/developers',
-    '/support',
-    '/feedback',
-    '/languages',
-  ].map((path) => ({
+  return ['', '/about', '/download', '/terms', '/privacy', '/support'].map((path) => ({
     url: `${baseUrl}${path}`,
     lastModified: new Date(),
     changeFrequency: 'weekly' as const,
