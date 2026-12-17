@@ -47,16 +47,42 @@ def _package_deps(manifest: Path) -> set[str]:
 
 
 class ImageWorkflowTests(ReceiptFixture):
-    def test_reruns_download_exact_receipts_and_preserve_attempt_artifacts(
-        self,
-    ) -> None:
+    @staticmethod
+    def workflow_jobs_json() -> str:
         result = subprocess.run([
             'node', '-e',
             'process.stdout.write(JSON.stringify(require("yaml").parse('
             'require("node:fs").readFileSync(process.argv[1], "utf8")).jobs))',
             str(ROOT / '.github/workflows/deploy.yml'),
         ], cwd=ROOT, text=True, capture_output=True, check=True)
-        jobs = json.loads(result.stdout)
+        return result.stdout
+
+    def test_production_images_and_receipts_target_native_arm64(self) -> None:
+        jobs = json.loads(self.workflow_jobs_json())
+        for role in ('worker-base', 'showcase', 'personal', 'workers'):
+            job = jobs[role]
+            self.assertEqual(job['runs-on'], 'ubuntu-24.04-arm')
+            build = next(step['with'] for step in job['steps']
+                         if step.get('uses', '').startswith('docker/build-push-action@'))
+            self.assertEqual(build['platforms'], 'linux/arm64')
+            for tag in build['tags'].splitlines():
+                self.assertTrue(tag.endswith('-arm64'), tag)
+            for key in ('cache-from', 'cache-to'):
+                self.assertIn('-arm64', build[key])
+            publish = next(step['run'] for step in job['steps']
+                           if step.get('id') == 'publish')
+            self.assertLess(publish.index('{{.Architecture}}'),
+                            publish.index('docker push'))
+            if role != 'worker-base':
+                self.assertIn('images.collect --platform linux/arm64', publish)
+        assembly = next(step['run'] for step in jobs['release-record']['steps']
+                        if 'images.metadata' in step.get('run', ''))
+        self.assertIn('--platform linux/arm64', assembly)
+
+    def test_reruns_download_exact_receipts_and_preserve_attempt_artifacts(
+        self,
+    ) -> None:
+        jobs = json.loads(self.workflow_jobs_json())
         for role in ('showcase', 'personal', 'workers'):
             job = jobs[role]
             upload = next(step for step in job['steps']
