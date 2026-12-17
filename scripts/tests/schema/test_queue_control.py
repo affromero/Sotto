@@ -42,6 +42,8 @@ class QueueTests(unittest.TestCase):
         labels = fixture['rows'][identifier]['Config']['Labels']
         labels['com.docker.compose.project'] = 'sotto-personal'
         self.enterContext(chdir(case.root))
+        Path('original.json').write_text('{"routes": []}')
+        Path('original.json').chmod(0o600)
         lock = self.control.lock
         (Path.cwd() / 'single.lock').hardlink_to(lock.path)
         lock.path = Path.cwd() / 'single.lock'
@@ -57,7 +59,9 @@ class QueueTests(unittest.TestCase):
                 self.held = True
             if args[1] == 'verify-fence' and not self.held:
                 return subprocess.CompletedProcess(args, 1, b'', b'')
-            if Path(args[0]).name == 'restore-review-edge':
+            if args[1] == 'verify-open' and self.held:
+                return subprocess.CompletedProcess(args, 1, b'', b'')
+            if args[1] == 'personal':
                 self.held = False
                 if self.lost:
                     raise subprocess.TimeoutExpired('restore', 180)
@@ -103,6 +107,28 @@ class QueueTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unresolved'):
                 operation()
         self.assertEqual(self.paused, [False, True])
+        self.held = True
+        with self.assertRaisesRegex(ValueError, 'Host guard'):
+            fence.reconcile_open()
+        self.held = False
+        self.paused[0] = True
+        with self.assertRaisesRegex(ValueError, 'Live queues'):
+            fence.reconcile_open()
+        self.assertTrue(self.paused[0])
+        self.paused[0] = False
+        fence.reconcile_open()
+        self.assertEqual(private_json(fence.marker)['phase'], 'verified')
+
+    def test_changed_original_blocks_open_reconciliation(self) -> None:
+        fence = self.fence()
+        fence.hold()
+        self.lost = True
+        with self.assertRaises(subprocess.TimeoutExpired):
+            fence.restore_original()
+        fence.original.write_text('{"routes": ["other"]}')
+        with self.assertRaisesRegex(ValueError, 'context changed'):
+            fence.reconcile_open()
+        self.assertEqual(private_json(fence.marker)['phase'], 'opening')
 
     def docker(
         self, args: list[str], *, input: bytes, **options: object,

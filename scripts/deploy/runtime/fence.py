@@ -51,10 +51,13 @@ class Fence:
         self.tools = tools
         self.pins = pins
         self.marker = root / 'single.pending.json'
+        self.original = root / 'original.json'
+        self.proxy_digest = checksum(private_json(self.original))
         self.review_digest = checksum(private_json(bound))
         self.binding = checksum({
             'project': project, 'pins': pins, 'tools': str(tools),
             'bound': str(bound), 'review': self.review_digest,
+            'proxy': self.proxy_digest,
         })
         self.queues = QueueControl(lock, bound.parent, None)
 
@@ -64,6 +67,7 @@ class Fence:
             Path.cwd() != self.marker.parent
             or os.environ['SOTTO_STACK'] != 'sotto-' + self.site
             or checksum(private_json(self.bound)) != self.review_digest
+            or checksum(private_json(self.original)) != self.proxy_digest
         ):
             raise ValueError('Deployment context changed')
 
@@ -96,6 +100,8 @@ class Fence:
     def hold(self) -> None:
         self._validate()
         review.existing_continuity(self.bound, 'single')
+        self._edge('restore-review-edge', '--check-review-pin', self.pins[0])
+        self._edge('switch-review-edge', 'verify-open', self.site)
         self._edge('check-public', '--local-only', *self.pins)
         private_file(self.marker, json.dumps({
             'binding': self.binding, 'phase': 'holding',
@@ -134,10 +140,24 @@ class Fence:
             self._advance('resuming')
             self.queues.restore(self.worker, digest)
             review.existing_continuity(self.bound, 'single')
+        else:
+            digest = self.queues.observed_digest(self.worker)
         self._check()
-        self._advance('opening')
+        self._edge('restore-review-edge', '--check-review-pin', self.pins[0])
+        self._advance('opening', openDigest=digest)
         self._edge('restore-review-edge', self.site, *self.pins[1:])
+        self.reconcile_open()
+
+    def reconcile_open(self) -> None:
+        """A lost commit response may follow live writes. Never replay it."""
+        record = self._read('opening')
+        self._edge('switch-review-edge', 'verify-open', self.site)
+        review.existing_continuity(self.bound, 'single')
+        self.queues.verify(self.worker, str(record['openDigest']))
         self._edge('check-public', *self.pins)
+        self._edge('switch-review-edge', 'verify-open', self.site)
+        if self._read('opening') != record:
+            raise ValueError('Opening evidence changed during verification')
         self._advance('verified')
 
     def archive(self) -> None:

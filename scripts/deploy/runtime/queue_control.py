@@ -81,6 +81,13 @@ class QueueControl:
     ) -> None:
         original = self._original(digest)
         self._run(worker, 'restore', original, candidate=candidate)
-        observed = self._run(worker, 'snapshot', candidate=candidate)
-        if checksum(observed) != digest:
+        self.verify(worker, digest, candidate=candidate)
+
+    def observed_digest(self, worker: str, *, candidate: bool = False) -> str:
+        return checksum(self._run(worker, 'snapshot', candidate=candidate))
+
+    def verify(
+        self, worker: str, digest: str, *, candidate: bool = False,
+    ) -> None:
+        if self.observed_digest(worker, candidate=candidate) != digest:
             raise ValueError('Live queues differ from original snapshot')
