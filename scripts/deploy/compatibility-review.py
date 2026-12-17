@@ -882,35 +882,37 @@ def schema_preparation(directory: Path) -> None:
     atomic_json(directory / 'schema-preparation.json', proof)
 
 
+def stopped_service(continuity: Mapping[str, object], old_slot: str, service: str,
+                    runtime: Mapping[str, str]) -> dict[str, object]:
+    identifier, image = runtime['containerId'], runtime['imageId']
+    rows = json.loads(runtime_command(['inspect', identifier]))
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise ValueError('Unique stopped runtime required')
+    row = rows[0]
+    project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
+    config, host, state = row.get('Config'), row.get('HostConfig'), row.get('State')
+    labels = config.get('Labels') if isinstance(config, dict) else None
+    check_owner(labels, continuity['previousReleaseSha'], project, service)
+    policy = host.get('RestartPolicy') if isinstance(host, dict) else None
+    if policy != {'Name': 'unless-stopped', 'MaximumRetryCount': 0}:
+        raise ValueError('Stopped runtime restart policy changed')
+    if row.get('Id') != identifier or row.get('Image') != image or (
+        not isinstance(state, dict) or state.get('Status') != 'exited'
+        or state.get('Error') != '' or type(state.get('ExitCode')) is not int
+        or any(state.get(key) is not False for key in
+               ('Dead', 'Paused', 'Restarting', 'Running', 'OOMKilled'))
+        or state.get('ExitCode') not in ((0, 143) if service == 'web' else (0,))
+    ):
+        raise ValueError('Graceful captured runtime settlement required')
+    if service_ids(project, service):
+        raise ValueError('A replacement previous service remains running')
+    return {'containerId': identifier, 'imageId': image, 'exitCode': state['ExitCode']}
+
+
 def stopped_continuity(bound: Path, old_slot: str) -> dict[str, object]:
     continuity = bound_continuity(bound)
-    proof: dict[str, object] = {}
-    for service, runtime in previous_runtimes(continuity).items():
-        identifier, image = runtime['containerId'], runtime['imageId']
-        rows = json.loads(runtime_command(['inspect', identifier]))
-        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
-            raise ValueError('Unique stopped runtime required')
-        row = rows[0]
-        project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
-        config, host, state = row.get('Config'), row.get('HostConfig'), row.get('State')
-        labels = config.get('Labels') if isinstance(config, dict) else None
-        check_owner(labels, continuity['previousReleaseSha'], project, service)
-        policy = host.get('RestartPolicy') if isinstance(host, dict) else None
-        if policy != {'Name': 'unless-stopped', 'MaximumRetryCount': 0}:
-            raise ValueError('Stopped runtime restart policy changed')
-        if row.get('Id') != identifier or row.get('Image') != image or (
-            not isinstance(state, dict) or state.get('Status') != 'exited'
-            or state.get('Error') != '' or type(state.get('ExitCode')) is not int
-            or any(state.get(key) is not False for key in
-                   ('Dead', 'Paused', 'Restarting', 'Running', 'OOMKilled'))
-            or state.get('ExitCode') not in ((0, 143) if service == 'web' else (0,))
-        ):
-            raise ValueError('Graceful captured runtime settlement required')
-        if service_ids(project, service):
-            raise ValueError('A replacement previous service remains running')
-        proof[service] = {'containerId': identifier, 'imageId': image,
-                          'exitCode': state['ExitCode']}
-    return proof
+    return {s: stopped_service(continuity, old_slot, s, r)
+            for s, r in previous_runtimes(continuity).items()}
 
 
 def main() -> int:
