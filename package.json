@@ -76,7 +76,7 @@
   },
   "dependencies": {
     "@prisma/client": "7.10.1",
-    "bullmq": "6.5.2",
+    "bullmq": "6.7.13",
     "ioredis": "6.0.0",
     "pg": "^8.23.1",
     "thesidedoor-core": "file:vendor/sidedoor-core/thesidedoor-core-0.8.1.tgz",
