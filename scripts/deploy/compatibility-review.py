@@ -442,7 +442,7 @@ def inspect_enabled_runtime(
     identifier: str, image: str, release: str, project: str, service: str,
     directory: Path | None = None,
     *, activation_mode: str = 'release-record',
-) -> None:
+) -> dict[str, object]:
     if activation_mode not in {'release-record', 'implicit-enabled'} or (
         activation_mode == 'implicit-enabled' and directory is not None
     ):
@@ -503,7 +503,7 @@ def inspect_enabled_runtime(
                 or destination in target.parents
             ):
                 raise ValueError('Implicit provider activation has a covering mount')
-        return
+        return row
     if activation != [activation_name + '=' + str(destination / 'fish.json')]:
         raise ValueError('Unique release-bound provider authority required')
     selected = [mount for mount in mounts if isinstance(mount, dict)
@@ -516,6 +516,7 @@ def inspect_enabled_runtime(
     if not source.is_absolute() or (directory is not None and source != directory):
         raise ValueError('Runtime provider activation directory changed')
     enabled_activation(source, release)
+    return row
 
 
 def runtime_project(stack: str, layout: str, service: str) -> str:
@@ -548,20 +549,23 @@ def existing_continuity(bound: Path, old_slot: str) -> None:
         )
 
 
+def service_ids(project: str, service: str) -> list[str]:
+    return runtime_command(['ps', '-q', '--no-trunc', '--filter',
+        'label=com.docker.compose.project=' + project, '--filter',
+        'label=com.docker.compose.service=' + service]).decode().split()
+
+
 def candidate_continuity(directory: Path, slot: str) -> None:
     stack, release = os.environ['SOTTO_STACK'], os.environ['SOTTO_RELEASE_SHA']
     enabled_activation(directory, release)
     for service in ['web', *sorted(WORKERS)]:
         project = runtime_project(stack, slot, service)
-        identifiers = runtime_command([
-            'ps', '-q', '--no-trunc', '--filter', 'label=com.docker.compose.project=' + project,
-            '--filter', 'label=com.docker.compose.service=' + service,
-        ]).decode().split()
-        if len(identifiers) != 1 or not re.fullmatch(r'[a-f0-9]{64}', identifiers[0]):
+        ids = service_ids(project, service)
+        if len(ids) != 1 or not re.fullmatch(r'[a-f0-9]{64}', ids[0]):
             raise ValueError('Unique candidate service required')
         reference = os.environ['SOTTO_WEB_IMAGE_REF' if service == 'web' else 'SOTTO_WORKERS_IMAGE_REF']
         image = runtime_command(['image', 'inspect', '--format', '{{.Id}}', reference]).decode().strip()
-        inspect_enabled_runtime(identifiers[0], image, release, project, service, directory)
+        inspect_enabled_runtime(ids[0], image, release, project, service, directory)
 
 
 def overlap_continuity(bound: Path, directory: Path, old_slot: str, slot: str) -> None:
@@ -878,40 +882,37 @@ def schema_preparation(directory: Path) -> None:
     atomic_json(directory / 'schema-preparation.json', proof)
 
 
+def stopped_service(continuity: Mapping[str, object], old_slot: str, service: str,
+                    runtime: Mapping[str, str]) -> dict[str, object]:
+    identifier, image = runtime['containerId'], runtime['imageId']
+    rows = json.loads(runtime_command(['inspect', identifier]))
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise ValueError('Unique stopped runtime required')
+    row = rows[0]
+    project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
+    config, host, state = row.get('Config'), row.get('HostConfig'), row.get('State')
+    labels = config.get('Labels') if isinstance(config, dict) else None
+    check_owner(labels, continuity['previousReleaseSha'], project, service)
+    policy = host.get('RestartPolicy') if isinstance(host, dict) else None
+    if policy != {'Name': 'unless-stopped', 'MaximumRetryCount': 0}:
+        raise ValueError('Stopped runtime restart policy changed')
+    if row.get('Id') != identifier or row.get('Image') != image or (
+        not isinstance(state, dict) or state.get('Status') != 'exited'
+        or state.get('Error') != '' or type(state.get('ExitCode')) is not int
+        or any(state.get(key) is not False for key in
+               ('Dead', 'Paused', 'Restarting', 'Running', 'OOMKilled'))
+        or state.get('ExitCode') not in ((0, 143) if service == 'web' else (0,))
+    ):
+        raise ValueError('Graceful captured runtime settlement required')
+    if service_ids(project, service):
+        raise ValueError('A replacement previous service remains running')
+    return {'containerId': identifier, 'imageId': image, 'exitCode': state['ExitCode']}
+
+
 def stopped_continuity(bound: Path, old_slot: str) -> dict[str, object]:
     continuity = bound_continuity(bound)
-    proof: dict[str, object] = {}
-    for service, runtime in previous_runtimes(continuity).items():
-        identifier, image = runtime['containerId'], runtime['imageId']
-        rows = json.loads(runtime_command(['inspect', identifier]))
-        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
-            raise ValueError('Unique stopped runtime required')
-        row = rows[0]
-        project = runtime_project(os.environ['SOTTO_STACK'], old_slot, service)
-        config, host, state = row.get('Config'), row.get('HostConfig'), row.get('State')
-        labels = config.get('Labels') if isinstance(config, dict) else None
-        check_owner(labels, continuity['previousReleaseSha'], project, service)
-        policy = host.get('RestartPolicy') if isinstance(host, dict) else None
-        if policy != {'Name': 'unless-stopped', 'MaximumRetryCount': 0}:
-            raise ValueError('Stopped runtime restart policy changed')
-        if row.get('Id') != identifier or row.get('Image') != image or (
-            not isinstance(state, dict) or state.get('Status') != 'exited'
-            or state.get('Error') != '' or type(state.get('ExitCode')) is not int
-            or any(state.get(key) is not False for key in
-                   ('Dead', 'Paused', 'Restarting', 'Running', 'OOMKilled'))
-            or state.get('ExitCode') not in ((0, 143) if service == 'web' else (0,))
-        ):
-            raise ValueError('Graceful captured runtime settlement required')
-        running = runtime_command([
-            'ps', '-q', '--no-trunc', '--filter',
-            'label=com.docker.compose.project=' + project,
-            '--filter', 'label=com.docker.compose.service=' + service,
-        ])
-        if running.strip():
-            raise ValueError('A replacement previous service remains running')
-        proof[service] = {'containerId': identifier, 'imageId': image,
-                          'exitCode': state['ExitCode']}
-    return proof
+    return {s: stopped_service(continuity, old_slot, s, r)
+            for s, r in previous_runtimes(continuity).items()}
 
 
 def main() -> int:
