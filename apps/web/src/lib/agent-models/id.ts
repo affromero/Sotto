@@ -106,17 +106,3 @@ export function getAgentProviderForModelId(modelId: string): AgentProviderId | n
   if (parsed.provider === 'claude-code' && !parsed.model) return null;
   return parsed.provider;
 }
-
-export function getAgentModelDisplayName(modelId: string, short = false): string | null {
-  const parsed = parseAgentModelId(modelId);
-  if (!parsed) return null;
-  const providerLabel =
-    parsed.provider === 'claude-code'
-      ? 'Claude Code'
-      : parsed.provider === 'codex'
-        ? 'Codex'
-        : 'Antigravity';
-  const modelLabel = parsed.model ? titleAgentModel(parsed.model) : 'Configured default';
-  const base = short ? modelLabel : `${providerLabel} ${modelLabel}`;
-  return parsed.effort ? `${base} (${parsed.effort} effort)` : base;
-}

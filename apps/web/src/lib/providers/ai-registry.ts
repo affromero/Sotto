@@ -1,6 +1,6 @@
 import { aiCredentialForm } from '@/lib/providers/shared/credential-fields';
 import { modelPresets, type ModelPreset } from 'thesidedoor-core/ai/catalog';
-import { getAgentModelDisplayName, getAgentProviderForModelId } from '../agent-models/id';
+import { getAgentProviderForModelId } from '../agent-models/id';
 
 export type AiProviderId =
   | 'meta'
@@ -313,20 +313,6 @@ export function structuredOutputInstructions(provider: string, schema: Record<st
   if (isValidAiProviderId(provider) && AI_PROVIDERS[provider].capabilities?.nativeJsonSchema)
     return 'Use the supplied structured output schema.';
   return `Required output JSON Schema:\n\n\`\`\`json\n${JSON.stringify(schema)}\n\`\`\``;
-}
-
-/**
- * Get the display name for a model ID (e.g. 'claude-sonnet-4-6' → 'Claude Sonnet 4.6').
- * Returns the raw ID if no match is found.
- */
-export function getAiModelDisplayName(modelId: string): string {
-  const agentLabel = getAgentModelDisplayName(modelId);
-  if (agentLabel) return agentLabel;
-  for (const provider of Object.values(AI_PROVIDERS)) {
-    const model = provider.models.find((m) => m.id === modelId);
-    if (model) return model.displayName;
-  }
-  return modelId;
 }
 
 // ---------------------------------------------------------------------------
