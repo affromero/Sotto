@@ -77,27 +77,27 @@
   "dependencies": {
     "@prisma/client": "7.10.1",
     "bullmq": "6.7.13",
-    "ioredis": "6.0.0",
+    "ioredis": "6.1.1",
     "pg": "^8.23.1",
     "thesidedoor-core": "file:vendor/sidedoor-core/thesidedoor-core-0.8.1.tgz",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "^1.66.0",
     "braces": "file:vendor/braces",
     "esbuild": "0.28.2",
-    "eslint": "10.16.0",
-    "knip": "6.44.0",
-    "lint-staged": "^17.6.0",
-    "postcss": "^8.5.32",
-    "prettier": "^3.9.10",
+    "eslint": "10.17.0",
+    "knip": "6.55.0",
+    "lint-staged": "^17.7.0",
+    "postcss": "^8.5.35",
+    "prettier": "^3.10.2",
     "prisma": "7.10.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "sort-package-json": "^4.1.0",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   },
   "optionalDependencies": {
-    "@next/swc-darwin-arm64": "^16.4.5"
+    "@next/swc-darwin-arm64": "^16.5.1"
   },
   "engines": {
     "node": ">=24 <25"
