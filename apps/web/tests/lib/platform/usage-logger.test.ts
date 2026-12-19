@@ -225,7 +225,7 @@ suite('usage persistence in PostgreSQL', () => {
     expect(await database.apiUsageLog.count({ where: { category } })).toBe(0);
   });
 
-  it('retains explicit costs and computes known API token estimates', async () => {
+  it('keeps reported costs and leaves token-only costs unknown even for known models', async () => {
     await logUsage({
       service: 'openai',
       model: 'gpt-5-nano',
@@ -234,19 +234,25 @@ suite('usage persistence in PostgreSQL', () => {
       outputTokens: 200000,
     });
     await logUsage({ service: 'moderation', category: 'free', totalCost: 0 });
-    expect(
-      (await database.apiUsageLog.findFirst({ where: { category: 'known' } }))?.totalCost
-    ).toBeCloseTo(0.105);
+    await logUsage({ service: 'openai', category: 'charged', totalCost: 0.25 });
+    expect(await database.apiUsageLog.findFirst({ where: { category: 'charged' } })).toMatchObject({
+      totalCost: 0.25,
+    });
     expect((await database.apiUsageLog.findFirst({ where: { category: 'free' } }))?.totalCost).toBe(
       0
     );
     const known = await database.apiUsageLog.findFirst({ where: { category: 'known' } });
     const metadata = known!.metadata as Record<string, unknown>;
-    expect(known!.modelId).toBe('gpt-5-nano');
+    expect(known).toMatchObject({
+      modelId: 'gpt-5-nano',
+      inputTokens: 500000,
+      outputTokens: 200000,
+      totalCost: null,
+    });
     expect(metricEventSchema.parse(metadata.sidedoorMetric)).toMatchObject({
       provider: 'openai',
       model: 'gpt-5-nano',
-      estimatedCost: known!.totalCost,
+      estimatedCost: null,
     });
     expect(metadata).not.toHaveProperty('agentModelSelection');
   });
