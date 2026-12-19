@@ -227,22 +227,6 @@ export async function resolveSottoInstanceStorageCredentialRevision(
   return credential;
 }
 
-/** Resolve another instance-owned service credential without profile sharing. */
-export async function resolveSottoInstanceCredential(
-  database: Prisma.TransactionClient,
-  scope: Extract<CredentialScope, 'pricing'>,
-  provider: string
-) {
-  const storage = await sottoCredentialStorage(database, scope, provider);
-  const owner = {
-    subjectId: storage.instance.subjectId,
-    generation: storage.instance.generation,
-  };
-  const head = await storage.owned.head({ ...storage.slot, owner });
-  if (!head.credential || head.credential.availability !== 'enabled') return null;
-  return storage.owned.resolve({ ...storage.slot, owner }, head.credential.credentialRevision);
-}
-
 /** Replace an instance storage credential in the caller's authorized Serializable transaction. */
 export async function setSottoInstanceStorageCredential(
   database: Prisma.TransactionClient,
