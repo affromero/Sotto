@@ -24,7 +24,6 @@ interface ModelOption {
   id: string;
   displayName: string;
   tier: string;
-  price?: string;
 }
 
 interface ProviderOption {
@@ -251,7 +250,6 @@ function TaskSection({ title, icon, testType, lede, state }: TaskSectionProps) {
           id: '',
           displayName: `Use the configured ${providerData.displayName} model`,
           tier: '',
-          price: undefined,
         },
       ];
     }
@@ -310,7 +308,6 @@ function TaskSection({ title, icon, testType, lede, state }: TaskSectionProps) {
                 id: '',
                 displayName: `${p.displayName} (configured)`,
                 tier: '',
-                price: undefined,
               },
               key: toKey(p.id, '', compositeIds),
             },
@@ -401,7 +398,6 @@ function TaskSection({ title, icon, testType, lede, state }: TaskSectionProps) {
                   {model.displayName}
                   {model.tier ? <span className={tierClass(model.tier)}>{model.tier}</span> : null}
                 </div>
-                {model.price && <div className={shell.mcPrice}>{model.price}</div>}
                 <span className={shell.mcCheck} aria-hidden="true">
                   <Glyph name="check" size={14} />
                 </span>

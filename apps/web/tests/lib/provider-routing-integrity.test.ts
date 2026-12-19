@@ -288,26 +288,3 @@ describe('provider-display.ts stays in sync with ai-registry.ts', () => {
     expect(missing, `AI_MODEL_DISPLAY is missing entries for: ${missing.join(', ')}`).toEqual([]);
   });
 });
-
-// ── Test 6: Pricing derivation sanity ──────────────────────────
-
-import { getAllAiProviderMeta } from '@/lib/providers/ai-registry';
-import { getAiPricing } from '@/lib/pricing';
-
-describe('pricing coverage', () => {
-  it('every registry model with pricing has a matching entry in getAiPricing()', () => {
-    for (const provider of getAllAiProviderMeta()) {
-      for (const model of provider.models) {
-        if (model.pricing) {
-          const pricing = getAiPricing(model.id);
-          expect(pricing?.inputPerMTok, `${model.id} inputPerMTok mismatch`).toBe(
-            model.pricing.inputPerMTok
-          );
-          expect(pricing?.outputPerMTok, `${model.id} outputPerMTok mismatch`).toBe(
-            model.pricing.outputPerMTok
-          );
-        }
-      }
-    }
-  });
-});

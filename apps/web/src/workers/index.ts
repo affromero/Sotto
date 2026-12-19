@@ -1,14 +1,5 @@
-import {
-  createWorker,
-  pricingFetchQueue,
-  JobType,
-  withDispatchQueue,
-  ALL_QUEUE_NAMES,
-  createQueue,
-  admitDurableJob,
-} from '@/lib/queue';
+import { createWorker, withDispatchQueue, ALL_QUEUE_NAMES, createQueue } from '@/lib/queue';
 import { prismaUnfiltered as prisma } from '@/lib/prisma';
-import { sottoStorageInstance } from '@/lib/sidedoor/access/state/store';
 import { startSottoJobReconciliation } from '@/lib/sidedoor/jobs/core/job-reconciliation';
 import { sottoJobFailureCode } from '@/lib/sidedoor/jobs/core/job-contracts';
 import { logger } from '@/lib/logger';
@@ -37,7 +28,6 @@ import { processEpisodeStatus } from '@/workers/durable/status/episode-status.wo
 import { processSpeakingGrading } from '@/workers/speaking-grading.worker';
 import { processWorksheetPdf } from '@/workers/worksheet-pdf.worker';
 import { processPencilHomework } from '@/workers/pencil/pencil-homework.worker';
-import { startPricingRefreshInterval } from '@/lib/pricing';
 import { expirePlayAdmissions } from '@/lib/play/storage/maintenance';
 import { processMaterialFinalization } from '@/lib/course-materials/uploads/finalization';
 import { processMaterialExtraction } from '@/lib/course-materials/extraction/processing';
@@ -204,21 +194,6 @@ function scheduleRecurring(label: string, delay: () => number, operation: () => 
   void run();
 }
 
-async function admitScheduled(queue: typeof pricingFetchQueue, type: JobType, jobId: string) {
-  await admitDurableJob(
-    queue,
-    type,
-    {},
-    {
-      jobId,
-      authorize: async (database) => {
-        await sottoStorageInstance(database).read();
-      },
-      mutate: async () => {},
-    }
-  );
-}
-
 if (WORKER_PROFILE === 'all' || WORKER_PROFILE === 'light') {
   const day = 24 * 60 * 60 * 1000;
   if (shouldRun('play-maintenance'))
@@ -237,19 +212,6 @@ if (WORKER_PROFILE === 'all' || WORKER_PROFILE === 'light') {
         await scheduleAllCredentialValidations();
       }
     );
-
-  if (shouldRun('pricing-fetch'))
-    scheduleRecurring(
-      'Pricing fetch scheduling',
-      () => day,
-      async () => {
-        const bucket = new Date().toISOString().slice(0, 10);
-        await admitScheduled(pricingFetchQueue, JobType.FETCH_PRICING, `pricing-fetch:${bucket}`);
-      }
-    );
-
-  // Start in-memory pricing refresh interval (picks up DB changes every 5 min)
-  startPricingRefreshInterval();
 } // end WORKER_PROFILE === 'all' || 'light'
 
 logger.info(`${workers.length} workers started`, { profile: WORKER_PROFILE });

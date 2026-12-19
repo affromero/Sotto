@@ -116,7 +116,7 @@ export const QUEUE_METADATA: Record<string, QueueMeta> = {
     stage: 'Platform Ops',
   },
   'pricing-fetch': {
-    description: 'Fetches AI model pricing from provider pages and updates snapshots',
+    description: 'Drains legacy pricing jobs without fetching rates',
     stage: 'Platform Ops',
   },
   'waveform-generation': {

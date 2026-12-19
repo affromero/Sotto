@@ -82,24 +82,11 @@ export const LANGUAGE_DISPLAY: Record<string, string> = {
   ca: 'Catalan',
 };
 
-import { STATIC_PRICING } from 'pricetoken';
-
-// Derive OpenAI model display names from pricetoken (auto-updates with new models)
-const openaiModels = STATIC_PRICING.filter((m) => m.provider === 'openai');
-const openaiDisplay: Record<string, string> = {};
-const openaiShortDisplay: Record<string, string> = {};
-for (const m of openaiModels) {
-  openaiDisplay[m.modelId] = m.displayName;
-  // Strip "GPT-" prefix for short name (e.g. "GPT-5.4 Nano" → "5.4 Nano")
-  openaiShortDisplay[m.modelId] = m.displayName.replace(/^GPT-/, '');
-}
-
 export const AI_MODEL_DISPLAY: Record<string, string> = {
   'muse-spark-1.3': 'Muse Spark 1.3 (Standard)',
   'claude-haiku-4-5-20251001': 'Claude Haiku 4.5',
   'claude-sonnet-4-6': 'Claude Sonnet 4.6',
   'claude-opus-4-6': 'Claude Opus 4.6',
-  ...openaiDisplay,
   'gpt-5-nano': 'GPT-5 Nano',
   'gpt-5-mini': 'GPT-5 Mini',
   'gpt-5': 'GPT-5',
@@ -133,7 +120,6 @@ export const AI_MODEL_SHORT_DISPLAY: Record<string, string> = {
   'claude-haiku-4-5-20251001': 'Haiku 4.5',
   'claude-sonnet-4-6': 'Sonnet 4.6',
   'claude-opus-4-6': 'Opus 4.6',
-  ...openaiShortDisplay,
   'gpt-5-nano': '5 Nano',
   'gpt-5-mini': '5 Mini',
   'gpt-5': '5',

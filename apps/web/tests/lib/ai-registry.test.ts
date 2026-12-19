@@ -3,7 +3,6 @@ import { modelPresets } from 'thesidedoor-core/ai/catalog';
 import {
   getCheapestModelForProvider,
   getAiProviderMeta,
-  getAiProviderIdsWithPricing,
   isValidModelId,
   resolveAiModelAndProvider,
   getModelContextWindow,
@@ -98,25 +97,9 @@ describe('isValidModelId', () => {
   });
 });
 
-describe('getAiProviderIdsWithPricing', () => {
-  it('enriches app pricing without changing shared presets for another consumer', () => {
-    expect(getAiProviderMeta('anthropic').models[0]?.pricing).toEqual({
-      inputPerMTok: 1,
-      outputPerMTok: 5,
-    });
-    expect(modelPresets('anthropic')[0]).not.toHaveProperty('pricing');
-    expect(getAiProviderMeta('anthropic').defaultModel).toBe('claude-haiku-4-5-20251001');
-  });
-  it('returns only providers whose models have pricing data', () => {
-    const ids = getAiProviderIdsWithPricing();
-    expect(ids).toContain('anthropic');
-    expect(ids).toContain('openai');
-    expect(ids).toContain('google');
-    expect(ids).not.toContain('claude-code');
-    expect(ids).not.toContain('together');
-    expect(ids).not.toContain('deepgram');
-    expect(ids).not.toContain('assemblyai');
-  });
+it('uses the shared model presets without adding a price catalog', () => {
+  expect(getAiProviderMeta('anthropic').models).toEqual(modelPresets('anthropic'));
+  expect(getAiProviderMeta('anthropic').defaultModel).toBe('claude-haiku-4-5-20251001');
 });
 
 describe('getModelContextWindow', () => {

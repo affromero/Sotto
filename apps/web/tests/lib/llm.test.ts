@@ -472,7 +472,7 @@ describe('logUsage (usage-logger)', () => {
     mockApiUsageLogCreate.mockClear();
   });
 
-  it('computes AI cost from model pricing and persists to database', async () => {
+  it('persists token counts without estimating a price', async () => {
     const { logUsage } = await import('@/lib/usage-logger');
 
     await logUsage({
@@ -490,7 +490,7 @@ describe('logUsage (usage-logger)', () => {
         category: 'script_generation',
         inputTokens: 1000,
         outputTokens: 2000,
-        totalCost: expect.closeTo(0.033, 6),
+        totalCost: null,
       }),
     });
   });
@@ -515,25 +515,30 @@ describe('logUsage (usage-logger)', () => {
     });
   });
 
-  it('handles Haiku pricing correctly', async () => {
-    const { logUsage } = await import('@/lib/usage-logger');
-
-    await logUsage({
-      service: 'anthropic',
-      model: 'claude-haiku-4-5-20251001',
-      category: 'script_generation',
-      inputTokens: 1_000_000,
-      outputTokens: 1_000_000,
-    });
-
-    // Haiku: $1.00 input + $5.00 output = $6.00
-    expect(mockApiUsageLogCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        totalCost: expect.closeTo(6.0, 2),
-        modelId: 'claude-haiku-4-5-20251001',
-      }),
-    });
-  });
+  it.each(['codex', 'claude-code', 'agy'])(
+    'records %s subscription usage without a price',
+    async (service) => {
+      const { logUsage } = await import('@/lib/usage-logger');
+      await logUsage({
+        service,
+        model: service,
+        category: 'script_generation',
+        inputTokens: 10,
+        outputTokens: 25,
+      });
+      expect(mockApiUsageLogCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          service,
+          inputTokens: 10,
+          outputTokens: 25,
+          totalCost: null,
+          metadata: expect.objectContaining({
+            sidedoorMetric: expect.objectContaining({ estimatedCost: null }),
+          }),
+        }),
+      });
+    }
+  );
 
   it('preserves unknown cost for services without a reported cost', async () => {
     const { logUsage } = await import('@/lib/usage-logger');
