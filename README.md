@@ -445,7 +445,6 @@ See [all contributors](https://github.com/affromero/Sotto/graphs/contributors) a
 | Project                                                         | Description                                               |
 | --------------------------------------------------------------- | --------------------------------------------------------- |
 | [**Flight Finder**](https://github.com/affromero/flight-finder) | Track flight prices over time, run it yourself, BYO LLM   |
-| [**PriceToken**](https://github.com/affromero/pricetoken)       | Real-time LLM pricing API, packages, and live dashboard   |
 | [**gitpane**](https://github.com/affromero/gitpane)             | Multi-repo Git workspace dashboard for the terminal       |
 | [**kin3o**](https://github.com/affromero/kin3o)                 | AI-powered Lottie animation generator CLI                 |
 | [**Splattie**](https://github.com/affromero/splattie)           | Interactive rigged 3D Gaussian assets from a single image |

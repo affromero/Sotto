@@ -30,7 +30,7 @@ describe('agent model selectors', () => {
   it('discovers configured Codex models and effort variants from env', () => {
     const models = getAgentModelOptions('codex', {
       env: {
-        CODEX_MODELS: 'gpt-5.5,gpt-5.6',
+        CODEX_MODELS: 'gpt-5.5,gpt-5.6,custom-agent',
         CODEX_MODEL_REASONING_EFFORTS: 'high,xhigh',
         CODEX_HOME: '/tmp/sotto-missing-codex-home',
       },
@@ -47,6 +47,9 @@ describe('agent model selectors', () => {
         'codex:gpt-6-luna',
       ])
     );
+    expect(models.find((model) => model.id === 'codex:custom-agent')).toMatchObject({
+      displayName: 'Custom Agent',
+    });
     expect(models.find((model) => model.id === 'codex:gpt-6-luna')).toMatchObject({
       displayName: 'GPT-6 Luna',
       tier: 'fast',

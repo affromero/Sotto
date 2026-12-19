@@ -45,7 +45,6 @@ export enum JobType {
   PROCESS_INTERACTION = 'process_interaction',
   SEND_NOTIFICATION = 'send_notification',
   VALIDATE_KEYS = 'validate_keys',
-  FETCH_PRICING = 'fetch_pricing',
   SPEAKING_GRADING = 'speaking_grading',
   WORKSHEET_PDF = 'worksheet_pdf',
 }
@@ -579,7 +578,6 @@ export const segmentRegenerationQueue = createQueueReference('segment-regenerati
 export const notificationQueue = createQueueReference('notifications');
 export const pdfGenerationQueue = createQueueReference('pdf-generation');
 export const keyValidationQueue = createQueueReference('key-validation');
-export const pricingFetchQueue = createQueueReference('pricing-fetch');
 export const materialFinalizationQueue = createQueueReference('material-finalization');
 export const materialExtractionQueue = createQueueReference('material-extraction');
 export const materialOptimizationQueue = createQueueReference('material-optimization');

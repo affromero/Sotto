@@ -100,12 +100,6 @@
   color: var(--ink-soft);
   margin-top: 5px;
 }
-.mcPrice {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--ink-mute);
-  margin-top: 9px;
-}
 .mcCheck {
   position: absolute;
   top: 12px;

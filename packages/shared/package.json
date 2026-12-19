@@ -14,7 +14,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "pricetoken": "^0.13.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {

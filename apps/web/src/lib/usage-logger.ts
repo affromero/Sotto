@@ -1,19 +1,11 @@
-/**
- * Unified API usage logger — single entry point for all provider cost tracking.
- * Replaces the old logApiUsage() from claude.ts with proper model-aware cost computation.
- */
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from './prisma';
-import { getAiCost } from './pricing';
 import { logger } from './logger';
-import { getAiProviderIdsWithPricing } from './providers/ai-registry';
 import { knownTokenSum } from 'thesidedoor-core/ai/usage';
 import { metricEventSchema } from 'thesidedoor-core/observability';
 import { randomUUID } from 'node:crypto';
 import { currentClassPreparationId } from './classes/preparation/usage';
 import { formatAgentModelId, parseAgentModelId } from './agent-models/id';
-
-const AI_SERVICES: Set<string> = new Set(getAiProviderIdsWithPricing());
 
 export async function logUsage(params: {
   service: string;
@@ -33,18 +25,8 @@ export async function logUsage(params: {
   }
   if (params.totalCost != null && (!Number.isFinite(params.totalCost) || params.totalCost < 0))
     throw new Error('Usage cost must be finite and nonnegative or unknown');
-  let totalCost = params.totalCost;
-
-  if (
-    totalCost === undefined &&
-    params.service !== 'claude-code' &&
-    params.service !== 'codex' &&
-    params.service !== 'agy' &&
-    AI_SERVICES.has(params.service) &&
-    params.model
-  ) {
-    totalCost = getAiCost(params.model, params.inputTokens, params.outputTokens);
-  }
+  // Preserve provider-reported charges. Token counts alone don't imply a bill.
+  const { totalCost } = params;
 
   try {
     const preparationId = currentClassPreparationId();

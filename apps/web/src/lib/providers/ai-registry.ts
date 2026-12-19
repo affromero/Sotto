@@ -1,49 +1,6 @@
 import { aiCredentialForm } from '@/lib/providers/shared/credential-fields';
 import { modelPresets, type ModelPreset } from 'thesidedoor-core/ai/catalog';
-/**
- * Declarative AI (LLM) provider registry: capabilities, auth config, and
- * credential fields for every supported BYOK AI provider.
- * Parallel to tts-registry.ts for TTS providers.
- *
- * Model pricing is sourced from the `pricetoken` package (static offline data)
- * rather than hardcoded — see hydratePricingFromPricetoken() below.
- */
-import { STATIC_PRICING, type ModelPricing as PricetokenModelPricing } from 'pricetoken';
-import { getAgentModelDisplayName, getAgentProviderForModelId } from '../agent-models/id';
-
-// ---------------------------------------------------------------------------
-// Pricetoken lookup — static offline pricing for 36+ models
-// ---------------------------------------------------------------------------
-
-const pricetokenByModelId = new Map<string, PricetokenModelPricing>();
-for (const entry of STATIC_PRICING) {
-  pricetokenByModelId.set(entry.modelId, entry);
-}
-
-/**
- * Look up pricing metadata from pricetoken's static catalog.
- * Use this for pricing/admin display — NOT for model selection or routing.
- * Returns null if the model is not in pricetoken's catalog.
- */
-export function getPricetokenModelInfo(modelId: string): {
-  displayName: string;
-  provider: string;
-  inputPerMTok: number;
-  outputPerMTok: number;
-  contextWindow: number | null;
-  maxOutputTokens: number | null;
-} | null {
-  const entry = pricetokenByModelId.get(modelId);
-  if (!entry) return null;
-  return {
-    displayName: entry.displayName,
-    provider: entry.provider,
-    inputPerMTok: entry.inputPerMTok,
-    outputPerMTok: entry.outputPerMTok,
-    contextWindow: entry.contextWindow,
-    maxOutputTokens: entry.maxOutputTokens,
-  };
-}
+import { getAgentProviderForModelId } from '../agent-models/id';
 
 export type AiProviderId =
   | 'meta'
@@ -321,24 +278,6 @@ const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Hydrate pricing from pricetoken — runs once at module load
-// ---------------------------------------------------------------------------
-
-for (const provider of Object.values(AI_PROVIDERS)) {
-  for (const model of provider.models) {
-    const pt = pricetokenByModelId.get(model.id);
-    if (pt) {
-      model.pricing = { inputPerMTok: pt.inputPerMTok, outputPerMTok: pt.outputPerMTok };
-    }
-  }
-}
-// gemini-3.1-flash-lite-preview is not in pricetoken's catalog (preview model)
-const flashLite = AI_PROVIDERS.google.models.find((m) => m.id === 'gemini-3.1-flash-lite-preview');
-if (flashLite && !flashLite.pricing) {
-  flashLite.pricing = { inputPerMTok: 0.25, outputPerMTok: 1.5 };
-}
-
 /**
  * Return the cheapest (fast-tier) model ID for a provider.
  * Falls back to the first model if no fast tier exists, or null if the provider
@@ -366,10 +305,6 @@ export function getAiProviderIds(): AiProviderId[] {
   return Object.keys(AI_PROVIDERS) as AiProviderId[];
 }
 
-export function getAiProviderIdsWithPricing(): AiProviderId[] {
-  return getAiProviderIds().filter((id) => AI_PROVIDERS[id].models.some((m) => m.pricing));
-}
-
 export function isValidAiProviderId(id: string): id is AiProviderId {
   return Object.hasOwn(AI_PROVIDERS, id);
 }
@@ -378,20 +313,6 @@ export function structuredOutputInstructions(provider: string, schema: Record<st
   if (isValidAiProviderId(provider) && AI_PROVIDERS[provider].capabilities?.nativeJsonSchema)
     return 'Use the supplied structured output schema.';
   return `Required output JSON Schema:\n\n\`\`\`json\n${JSON.stringify(schema)}\n\`\`\``;
-}
-
-/**
- * Get the display name for a model ID (e.g. 'claude-sonnet-4-6' → 'Claude Sonnet 4.6').
- * Returns the raw ID if no match is found.
- */
-export function getAiModelDisplayName(modelId: string): string {
-  const agentLabel = getAgentModelDisplayName(modelId);
-  if (agentLabel) return agentLabel;
-  for (const provider of Object.values(AI_PROVIDERS)) {
-    const model = provider.models.find((m) => m.id === modelId);
-    if (model) return model.displayName;
-  }
-  return modelId;
 }
 
 // ---------------------------------------------------------------------------

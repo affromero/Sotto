@@ -132,9 +132,6 @@ export default async function AdminProvidersPage() {
         id: m.id,
         displayName: m.displayName,
         tier: m.tier,
-        price: m.pricing
-          ? `$${m.pricing.inputPerMTok}/$${m.pricing.outputPerMTok} per MTok`
-          : undefined,
       })),
     }));
 
