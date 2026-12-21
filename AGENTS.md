@@ -17,8 +17,10 @@
 - Keep the issue and PR consistent with the final scope and validation results.
   Follow the session's authorization rules for publishing or editing them.
   An inspection-only request does not authorize creating an issue or PR.
-- Record the author's actual review-assistance preference. Do not infer consent
-  to AI-assisted follow-up work or merging.
+- Honor the author's review preferences and scope limits. A blank or missing
+  choice means no preference. Maintainers may make follow-up changes within
+  the PR's scope, including with AI agents, without asking first. Clarify
+  conflicting instructions before editing. Decide merge readiness separately.
 
 ## What Is Sotto?
 
