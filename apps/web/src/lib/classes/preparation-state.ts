@@ -10,6 +10,9 @@ import {
   preparationReviewModeSchema,
 } from './preparation/review-policy';
 
+// Allow contention on class writes without extending admission or heartbeat transactions.
+export const CLASS_PREPARATION_WRITE_TIMEOUT_MS = 10_000;
+
 // Version 8 keeps the admission decision in the existing durable identity, so
 // older web instances can read the strict preparation record during cutover.
 export function newClassPreparationId(initialA1Class: boolean): string {

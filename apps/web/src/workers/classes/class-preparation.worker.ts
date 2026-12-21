@@ -29,6 +29,7 @@ import {
 } from '@/lib/classes/preparation';
 import {
   classPreparationInitialA1,
+  CLASS_PREPARATION_WRITE_TIMEOUT_MS,
   PreparationConflictError,
   startPreparation,
 } from '@/lib/classes/preparation-state';
@@ -378,7 +379,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
                     });
                     await sottoJobOutbox(database).complete(operationId, work.fingerprint);
                   },
-                  { signal }
+                  { signal, timeoutMs: CLASS_PREPARATION_WRITE_TIMEOUT_MS }
                 ),
             }
           );
@@ -462,7 +463,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
                   });
                   await sottoJobOutbox(database).complete(operationId, work.fingerprint);
                 },
-                { signal }
+                { signal, timeoutMs: CLASS_PREPARATION_WRITE_TIMEOUT_MS }
               ),
           }
         );

@@ -29,6 +29,7 @@ const prismaCodes = [
   'P2010',
   'P2024',
   'P2025',
+  'P2028',
   'P2034',
 ] as const;
 

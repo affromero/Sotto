@@ -2,7 +2,6 @@ import { retrySerializableTransaction } from 'thesidedoor-core/storage/sql';
 import type { Prisma, PrismaClient } from '@/generated/prisma/client';
 
 const DEFAULT_TRANSACTION_MAX_WAIT_MS = 10_000;
-const DEFAULT_TRANSACTION_TIMEOUT_MS = 30_000;
 
 /** Retry only complete database transactions. External effects belong after commit. */
 export function sottoTransaction<Result>(
@@ -21,13 +20,12 @@ export function sottoTransaction<Result>(
   )
     throw new Error('Transaction maxWait must be a positive integer');
   const maxWait = options.maxWaitMs ?? DEFAULT_TRANSACTION_MAX_WAIT_MS;
-  const timeout = options.timeoutMs ?? DEFAULT_TRANSACTION_TIMEOUT_MS;
   return retrySerializableTransaction(
     () =>
       database.$transaction(operation, {
         isolationLevel: 'Serializable',
         maxWait,
-        timeout,
+        ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
       }),
     { signal: options.signal }
   );
