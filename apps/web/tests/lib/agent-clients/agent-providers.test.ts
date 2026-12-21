@@ -153,7 +153,7 @@ describe('CLI agent providers', () => {
     );
   });
 
-  it('injects jsonSchema instructions and unwraps fenced JSON in ClaudeCodeProvider', async () => {
+  it('forwards the schema and unwraps one complete Claude JSON fence', async () => {
     const { ClaudeCodeProvider } = await import('@/lib/providers/claude-code');
     const jsonSchema = {
       name: 'finding_wrapper',
@@ -164,7 +164,7 @@ describe('CLI agent providers', () => {
       },
     };
     executeClaudeCode.mockResolvedValueOnce({
-      content: 'Here is the result:\n```json\n{"finding":{"ok":true}}\n```',
+      content: '```json\n{"finding":{"ok":true}}\n```',
       inputTokens: 10,
       outputTokens: 5,
     });
@@ -174,9 +174,9 @@ describe('CLI agent providers', () => {
       { jsonSchema }
     );
     expect(executeClaudeCode).toHaveBeenCalledWith(
-      expect.stringContaining(JSON.stringify(jsonSchema.schema)),
+      'Grade response',
       'Answer text',
-      expect.any(Object)
+      expect.objectContaining({ jsonSchema })
     );
     expect(result.content).toBe('{"finding":{"ok":true}}');
   });
@@ -205,8 +205,32 @@ describe('CLI agent providers', () => {
     expect(executeAgy).toHaveBeenCalledWith(
       expect.stringContaining(JSON.stringify(jsonSchema.schema)),
       'Answer text',
-      expect.any(Object)
+      expect.objectContaining({ jsonSchema })
     );
     expect(result.content).toBe('{"finding":{"ok":true}}');
+  });
+
+  it.each([
+    'I cannot grade this. Example: {"finding":{"ok":true}}',
+    'Here is the review.\n```json\n{"items":[]}\n```',
+    '{"items":[]} incomplete',
+    '```json\n{"items":[]}',
+    '"a string containing {braces}"',
+    '[{"nested":true}]',
+  ])('preserves the complete structured response for validation: %s', async (content) => {
+    const { ClaudeCodeProvider } = await import('@/lib/providers/claude-code');
+    const { AgyProvider } = await import('@/lib/providers/agents/agy');
+    executeClaudeCode.mockResolvedValueOnce({ content });
+    executeAgy.mockResolvedValueOnce({ content });
+    for (const provider of [new ClaudeCodeProvider(), new AgyProvider()]) {
+      const result = await provider.generateResponse(
+        'Review',
+        [{ role: 'user', content: 'Answer' }],
+        {
+          jsonSchema: { name: 'review', schema: { type: 'object' } },
+        }
+      );
+      expect(result.content).toBe(content);
+    }
   });
 });

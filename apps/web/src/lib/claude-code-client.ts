@@ -25,7 +25,8 @@ import {
 } from './agent-credentials';
 import { getClaudeSharedCredentialsPath } from './agent-credentials/claude-shared';
 export { resetClaudeRuntimeForTests } from './agent-credentials/claude-shared';
-import type { ImageContentPart } from './providers/ai';
+import type { AIOptions, ImageContentPart } from './providers/ai';
+import { appendJsonSchemaInstructions } from './agent-messages';
 import {
   streamIsolatedClaude,
   IsolatedCleanupError,
@@ -154,6 +155,7 @@ interface ClaudeCodeResponse extends TokenUsage {
 }
 
 interface ClaudeCodeOptions {
+  jsonSchema?: AIOptions['jsonSchema'];
   isolated?: IsolatedClaudeExecution;
   signal?: AbortSignal;
   onUsage?: (usage: TokenUsage) => void;
@@ -200,6 +202,7 @@ function buildArgs(
   ];
   if (opts?.effort) args.push('--effort', opts.effort);
   if (systemPrompt) args.push('--system-prompt', systemPrompt);
+  if (opts?.jsonSchema) args.push('--json-schema', JSON.stringify(opts.jsonSchema.schema));
   if (opts?.useWebSearch) {
     args.push('--allowedTools', 'WebSearch,WebFetch');
   }
@@ -349,7 +352,8 @@ async function* streamClaudeRaw(
       for await (const event of bridge.streamExec(
         {
           provider: 'claude-code',
-          systemPrompt,
+          // The host bridge does not pass Claude's native schema flag.
+          systemPrompt: appendJsonSchemaInstructions(systemPrompt, opts.jsonSchema),
           prompt,
           model: selection.model,
           ...(effort ? { effort } : {}),

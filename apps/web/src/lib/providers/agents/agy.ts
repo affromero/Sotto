@@ -47,6 +47,7 @@ export class AgyProvider implements AIProvider {
     const { executeAgy } = await import('../../agents/agy-client');
     const effectiveSystem = appendJsonSchemaInstructions(system, opts?.jsonSchema);
     const result = await executeAgy(effectiveSystem, serializeMessages(textMessages), {
+      jsonSchema: opts?.jsonSchema,
       signal: opts?.signal,
       onUsage: opts?.onUsage,
       model: opts?.model,
@@ -55,9 +56,7 @@ export class AgyProvider implements AIProvider {
       ...(images.length ? { images } : {}),
       ...(opts?.isolated ? { isolated: opts.isolated } : {}),
     });
-    return opts?.jsonSchema
-      ? { ...result, content: unwrapJsonResponse(result.content) }
-      : result;
+    return opts?.jsonSchema ? { ...result, content: unwrapJsonResponse(result.content) } : result;
   }
 
   streamResponse(
@@ -75,15 +74,20 @@ export class AgyProvider implements AIProvider {
         const images = imagesOf(messages);
         const { streamAgy, isAgyCleanupError } = await import('../../agents/agy-client');
         cleanupError = isAgyCleanupError;
-        yield* streamAgy(system, serializeMessages(textMessages), {
-          signal,
-          onUsage: opts?.onUsage,
-          model: opts?.model,
-          useWebSearch: opts?.useWebSearch,
-          ...(opts?.maxOutputBytes === undefined ? {} : { maxOutputBytes: opts.maxOutputBytes }),
-          ...(images.length ? { images } : {}),
-          ...(opts?.isolated ? { isolated: opts.isolated } : {}),
-        });
+        yield* streamAgy(
+          appendJsonSchemaInstructions(system, opts?.jsonSchema),
+          serializeMessages(textMessages),
+          {
+            jsonSchema: opts?.jsonSchema,
+            signal,
+            onUsage: opts?.onUsage,
+            model: opts?.model,
+            useWebSearch: opts?.useWebSearch,
+            ...(opts?.maxOutputBytes === undefined ? {} : { maxOutputBytes: opts.maxOutputBytes }),
+            ...(images.length ? { images } : {}),
+            ...(opts?.isolated ? { isolated: opts.isolated } : {}),
+          }
+        );
       },
       { signal: opts?.signal, isCleanupError: (error) => cleanupError(error) }
     );

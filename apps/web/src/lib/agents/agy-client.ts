@@ -22,6 +22,7 @@ interface AgyResponse extends TokenUsage {
 }
 
 export interface AgyOptions {
+  jsonSchema?: CliExecRequest['jsonSchema'];
   images?: ImageContentPart[];
   isolated?: import('./isolated/isolated-agent').IsolatedClaudeExecution;
   signal?: AbortSignal;
@@ -137,6 +138,7 @@ async function* runAgy(
 
   const request: CliExecRequest = {
     provider: 'agy',
+    ...(opts.jsonSchema ? { jsonSchema: opts.jsonSchema } : {}),
     systemPrompt,
     prompt,
     ...(model ? { model } : {}),

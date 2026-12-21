@@ -155,6 +155,21 @@ describe('Claude CLI execution', () => {
     expect(request.args).not.toContain('Private prompt');
   });
 
+  it('passes the requested schema as one native CLI argument', async () => {
+    const schema = { type: 'object', properties: { label: { type: 'string' } } };
+    executable(`
+      const index = process.argv.indexOf('--json-schema');
+      process.stdin.resume();
+      process.stdin.on('end', () => console.log(JSON.stringify({
+        type: 'result', subtype: 'success', result: process.argv[index + 1]
+      })));
+    `);
+    const response = await executeClaudeCode('System', 'Prompt', {
+      jsonSchema: { name: 'label', schema },
+    });
+    expect(JSON.parse(response.content)).toEqual(schema);
+  });
+
   it('reads the complete answer and usage from the terminal JSON record', async () => {
     emit([{ ...terminal, result: 'Fertig.' }]);
 

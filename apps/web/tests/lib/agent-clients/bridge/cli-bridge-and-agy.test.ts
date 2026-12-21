@@ -39,7 +39,9 @@ if (args[0] === 'auth' && args[1] === 'status') {
   console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'learner@example.test', orgId: 'org-test', subscriptionType: 'max' }));
   process.exit(0);
 }
-console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'claude-via-bridge', usage: { input_tokens: 12, output_tokens: 4, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }));
+const system = args[args.indexOf('--system-prompt') + 1];
+const result = system?.startsWith('Grade') ? system : 'claude-via-bridge';
+console.log(JSON.stringify({ type: 'result', subtype: 'success', result, usage: { input_tokens: 12, output_tokens: 4, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }));
 `
     );
 
@@ -92,7 +94,9 @@ let stdin = '';
 process.stdin.on('data', (chunk) => { stdin += chunk.toString(); });
 process.stdin.on('end', () => {
   const input = JSON.parse(stdin.trim());
-  const reply = 'agy-via-bridge:' + (args.includes('--model') ? args[args.indexOf('--model') + 1] : 'default');
+  const reply = args.includes('--json-schema')
+    ? require('node:fs').readFileSync(args[args.indexOf('--json-schema') + 1], 'utf8')
+    : 'agy-via-bridge:' + (args.includes('--model') ? args[args.indexOf('--model') + 1] : 'default');
   console.log(JSON.stringify({ event: 'init', init: { conversation_id: 'conv-sotto-1', permission_mode: 'request-review' } }));
   console.log(JSON.stringify({ event: 'step_update', step_update: { step_index: 0, step_type: 'agent_response', text_delta: reply, state: 'DONE' } }));
   console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: reply, usage: { input_tokens: 9, output_tokens: 5 } }, echoed_event: input.event }));
@@ -175,6 +179,24 @@ process.stdin.on('end', () => {
     expect(agy.model).toBe('agy:gemini-4-neon-high');
     expect(agy.inputTokens).toBe(9);
     expect(agy.outputTokens).toBe(5);
+  });
+
+  it('keeps Claude bridge prompts intact and includes the schema only on request', async () => {
+    const schema = { type: 'object', required: ['finding'] };
+    const reply = await executeClaudeCode('Grade', 'Answer', {
+      model: 'claude-code:opus',
+      jsonSchema: { name: 'grade', schema },
+    });
+    expect(reply.content).toContain('Grade');
+    expect(reply.content).toContain(JSON.stringify(schema));
+    const plain = await executeClaudeCode('Grade', 'Answer', { model: 'claude-code:opus' });
+    expect(plain.content).toBe('Grade');
+  });
+
+  it('delivers the requested JSON schema to the Agy executable through the bridge', async () => {
+    const schema = { type: 'object', required: ['finding'] };
+    const reply = await executeAgy('Grade', 'Answer', { jsonSchema: { name: 'grade', schema } });
+    expect(JSON.parse(reply.content)).toEqual(schema);
   });
 
   it('fails closed when the bridge is configured with an invalid token or when agy receives images', async () => {
