@@ -49,9 +49,22 @@ describe('KokoroProvider.getVoiceId', () => {
     expect(provider.getVoiceId('EXPERT', 'ep-123', undefined, 'fr')).toBe('ff_siwis');
   });
 
-  it('falls back to the full voice pool when language is omitted or unmatched', () => {
+  it('uses the full pool only when no language was requested', () => {
     const provider = createProvider();
     expect(provider.getVoiceId('HOST')).toBe('pf_dora');
-    expect(provider.getVoiceId('HOST', undefined, undefined, 'de')).toBe('pf_dora');
+    expect(() => provider.getVoiceId('HOST', undefined, undefined, 'de')).toThrow(
+      /No Kokoro voice/
+    );
+    expect(() => createProvider([]).getVoiceId('HOST')).toThrow(/No Kokoro voice/);
+  });
+
+  it('keeps both voices in language when tone matching cannot contrast genders', () => {
+    const provider = createProvider(
+      MULTILINGUAL_VOICES.filter((voice) => voice.gender === 'female')
+    );
+    const ids = ['GUEST', 'SKEPTIC'].map((speaker) =>
+      provider.getVoiceId(speaker, 'episode', { tone: 'casual' }, 'en')
+    );
+    expect(ids.sort()).toEqual(['af_heart', 'bf_emma']);
   });
 });

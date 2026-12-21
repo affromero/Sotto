@@ -12,7 +12,7 @@ import {
   FAL_VOICE_POOL,
   MINIMAX_VOICE_POOL,
   MISTRAL_VOICE_POOL,
-  KOKORO_VOICE_POOL,
+  kokoroVoicesForLanguage,
   DEEPGRAM_AURA_VOICE_POOL,
   RIME_VOICE_POOL,
   PLAYHT_VOICE_POOL,
@@ -30,7 +30,7 @@ interface SpeakerInput {
 /**
  * Assign distinct voices for each speaker in a episode.
  *
- * For 2 or fewer speakers, or when all speakers already have EpisodeVoice
+ * For a single speaker, or when all speakers already have EpisodeVoice
  * entries, this is a no-op. Remaining speakers are assigned using stable
  * provider voice pools so self-hosted deployments do not need AI credentials
  * for voice casting.
@@ -160,8 +160,18 @@ async function selectDeterministicVoiceIds(
     }
 
     case 'kokoro': {
-      const voices = selectVoiceSetFromPool(KOKORO_VOICE_POOL, episodeId, speakerCount, metadata);
-      return voices.map((v) => v.id);
+      const { language } = await prisma.episode.findUniqueOrThrow({
+        where: { id: episodeId },
+        select: { language: true },
+      });
+      const pool = kokoroVoicesForLanguage(language);
+      const preferred = selectVoiceSetFromPool(pool, episodeId, speakerCount, metadata);
+      const voices =
+        preferred.length < Math.min(pool.length, speakerCount)
+          ? selectVoiceSetFromPool(pool, episodeId, speakerCount)
+          : preferred;
+      // Reuse a compatible voice only after every available voice has been assigned.
+      return Array.from({ length: speakerCount }, (_, i) => voices[i % voices.length].id);
     }
 
     case 'deepgram': {

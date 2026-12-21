@@ -16,7 +16,11 @@
 import { logger } from '../../logger';
 import { settleSynchronousProviderResponse, type TtsProvider, type SpeechParams } from '../tts';
 import type { TtsProviderId } from '../tts-registry';
-import { selectVoicePairFromPool, type ProviderVoice } from '../tts-voices';
+import {
+  kokoroVoicesForLanguage,
+  selectVoicePairFromPool,
+  type ProviderVoice,
+} from '../tts-voices';
 import type { VoiceMatchMetadata } from '../../voice-pool';
 import type { ProviderTransport } from 'thesidedoor-core/providers/transport';
 import type { LocalTtsConnection } from '@/lib/providers/shared/local-tts-connection';
@@ -80,34 +84,19 @@ export class KokoroProvider implements TtsProvider {
     return Buffer.from(arrayBuffer);
   }
 
-  private static readonly LANG_TO_KOKORO_PREFIXES: Record<string, readonly string[]> = {
-    en: ['a', 'b'],
-    es: ['e'],
-    fr: ['f'],
-    it: ['i'],
-    pt: ['p'],
-    hi: ['h'],
-    ja: ['j'],
-    zh: ['z'],
-  };
-
   getVoiceId(
     speaker: string,
     episodeId?: string,
     metadata?: VoiceMatchMetadata,
     language?: string
   ): string {
-    const langBase = language?.replace('_', '-').split('-')[0]?.toLowerCase();
-    const prefixes = langBase ? KokoroProvider.LANG_TO_KOKORO_PREFIXES[langBase] : undefined;
-    const matching = prefixes
-      ? this.voices.filter((voice) => prefixes.includes(voice.id.slice(0, 1).toLowerCase()))
-      : [];
-    const pool = matching.length > 0 ? matching : this.voices;
+    const pool = kokoroVoicesForLanguage(language, this.voices);
     const isHostVoice = SPEAKER_VOICE_HOST_SET.has(speaker.toUpperCase());
     if (!episodeId || pool.length < 2) {
       return isHostVoice ? pool[0].id : (pool[1] ?? pool[0]).id;
     }
-    const pair = selectVoicePairFromPool(pool, episodeId, metadata);
+    const hasContrast = pool.some((voice) => voice.gender !== pool[0].gender);
+    const pair = selectVoicePairFromPool(pool, episodeId, hasContrast ? metadata : undefined);
     return isHostVoice ? pair.host.id : pair.expert.id;
   }
 
