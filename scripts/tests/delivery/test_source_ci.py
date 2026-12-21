@@ -60,7 +60,8 @@ class SourceValidationTests(unittest.TestCase):
             'if command == ["sudo", "tee", "/etc/apt/apt-mirrors.txt"]:\n'
             '    mirror.write_text(sys.stdin.read())\n'
         )
-        for name in ('npm', 'npx', 'node', 'python3', 'go', 'sudo', 'curl'):
+        for name in ('npm', 'npx', 'node', 'python3', 'go', 'sudo', 'curl',
+                     'docker'):
             executable = self.bin / name
             executable.write_text(boundary)
             executable.chmod(0o700)
@@ -126,6 +127,28 @@ class SourceValidationTests(unittest.TestCase):
 
     def successful_results(self, gates: set[str] = GATES) -> dict[str, object]:
         return {name: {'result': 'success'} for name in gates}
+
+    def test_native_worker_failure_stops_web_validation(self) -> None:
+        status, records = self.run_job(
+            'web-checks', step_name='Verify Markit in AMD64 worker base',
+        )
+        self.assertEqual(status, 0, self.command_output)
+        command = records[0]['command']
+        self.assertIsInstance(command, list)
+        worker_base = next(
+            line.split()[1] for line in
+            (ROOT / 'apps/web/Dockerfile.workers-base').read_text().splitlines()
+            if line.startswith('FROM ')
+        )
+        self.assertEqual(command[:2], ['docker', 'run'])
+        self.assertIn(worker_base, command)
+        self.assertIn('linux/amd64', command)
+        self.assertIn('none', command)
+        status, records = self.run_job('web-checks', failure=command)
+        self.assertEqual(status, 7, self.command_output)
+        self.assertNotIn(['npm', 'run', 'build'], [
+            record['command'] for record in records
+        ])
 
     def test_independent_jobs_keep_every_validation_command(self) -> None:
         expected = {
