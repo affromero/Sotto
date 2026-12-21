@@ -72,11 +72,11 @@
     "thesidedoor-core": {
       "zod": "$zod"
     },
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   },
   "dependencies": {
     "@prisma/client": "7.10.1",
-    "bullmq": "6.7.13",
+    "bullmq": "6.7.14",
     "ioredis": "6.1.1",
     "pg": "^8.23.1",
     "thesidedoor-core": "file:vendor/sidedoor-core/thesidedoor-core-0.8.1.tgz",
@@ -87,11 +87,11 @@
     "braces": "file:vendor/braces",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
-    "jsdom": "31.2.0",
-    "knip": "6.55.0",
+    "jsdom": "31.3.0",
+    "knip": "6.56.0",
     "lint-staged": "^17.7.0",
     "postcss": "^8.5.35",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "prisma": "7.10.1",
     "sharp": "0.35.6",
     "sort-package-json": "^4.1.0",
