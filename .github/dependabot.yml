@@ -41,6 +41,10 @@ updates:
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
+      # These Markit AMD64 binaries require GLIBC 2.38, unavailable in the
+      # current worker base. Retry new versions through the native smoke test.
+      - dependency-name: markit-ai
+        versions: ['0.7.0', '0.7.1', '0.7.2', '0.8.0', '0.8.1']
     groups:
       # One PR for every npm bump. No `update-types` filter: omitting it
       # groups every kind of update, majors included. Listing them explicitly

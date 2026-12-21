@@ -43,6 +43,18 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Verify Markit in AMD64 worker base
+        run: |
+          worker_base=$(awk '$1 == "FROM" { print $2; exit }' apps/web/Dockerfile.workers-base)
+          docker run --rm --network none --platform linux/amd64 \
+            --mount "type=bind,source=$PWD,target=/app,readonly" \
+            --workdir /app/apps/web "$worker_base" node --input-type=module -e '
+              import assert from "node:assert/strict";
+              import { Markit, isNative } from "markit-ai";
+              assert.equal(isNative, true);
+              const result = await new Markit().convert(Buffer.from("Worker native smoke"), { extension: ".md" });
+              assert.match(result.markdown, /Worker native smoke/);
+            '
       - run: npx --no-install prisma generate --schema=apps/web/prisma/schema.prisma
       - name: Validate web source and production build
         run: |
