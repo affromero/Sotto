@@ -9,7 +9,10 @@ import { sottoTransaction } from '../../../sidedoor/access/state/transaction';
 import { assertStoredClassMaterial } from './class-material';
 import { seedPublishedClassMemory } from './class-memory';
 import { assessmentFenceBackend, assessmentFenceStore } from '../lifecycle/assessment-fence';
-import { PreparationConflictError } from '../../../classes/preparation-state';
+import {
+  CLASS_PREPARATION_WRITE_TIMEOUT_MS,
+  PreparationConflictError,
+} from '../../../classes/preparation-state';
 import { materializeInitialA1TeachingSeed } from '../../../classes/lesson/teaching';
 import { materializeInitialA1SectionReviews } from '../../../class-generation';
 import { materializeInitialA1WritingReview } from '../../../class-writing-generator';
@@ -154,7 +157,7 @@ export async function withClassGeneration<T>(
       execution.signal?.throwIfAborted();
       return result;
     },
-    { signal: execution.signal }
+    { signal: execution.signal, timeoutMs: CLASS_PREPARATION_WRITE_TIMEOUT_MS }
   );
 }
 

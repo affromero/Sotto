@@ -61,6 +61,7 @@ describe('safe terminal generation diagnostics', () => {
   it('allows only known database codes and fixed transaction conflict reasons', () => {
     for (const [code, meta, expected] of [
       ['P2034', {}, 'P2034'],
+      ['P2028', { error: 'Private transaction details.' }, 'P2028'],
       ['P2002', { target: 'Private database field.' }, 'P2002'],
       ['P2010', { code: '40001', message: 'Private SQL.' }, 'serialization_conflict'],
       ['P2010', { code: '40P01', message: 'Private SQL.' }, 'deadlock'],

@@ -66,6 +66,7 @@ class PreparationProviderOutcomeUnknown extends Error {
 export function learningPreparationProviderRequest(
   operation: {
     selection: unknown;
+    settlementTimeoutMs?: number;
     /** Opt-in private response persistence, atomically with settlement in the caller transaction. */
     responseReceipt?: { maxBytes: number };
     admit: (
@@ -90,6 +91,8 @@ export function learningPreparationProviderRequest(
   )
     throw new Error('Invalid preparation response receipt byte limit.');
   let outcomeUnknown = false;
+  // Settlement must still run after cancellation if the request was dispatched.
+  const settlementOptions = { timeoutMs: operation.settlementTimeoutMs };
   return async (request, dispatch) => {
     if (outcomeUnknown)
       throw new PreparationConflictError('An earlier provider outcome is unresolved.');
@@ -127,11 +130,20 @@ export function learningPreparationProviderRequest(
         // Validate bounded replay metadata before claiming a reconstructable success.
         restoreLearningPreparationResponse(receipt);
       }
-      await sottoTransaction(prisma, async (database) => {
-        if (receipt)
-          await operation.settle(database, attempt, response.ok ? 'succeeded' : 'failed', receipt);
-        else await operation.settle(database, attempt, response.ok ? 'succeeded' : 'failed');
-      });
+      await sottoTransaction(
+        prisma,
+        async (database) => {
+          if (receipt)
+            await operation.settle(
+              database,
+              attempt,
+              response.ok ? 'succeeded' : 'failed',
+              receipt
+            );
+          else await operation.settle(database, attempt, response.ok ? 'succeeded' : 'failed');
+        },
+        settlementOptions
+      );
       return new Response(body.length ? Buffer.from(body) : null, {
         status: response.status,
         statusText: response.statusText,
@@ -143,9 +155,13 @@ export function learningPreparationProviderRequest(
         unresolved();
       }
       try {
-        await sottoTransaction(prisma, async (database) => {
-          await operation.settle(database, attempt, dispatched ? 'unknown' : 'failed');
-        });
+        await sottoTransaction(
+          prisma,
+          async (database) => {
+            await operation.settle(database, attempt, dispatched ? 'unknown' : 'failed');
+          },
+          settlementOptions
+        );
       } catch (settlement) {
         outcomeUnknown = true;
         unresolved();
