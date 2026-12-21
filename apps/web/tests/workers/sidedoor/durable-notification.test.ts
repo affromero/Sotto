@@ -40,7 +40,7 @@ vi.mock('@/lib/prisma', async () => {
   );
   return { prisma: database, prismaUnfiltered: database };
 });
-vi.mock('web-push', () => ({ default: { sendNotification: boundary.send } }));
+vi.mock('web-push', () => ({ sendNotification: boundary.send }));
 vi.mock('@/lib/redis', async (original) => ({
   ...(await original<typeof import('@/lib/redis')>()),
   publishNotification: boundary.publish,

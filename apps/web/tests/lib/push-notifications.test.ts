@@ -26,10 +26,8 @@ const mockSendNotification = vi.fn();
 
 vi.mock('web-push', async () => {
   return {
-    default: {
-      setVapidDetails: mockSetVapidDetails,
-      sendNotification: mockSendNotification,
-    },
+    setVapidDetails: mockSetVapidDetails,
+    sendNotification: mockSendNotification,
   };
 });
 
