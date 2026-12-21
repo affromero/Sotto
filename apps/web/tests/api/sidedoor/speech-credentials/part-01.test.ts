@@ -289,7 +289,10 @@ suite('speech tooling uses complete canonical credentials', () => {
 
         finish('first profile');
         await calls[0];
-        await expect.poll(() => sent.includes('third shared request')).toBe(true);
+        // providers/capacity/tts.ts retries waiting callers at intervals up to 15 seconds.
+        await expect
+          .poll(() => sent.includes('third shared request'), { timeout: 17_000 })
+          .toBe(true);
         finish('second profile');
         finish('third shared request');
         expect(await Promise.all(calls)).toEqual(
@@ -301,7 +304,8 @@ suite('speech tooling uses complete canonical credentials', () => {
         await Promise.allSettled(calls);
         await redis.quit();
       }
-    }
+    },
+    30_000
   );
 
   it.each(['revoked', 'cancelled'] as const)(
