@@ -7,7 +7,7 @@ import type {
   ImageContentPart,
   TextContentPart,
 } from './ai';
-import { serializeMessages } from '../agent-messages';
+import { serializeMessages, unwrapJsonResponse } from '../agent-messages';
 import { formatAgentModelId, parseAgentModelId } from '../agent-models/id';
 import { getAiProviderMeta } from './ai-registry';
 
@@ -58,6 +58,7 @@ export class ClaudeCodeProvider implements AIProvider {
     const images = imagesOf(messages);
     const { executeClaudeCode } = await import('../claude-code-client');
     const result = await executeClaudeCode(system, serializeMessages(textMessages), {
+      jsonSchema: opts?.jsonSchema,
       model: invocationModel,
       signal: opts?.signal,
       onUsage: opts?.onUsage,
@@ -65,7 +66,11 @@ export class ClaudeCodeProvider implements AIProvider {
       isolated: opts?.isolated,
       ...(images.length ? { images } : {}),
     });
-    return { ...result, model: reportedModel };
+    return {
+      ...result,
+      content: opts?.jsonSchema ? unwrapJsonResponse(result.content) : result.content,
+      model: reportedModel,
+    };
   }
 
   streamResponse(
@@ -82,6 +87,7 @@ export class ClaudeCodeProvider implements AIProvider {
         const { streamClaudeCode, isClaudeCleanupError } = await import('../claude-code-client');
         cleanupError = isClaudeCleanupError;
         yield* streamClaudeCode(system, serializeMessages(textMessages), {
+          jsonSchema: opts?.jsonSchema,
           model: invocationModel,
           signal,
           onUsage: opts?.onUsage,
