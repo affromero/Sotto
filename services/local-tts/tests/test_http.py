@@ -82,3 +82,41 @@ def test_empty_model_output_is_an_http_failure(client, monkeypatch):
     response = client.post("/tts", json={"text": "Hello"})
     assert response.status_code == 500
     assert "no audio" in response.json()["detail"]
+
+
+def test_pipelines_share_a_single_kmodel_instance(monkeypatch):
+    import sys
+    import types
+
+    created_models: list[object] = []
+    created_pipelines: list[tuple[str, object]] = []
+
+    class FakeKModel:
+        def __init__(self, *, repo_id: str):
+            self.repo_id = repo_id
+            created_models.append(self)
+
+        def eval(self):
+            return self
+
+    class FakeKPipeline:
+        def __init__(self, *, lang_code: str, repo_id: str, model: object):
+            self.lang_code = lang_code
+            self.repo_id = repo_id
+            self.model = model
+            created_pipelines.append((lang_code, model))
+
+    fake_kokoro = types.SimpleNamespace(KModel=FakeKModel, KPipeline=FakeKPipeline)
+    monkeypatch.setitem(sys.modules, "kokoro", fake_kokoro)
+    app._get_model.cache_clear()
+    app._get_pipeline.cache_clear()
+    try:
+        en_us = app._get_pipeline("a")
+        en_gb = app._get_pipeline("b")
+        pt_br = app._get_pipeline("p")
+        assert len(created_models) == 1
+        assert en_us.model is en_gb.model is pt_br.model
+        assert [lang for lang, _ in created_pipelines] == ["a", "b", "p"]
+    finally:
+        app._get_model.cache_clear()
+        app._get_pipeline.cache_clear()

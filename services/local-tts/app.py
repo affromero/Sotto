@@ -28,6 +28,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import threading
 from functools import cache
 
 import numpy as np
@@ -107,13 +108,29 @@ class TtsRequest(BaseModel):
         return value
 
 
+_SYNTH_LOCK = threading.Lock()
+
+
+@cache
+def _get_model():
+    """Load and share a single Kokoro KModel across all language pipelines."""
+    from kokoro import KModel
+
+    logger.info("Loading shared Kokoro KModel")
+    return KModel(repo_id="hexgrad/Kokoro-82M").eval()
+
+
 @cache
 def _get_pipeline(lang_code: str):
     """Lazily build (and cache) one Kokoro KPipeline per language code."""
     from kokoro import KPipeline
 
     logger.info("Loading Kokoro pipeline for lang_code=%s", lang_code)
-    return KPipeline(lang_code=lang_code)
+    return KPipeline(
+        lang_code=lang_code,
+        repo_id="hexgrad/Kokoro-82M",
+        model=_get_model(),
+    )
 
 
 def _lang_code_for_voice(voice: str) -> str:
@@ -132,17 +149,21 @@ def _lang_code_for_voice(voice: str) -> str:
 
 def _synthesize(text: str, voice: str) -> np.ndarray:
     """Run Kokoro over the text and concatenate all audio chunks into one array."""
-    pipeline = _get_pipeline(_lang_code_for_voice(voice))
+    lang_code = _lang_code_for_voice(voice)
 
     chunks: list[np.ndarray] = []
-    # KPipeline yields (graphemes, phonemes, audio) per chunk; audio is a float32
-    # torch tensor or numpy array at 24 kHz.
-    for _, _, audio in pipeline(text, voice=voice):
-        if audio is None:
-            continue
-        array = np.asarray(audio, dtype=np.float32).reshape(-1)
-        if array.size:
-            chunks.append(array)
+    # Serialize model loading and CPU synthesis so concurrent requests share one
+    # KModel without overlapping memory spikes.
+    with _SYNTH_LOCK:
+        pipeline = _get_pipeline(lang_code)
+        # KPipeline yields (graphemes, phonemes, audio) per chunk; audio is a float32
+        # torch tensor or numpy array at 24 kHz.
+        for _, _, audio in pipeline(text, voice=voice):
+            if audio is None:
+                continue
+            array = np.asarray(audio, dtype=np.float32).reshape(-1)
+            if array.size:
+                chunks.append(array)
 
     if not chunks:
         raise HTTPException(
