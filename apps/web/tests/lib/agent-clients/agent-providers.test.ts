@@ -3,6 +3,7 @@ import { isolatedFixture } from './isolated-fixture';
 
 const executeCodex = vi.fn();
 const executeClaudeCode = vi.fn();
+const executeAgy = vi.fn();
 
 vi.mock('@/lib/codex-client', () => ({
   isCodexCleanupError: () => false,
@@ -15,6 +16,13 @@ vi.mock('@/lib/claude-code-client', () => ({
   isClaudeCleanupError: () => false,
   executeClaudeCode,
   streamClaudeCode: async function* () {
+    yield 'stream';
+  },
+}));
+vi.mock('@/lib/agents/agy-client', () => ({
+  isAgyCleanupError: () => false,
+  executeAgy,
+  streamAgy: async function* () {
     yield 'stream';
   },
 }));
@@ -80,6 +88,12 @@ describe('CLI agent providers', () => {
       model: 'codex:captured#effort=high',
     });
     executeClaudeCode.mockResolvedValue({ content: 'ok', inputTokens: 0, outputTokens: 0 });
+    executeAgy.mockResolvedValue({
+      content: 'ok',
+      inputTokens: 0,
+      outputTokens: 0,
+      model: 'agy:gemini-test',
+    });
   });
 
   it('propagates per-turn web access to Codex', async () => {
@@ -137,5 +151,62 @@ describe('CLI agent providers', () => {
       'Describe it',
       expect.objectContaining({ images: [image] })
     );
+  });
+
+  it('injects jsonSchema instructions and unwraps fenced JSON in ClaudeCodeProvider', async () => {
+    const { ClaudeCodeProvider } = await import('@/lib/providers/claude-code');
+    const jsonSchema = {
+      name: 'finding_wrapper',
+      schema: {
+        type: 'object',
+        properties: { finding: { type: 'object' } },
+        required: ['finding'],
+      },
+    };
+    executeClaudeCode.mockResolvedValueOnce({
+      content: 'Here is the result:\n```json\n{"finding":{"ok":true}}\n```',
+      inputTokens: 10,
+      outputTokens: 5,
+    });
+    const result = await new ClaudeCodeProvider().generateResponse(
+      'Grade response',
+      [{ role: 'user', content: 'Answer text' }],
+      { jsonSchema }
+    );
+    expect(executeClaudeCode).toHaveBeenCalledWith(
+      expect.stringContaining(JSON.stringify(jsonSchema.schema)),
+      'Answer text',
+      expect.any(Object)
+    );
+    expect(result.content).toBe('{"finding":{"ok":true}}');
+  });
+
+  it('injects jsonSchema instructions and unwraps fenced JSON in AgyProvider', async () => {
+    const { AgyProvider } = await import('@/lib/providers/agents/agy');
+    const jsonSchema = {
+      name: 'finding_wrapper',
+      schema: {
+        type: 'object',
+        properties: { finding: { type: 'object' } },
+        required: ['finding'],
+      },
+    };
+    executeAgy.mockResolvedValueOnce({
+      content: '```json\n{"finding":{"ok":true}}\n```',
+      inputTokens: 10,
+      outputTokens: 5,
+      model: 'agy:gemini-test',
+    });
+    const result = await new AgyProvider().generateResponse(
+      'Grade response',
+      [{ role: 'user', content: 'Answer text' }],
+      { jsonSchema }
+    );
+    expect(executeAgy).toHaveBeenCalledWith(
+      expect.stringContaining(JSON.stringify(jsonSchema.schema)),
+      'Answer text',
+      expect.any(Object)
+    );
+    expect(result.content).toBe('{"finding":{"ok":true}}');
   });
 });

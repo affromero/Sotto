@@ -7,7 +7,11 @@ import type {
   ImageContentPart,
   TextContentPart,
 } from './ai';
-import { serializeMessages } from '../agent-messages';
+import {
+  appendJsonSchemaInstructions,
+  serializeMessages,
+  unwrapJsonResponse,
+} from '../agent-messages';
 import { formatAgentModelId, parseAgentModelId } from '../agent-models/id';
 import { getAiProviderMeta } from './ai-registry';
 
@@ -57,7 +61,8 @@ export class ClaudeCodeProvider implements AIProvider {
     const textMessages = messages.map((m) => ({ role: m.role, content: textOf(m.content) }));
     const images = imagesOf(messages);
     const { executeClaudeCode } = await import('../claude-code-client');
-    const result = await executeClaudeCode(system, serializeMessages(textMessages), {
+    const effectiveSystem = appendJsonSchemaInstructions(system, opts?.jsonSchema);
+    const result = await executeClaudeCode(effectiveSystem, serializeMessages(textMessages), {
       model: invocationModel,
       signal: opts?.signal,
       onUsage: opts?.onUsage,
@@ -65,7 +70,11 @@ export class ClaudeCodeProvider implements AIProvider {
       isolated: opts?.isolated,
       ...(images.length ? { images } : {}),
     });
-    return { ...result, model: reportedModel };
+    return {
+      ...result,
+      content: opts?.jsonSchema ? unwrapJsonResponse(result.content) : result.content,
+      model: reportedModel,
+    };
   }
 
   streamResponse(
