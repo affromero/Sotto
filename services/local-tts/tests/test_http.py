@@ -1,7 +1,11 @@
 """Exercise the bundled Kokoro HTTP contract at its neural-model boundary."""
 
 import io
+import sys
+import threading
+import types
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -84,39 +88,48 @@ def test_empty_model_output_is_an_http_failure(client, monkeypatch):
     assert "no audio" in response.json()["detail"]
 
 
-def test_pipelines_share_a_single_kmodel_instance(monkeypatch):
-    import sys
-    import types
-
-    created_models: list[object] = []
-    created_pipelines: list[tuple[str, object]] = []
-
-    class FakeKModel:
-        def __init__(self, *, repo_id: str):
-            self.repo_id = repo_id
-            created_models.append(self)
-
-        def eval(self):
-            return self
+def test_concurrent_languages_share_the_pipeline_selected_model(monkeypatch):
+    models = []
+    started = threading.Event()
+    release = threading.Event()
 
     class FakeKPipeline:
-        def __init__(self, *, lang_code: str, repo_id: str, model: object):
+        def __init__(self, *, lang_code: str, model: object | None = None):
             self.lang_code = lang_code
-            self.repo_id = repo_id
-            self.model = model
-            created_pipelines.append((lang_code, model))
+            self.model = object() if model is None else model
+            models.append(self.model)
 
-    fake_kokoro = types.SimpleNamespace(KModel=FakeKModel, KPipeline=FakeKPipeline)
-    monkeypatch.setitem(sys.modules, "kokoro", fake_kokoro)
-    app._get_model.cache_clear()
-    app._get_pipeline.cache_clear()
-    try:
-        en_us = app._get_pipeline("a")
-        en_gb = app._get_pipeline("b")
-        pt_br = app._get_pipeline("p")
-        assert len(created_models) == 1
-        assert en_us.model is en_gb.model is pt_br.model
-        assert [lang for lang, _ in created_pipelines] == ["a", "b", "p"]
-    finally:
-        app._get_model.cache_clear()
-        app._get_pipeline.cache_clear()
+        def __call__(self, text: str, voice: str):
+            assert voice.startswith(self.lang_code)
+            if text == "hold":
+                started.set()
+                assert release.wait(5)
+            if text == "fail":
+                raise RuntimeError("synthesis failed")
+            yield None, None, np.ones(8, dtype=np.float32)
+
+    monkeypatch.setitem(
+        sys.modules, "kokoro", types.SimpleNamespace(KPipeline=FakeKPipeline)
+    )
+    monkeypatch.setattr(app, "_pipelines", {})
+    monkeypatch.setattr(app, "_SYNTH_WAIT_SECONDS", 0.05)
+    with TestClient(app.create_app()) as http, ThreadPoolExecutor(1) as executor:
+        pending = executor.submit(http.post, "/tts", json={"text": "hold"})
+        try:
+            assert started.wait(5)
+            assert http.get("/health").status_code == 200
+            assert http.get("/voices").status_code == 200
+            busy = http.post("/tts", json={"text": "Olá", "voice": "pf_dora"})
+            assert busy.status_code == 503
+        finally:
+            release.set()
+        assert pending.result().status_code == 200
+        with pytest.raises(RuntimeError, match="synthesis failed"):
+            http.post("/tts", json={"text": "fail"})
+        for voice in ("bf_emma", "pf_dora", "af_heart"):
+            assert (
+                http.post("/tts", json={"text": "Hello", "voice": voice}).status_code
+                == 200
+            )
+    assert len(models) == 3
+    assert models[0] is models[1] is models[2]

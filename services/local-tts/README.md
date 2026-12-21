@@ -28,6 +28,10 @@ Text must contain non-whitespace characters and have at most 4096 characters.
 The default voice is `af_heart`. Unknown voices, models, and mismatched languages
 fail. Model values are `kokoro` or `local`, or omitted.
 
+The sidecar shares one model across languages in each worker process and
+synthesizes one request at a time. A request that waits 30 seconds for a
+turn receives HTTP 503. Health and voice queries remain available during synthesis.
+
 The service has no request authentication. Keep it on a private network or
 protect its endpoint with a reverse proxy. Sotto can store a credential for
 an external server that requires one.

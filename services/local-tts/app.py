@@ -29,13 +29,16 @@ import io
 import logging
 import os
 import threading
-from functools import cache
+from typing import TYPE_CHECKING
 
 import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
+
+if TYPE_CHECKING:
+    from kokoro import KPipeline
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("local-tts")
@@ -109,28 +112,25 @@ class TtsRequest(BaseModel):
 
 
 _SYNTH_LOCK = threading.Lock()
+_SYNTH_WAIT_SECONDS = 30
+_pipelines: dict[str, KPipeline] = {}
 
 
-@cache
-def _get_model():
-    """Load and share a single Kokoro KModel across all language pipelines."""
-    from kokoro import KModel
-
-    logger.info("Loading shared Kokoro KModel")
-    return KModel(repo_id="hexgrad/Kokoro-82M").eval()
-
-
-@cache
-def _get_pipeline(lang_code: str):
-    """Lazily build (and cache) one Kokoro KPipeline per language code."""
+def _get_pipeline(lang_code: str) -> KPipeline:
+    """Called under _SYNTH_LOCK. Let Kokoro select the first model's device."""
     from kokoro import KPipeline
 
+    if lang_code in _pipelines:
+        return _pipelines[lang_code]
     logger.info("Loading Kokoro pipeline for lang_code=%s", lang_code)
-    return KPipeline(
-        lang_code=lang_code,
-        repo_id="hexgrad/Kokoro-82M",
-        model=_get_model(),
+    first = next(iter(_pipelines.values()), None)
+    pipeline = (
+        KPipeline(lang_code=lang_code)
+        if first is None
+        else KPipeline(lang_code=lang_code, model=first.model)
     )
+    _pipelines[lang_code] = pipeline
+    return pipeline
 
 
 def _lang_code_for_voice(voice: str) -> str:
@@ -152,9 +152,9 @@ def _synthesize(text: str, voice: str) -> np.ndarray:
     lang_code = _lang_code_for_voice(voice)
 
     chunks: list[np.ndarray] = []
-    # Serialize model loading and CPU synthesis so concurrent requests share one
-    # KModel without overlapping memory spikes.
-    with _SYNTH_LOCK:
+    if not _SYNTH_LOCK.acquire(timeout=_SYNTH_WAIT_SECONDS):
+        raise HTTPException(status_code=503, detail="Kokoro synthesis is busy.")
+    try:
         pipeline = _get_pipeline(lang_code)
         # KPipeline yields (graphemes, phonemes, audio) per chunk; audio is a float32
         # torch tensor or numpy array at 24 kHz.
@@ -164,6 +164,8 @@ def _synthesize(text: str, voice: str) -> np.ndarray:
             array = np.asarray(audio, dtype=np.float32).reshape(-1)
             if array.size:
                 chunks.append(array)
+    finally:
+        _SYNTH_LOCK.release()
 
     if not chunks:
         raise HTTPException(
@@ -181,11 +183,11 @@ def create_app() -> FastAPI:
     application = FastAPI(title="Sotto Local TTS", version="1.0.0")
 
     @application.get("/health")
-    def health() -> JSONResponse:
+    async def health() -> JSONResponse:
         return JSONResponse({"status": "ok", "engine": engine})
 
     @application.get("/voices")
-    def voices() -> JSONResponse:
+    async def voices() -> JSONResponse:
         return JSONResponse({"voices": VOICES})
 
     @application.post("/tts")
