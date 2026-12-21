@@ -14,7 +14,7 @@ import type { TokenUsage } from 'thesidedoor-core/ai';
 import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { getClaudeSshHost, isClaudeAvailable } from './agent-availability';
+import { getClaudeSshHost } from './agent-availability';
 import { buildAgentInvocation, minimalAgentEnvironment } from './agent-invocation';
 import { parseAgentModelId, type AgentEffortLevel } from './agent-models/id';
 import { logger } from './logger';
@@ -44,7 +44,6 @@ import {
 const CLAUDE_CODE_DEFAULT_MODEL = getAiProviderMeta('claude-code').defaultModel;
 
 export { buildAgentInvocation, shellQuote } from './agent-invocation';
-export { getClaudeSshHost, isClaudeAvailable };
 export { serializeMessages } from './agent-messages';
 
 interface InvocationConfig {

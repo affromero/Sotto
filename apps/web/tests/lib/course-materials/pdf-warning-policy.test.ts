@@ -4,7 +4,7 @@ import { MaterialPdfWarnings } from '@/lib/course-materials/extraction/runtime/w
 
 const warning = 'Warning: AnnotationBorderStyle.setWidth - ignoring width: 1000';
 const appearance = [{ hasAppearance: true, borderStyle: { width: 1, rawWidth: 1000 } }];
-function observed(message = warning, version = '6.4.299') {
+function observed(message = warning, version = '6.5.438') {
   const state = new MaterialPdfWarnings();
   state.setLibraryVersion(version);
   state.enterPage(7);
@@ -67,12 +67,12 @@ describe('reviewed PDF annotation warning classification', () => {
   });
   it('blocks startup warnings and warnings from unreviewed library versions', () => {
     const state = new MaterialPdfWarnings();
-    state.setLibraryVersion('6.4.299');
+    state.setLibraryVersion('6.5.438');
     state.observe('warn', [warning]);
     state.enterPage(7);
     state.finalizePage(7, appearance, true);
     expect(state.hasBlockingWarnings).toBe(true);
-    const changed = observed(warning, '6.4.300');
+    const changed = observed(warning, '6.5.439');
     changed.finalizePage(7, appearance, true);
     expect(changed.hasBlockingWarnings).toBe(true);
   });

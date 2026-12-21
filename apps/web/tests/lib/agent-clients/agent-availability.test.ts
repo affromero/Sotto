@@ -38,22 +38,32 @@ describe('agent readiness', () => {
       .mockImplementationOnce(() => processResult(0, 'codex-cli 1.2.3'))
       .mockImplementationOnce(() => processResult(1, '', 'Not logged in'));
 
-    const { getAgentStatus } = await import('@/lib/agent-availability');
+    const { getAgentStatus, isCodexAvailable } = await import('@/lib/agent-availability');
     await expect(getAgentStatus('codex')).resolves.toEqual({
       readiness: 'not_authenticated',
       version: 'codex-cli 1.2.3',
       detail: 'Not logged in',
     });
+    await expect(isCodexAvailable()).resolves.toBe(false);
+  });
+
+  it('makes an authenticated Antigravity CLI available', async () => {
+    mockSpawn
+      .mockImplementationOnce(() => processResult(0, 'agy 1.2.3'))
+      .mockImplementationOnce(() => processResult(0, 'Authenticated'));
+    const { isAgyAvailable } = await import('@/lib/agent-availability');
+    await expect(isAgyAvailable()).resolves.toBe(true);
   });
 
   it('reports a failed local version probe as not installed', async () => {
     mockSpawn.mockImplementationOnce(() => processResult(1, '', 'command not found'));
 
-    const { getAgentStatus } = await import('@/lib/agent-availability');
+    const { getAgentStatus, isClaudeAvailable } = await import('@/lib/agent-availability');
     await expect(getAgentStatus('claude-code')).resolves.toMatchObject({
       readiness: 'not_installed',
       version: null,
     });
+    await expect(isClaudeAvailable()).resolves.toBe(false);
   });
 
   it('reports a failed SSH version probe as unreachable', async () => {

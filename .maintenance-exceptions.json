@@ -20,26 +20,10 @@
     {
       "tool": "knip",
       "mode": "all",
-      "file": "apps/web/tests/lib/agent-clients/isolated-agent-journal.test.ts",
+      "file": "package.json",
       "kind": "binaries",
-      "name": "mkfifo",
-      "reason": "System utility creates a real FIFO to verify recovery rejects nonregular files without blocking."
-    },
-    {
-      "tool": "knip",
-      "mode": "all",
-      "file": "scripts/play/validate-associations.test.mjs",
-      "kind": "binaries",
-      "name": "mkfifo",
-      "reason": "System utility creates a real FIFO to verify association validation rejects nonregular files without blocking."
-    },
-    {
-      "tool": "knip",
-      "mode": "all",
-      "file": "apps/web/package.json",
-      "kind": "dependencies",
-      "name": "@prisma/client",
-      "reason": "Generated Prisma clients import this runtime; generated files are excluded from the tracked source graph."
+      "name": "uv",
+      "reason": "The test:deploy script uses the system uv executable to run the locked Python test environment."
     },
     {
       "tool": "knip",
