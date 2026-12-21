@@ -255,7 +255,7 @@ describe('isolated complete material PDF parsing', () => {
     const input = await fixture(pdf([''], { ink: true, borderWidth: 100 }));
     const output = await extractMaterialPdf(input);
     const page = await loadPage(output.directory, output.result.pages[0]!.file);
-    expect(output.result.provenance.version).toBe('6.4.299');
+    expect(output.result.provenance.version).toBe('6.5.438');
     expect(output.result.provenance.warningPolicyVersion).toBe(1);
     expect(output.result.provenance.warningReceipts).toEqual([
       {

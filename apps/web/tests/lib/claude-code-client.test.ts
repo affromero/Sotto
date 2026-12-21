@@ -10,8 +10,8 @@ import {
   serializeMessages,
   shellQuote,
   buildAgentInvocation,
-  getClaudeSshHost,
 } from '@/lib/claude-code-client';
+import { getClaudeSshHost } from '@/lib/agent-availability';
 import { usageFromGenerationError } from 'thesidedoor-core/ai/usage';
 import { isAgentSubscriptionLimit } from '@/lib/providers/agents/subscription-limit';
 import { createAIProvider } from '@/lib/providers/ai';

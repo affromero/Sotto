@@ -178,16 +178,34 @@ else:
             b"process.getuid=()=>1000;"
             b"process.cwd=()=>'/app/apps/web';\n"
         )
-        for actual, succeeds in ((SHARED_TARGET, True), (TARGET, False)):
-            result = subprocess.run(
-                ['node', '-'], input=prelude + executed,
+        externals = record(self.evidence['externals'], 'externals')
+        for name, version in externals.items():
+            module = self.root / 'node_modules' / name
+            module.mkdir(parents=True)
+            (module / 'package.json').write_text(
+                json.dumps({'version': version})
+            )
+
+        def run_observer(actual: str) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run(
+                ['node', '-'], input=prelude + executed, cwd=self.root,
                 env=dict(os.environ, COMMIT_SHA=actual), capture_output=True,
                 timeout=10,
             )
-            self.assertEqual(result.returncode == 0, succeeds)
+
+        for actual, succeeds in ((SHARED_TARGET, True), (TARGET, False)):
+            result = run_observer(actual)
+            self.assertEqual(result.returncode == 0, succeeds, result.stderr)
             if not succeeds:
                 self.assertIn(b'Historical observer runtime mismatch',
                               result.stderr)
+
+        (self.root / 'node_modules/ioredis/package.json').write_text(
+            json.dumps({'version': '0.0.0'})
+        )
+        mismatch = run_observer(SHARED_TARGET)
+        self.assertNotEqual(mismatch.returncode, 0)
+        self.assertIn(b'Historical module mismatch', mismatch.stderr)
 
     def test_only_captured_runtime_receives_validated_bytes_and_private_output(
         self,

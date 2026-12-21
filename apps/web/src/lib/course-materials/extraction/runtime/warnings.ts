@@ -21,7 +21,7 @@ const annotationAppearance = z
 const borderWidthWarning =
   /^Warning: AnnotationBorderStyle\.setWidth - ignoring width: ((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/;
 
-/** Only one reviewed PDF.js 6.4.299 recovery is eligible, after page evidence is complete. */
+/** Only one reviewed PDF.js 6.5.438 recovery is eligible, after page evidence is complete. */
 export class MaterialPdfWarnings {
   private pageNumber: number | null = null;
   private version: string | null = null;
@@ -43,7 +43,7 @@ export class MaterialPdfWarnings {
         ? values[0].match(borderWidthWarning)
         : null;
     const reviewed =
-      this.version === '6.4.299' &&
+      this.version === '6.5.438' &&
       this.pageNumber !== null &&
       match !== null &&
       Number.isFinite(Number(match[1])) &&

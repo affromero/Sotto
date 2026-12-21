@@ -197,9 +197,22 @@ describe('installation and invitation return', () => {
   });
 
   it('keeps Play selected in mobile room navigation', () => {
-    render(<MobileNav currentPath="/play/rooms/game" hasActivePlayer />);
-    expect(screen.getByRole('link', { name: 'Play' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Learn' })).not.toHaveAttribute('aria-current');
+    const frame = document.createElement('iframe');
+    frame.width = '375';
+    document.body.append(frame);
+    try {
+      const mobile = frame.contentDocument!;
+      document.head
+        .querySelectorAll('style')
+        .forEach((style) => mobile.head.append(style.cloneNode(true)));
+      const nav = render(<MobileNav currentPath="/play/rooms/game" hasActivePlayer />, {
+        baseElement: mobile.body,
+      });
+      expect(nav.getByRole('link', { name: 'Play' })).toHaveAttribute('aria-current', 'page');
+      expect(nav.getByRole('link', { name: 'Learn' })).not.toHaveAttribute('aria-current');
+    } finally {
+      frame.remove();
+    }
   });
 
   it('recognizes iOS Safari navigator.standalone across install UI and invitation return', async () => {

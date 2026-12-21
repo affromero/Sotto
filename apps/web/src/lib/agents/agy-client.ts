@@ -3,7 +3,6 @@ import { ProcessExecutionError } from 'thesidedoor-core/runtime/process';
 import { interruptibleStream } from 'thesidedoor-core/runtime/stream';
 import { GenerationUsageError } from 'thesidedoor-core/ai/usage';
 import type { TokenUsage } from 'thesidedoor-core/ai';
-import { isAgyAvailable } from '../agent-availability';
 import { formatAgentModelId, parseAgentModelId } from '../agent-models/id';
 import {
   AgentSubscriptionLimitError,
@@ -16,8 +15,6 @@ import {
   isCliBridgeCleanupError,
   normalizeBridgeUsage,
 } from './cli-bridge';
-
-export { isAgyAvailable };
 
 interface AgyResponse extends TokenUsage {
   content: string;
