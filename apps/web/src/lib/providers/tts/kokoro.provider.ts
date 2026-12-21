@@ -16,7 +16,11 @@
 import { logger } from '../../logger';
 import { settleSynchronousProviderResponse, type TtsProvider, type SpeechParams } from '../tts';
 import type { TtsProviderId } from '../tts-registry';
-import { selectVoicePairFromPool, type ProviderVoice } from '../tts-voices';
+import {
+  kokoroVoicesForLanguage,
+  selectVoicePairFromPool,
+  type ProviderVoice,
+} from '../tts-voices';
 import type { VoiceMatchMetadata } from '../../voice-pool';
 import type { ProviderTransport } from 'thesidedoor-core/providers/transport';
 import type { LocalTtsConnection } from '@/lib/providers/shared/local-tts-connection';
@@ -84,13 +88,15 @@ export class KokoroProvider implements TtsProvider {
     speaker: string,
     episodeId?: string,
     metadata?: VoiceMatchMetadata,
-    _language?: string
+    language?: string
   ): string {
+    const pool = kokoroVoicesForLanguage(language, this.voices);
     const isHostVoice = SPEAKER_VOICE_HOST_SET.has(speaker.toUpperCase());
-    if (!episodeId) {
-      return isHostVoice ? this.voices[0].id : this.voices[1].id;
+    if (!episodeId || pool.length < 2) {
+      return isHostVoice ? pool[0].id : (pool[1] ?? pool[0]).id;
     }
-    const pair = selectVoicePairFromPool(this.voices, episodeId, metadata);
+    const hasContrast = pool.some((voice) => voice.gender !== pool[0].gender);
+    const pair = selectVoicePairFromPool(pool, episodeId, hasContrast ? metadata : undefined);
     return isHostVoice ? pair.host.id : pair.expert.id;
   }
 

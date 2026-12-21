@@ -82,6 +82,24 @@ describe('assignVoicesForEpisode', () => {
     }
   );
 
+  it.each([
+    ['pt-BR', ['pf_dora', 'pm_alex']],
+    ['fr', ['ff_siwis', 'ff_siwis']],
+    ['ja', ['jf_alpha', 'jm_kumo']],
+  ] as const)('pins compatible Kokoro voices before synthesis for %s', async (language, ids) => {
+    mockEpisodeFindUniqueOrThrow.mockResolvedValue({ language });
+    await assignVoicesForEpisode('episode', [{ name: 'HOST' }, { name: 'EXPERT' }], 'kokoro');
+    expect(mockEpisodeVoiceCreateMany).toHaveBeenCalledWith({
+      data: ids.map((voiceId, index) => ({
+        episodeId: 'episode',
+        speaker: index ? 'EXPERT' : 'HOST',
+        provider: 'kokoro',
+        voiceId,
+      })),
+      skipDuplicates: true,
+    });
+  });
+
   it('preserves existing voice overrides', async () => {
     mockEpisodeVoiceFindMany.mockResolvedValue([
       { speaker: 'HOST' },

@@ -8,6 +8,7 @@
 
 import { scoreToneMatch, type VoiceMatchMetadata } from '../voice-pool';
 import { infra } from '../server-config';
+import { normalizeSottoLanguageCode } from '../speech-language-support';
 
 export interface ProviderVoice {
   id: string;
@@ -380,7 +381,7 @@ export const MISTRAL_VOICE_POOL: ProviderVoice[] = [
 // Kokoro-82M voices — local sidecar (keyless). Voice ids follow Kokoro's
 // `{lang}{gender}_{name}` convention; the sidecar derives the synthesis language
 // from the id prefix. Curated cross-section across the 8 supported languages
-// (en/es/fr/it/pt/hi/ja/zh), balanced by gender. Voices are cross-lingual.
+// (en/es/fr/it/pt/hi/ja/zh). The bundled sidecar rejects mismatched languages.
 // ---------------------------------------------------------------------------
 
 export const KOKORO_VOICE_POOL: ProviderVoice[] = [
@@ -404,11 +405,38 @@ export const KOKORO_VOICE_POOL: ProviderVoice[] = [
   { id: 'pm_alex', name: 'Alex', gender: 'male', character: 'friendly conversationalist' },
   // Hindi
   { id: 'hf_alpha', name: 'Alpha', gender: 'female', character: 'articulate intellectual' },
+  { id: 'hm_omega', name: 'Omega', gender: 'male', character: 'Hindi speaker' },
   // Japanese
   { id: 'jf_alpha', name: 'Alpha', gender: 'female', character: 'engaging storyteller' },
+  { id: 'jm_kumo', name: 'Kumo', gender: 'male', character: 'Japanese speaker' },
   // Chinese
   { id: 'zm_yunjian', name: 'Yunjian', gender: 'male', character: 'authoritative expert' },
+  { id: 'zf_xiaobei', name: 'Xiaobei', gender: 'female', character: 'Mandarin speaker' },
 ];
+
+const kokoroPrefixes = new Map([
+  ['en', 'ab'],
+  ['es', 'e'],
+  ['fr', 'f'],
+  ['it', 'i'],
+  ['pt', 'p'],
+  ['hi', 'h'],
+  ['ja', 'j'],
+  ['zh', 'z'],
+]);
+
+export function kokoroVoicesForLanguage(
+  language?: string | null,
+  voices = KOKORO_VOICE_POOL
+): ProviderVoice[] {
+  const code = normalizeSottoLanguageCode(language);
+  const prefixes = kokoroPrefixes.get(code ?? '');
+  const pool = language
+    ? voices.filter((voice) => voice.id && prefixes?.includes(voice.id[0].toLowerCase()))
+    : voices;
+  if (!pool.length) throw new Error(`No Kokoro voice available for ${language || 'this request'}.`);
+  return pool;
+}
 
 // ---------------------------------------------------------------------------
 // Generic local TTS sidecar voices. Operators can run any local model behind the
