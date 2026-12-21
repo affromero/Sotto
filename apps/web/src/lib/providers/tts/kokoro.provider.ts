@@ -80,17 +80,34 @@ export class KokoroProvider implements TtsProvider {
     return Buffer.from(arrayBuffer);
   }
 
+  private static readonly LANG_TO_KOKORO_PREFIXES: Record<string, readonly string[]> = {
+    en: ['a', 'b'],
+    es: ['e'],
+    fr: ['f'],
+    it: ['i'],
+    pt: ['p'],
+    hi: ['h'],
+    ja: ['j'],
+    zh: ['z'],
+  };
+
   getVoiceId(
     speaker: string,
     episodeId?: string,
     metadata?: VoiceMatchMetadata,
-    _language?: string
+    language?: string
   ): string {
+    const langBase = language?.replace('_', '-').split('-')[0]?.toLowerCase();
+    const prefixes = langBase ? KokoroProvider.LANG_TO_KOKORO_PREFIXES[langBase] : undefined;
+    const matching = prefixes
+      ? this.voices.filter((voice) => prefixes.includes(voice.id.slice(0, 1).toLowerCase()))
+      : [];
+    const pool = matching.length > 0 ? matching : this.voices;
     const isHostVoice = SPEAKER_VOICE_HOST_SET.has(speaker.toUpperCase());
-    if (!episodeId) {
-      return isHostVoice ? this.voices[0].id : this.voices[1].id;
+    if (!episodeId || pool.length < 2) {
+      return isHostVoice ? pool[0].id : (pool[1] ?? pool[0]).id;
     }
-    const pair = selectVoicePairFromPool(this.voices, episodeId, metadata);
+    const pair = selectVoicePairFromPool(pool, episodeId, metadata);
     return isHostVoice ? pair.host.id : pair.expert.id;
   }
 
