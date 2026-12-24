@@ -56,15 +56,16 @@ export async function extractHtmlFromString(html: string, url: string): Promise<
   // Without a window of its own, a page takes no memory for its frames and stylesheets
   const { DOMParser } = new JSDOM('', { url }).window;
   const parser = new DOMParser();
-  const page = parsePage(parser, html.replace(NOSCRIPT_TAG, '<$1noframes'));
+  const page = parser.parseFromString(html.replace(NOSCRIPT_TAG, '<$1noframes'), 'text/html');
+  unwrapTemplates(page);
   const ogMeta = extractOpenGraphMeta(page);
 
   // Extract structured data from the full HTML (before Readability strips it)
   const tables = extractTables(page);
   const figures = extractFigures(page, url);
 
-  // Try Readability first, on a copy of its own because it edits the document
-  const readabilityResult = tryReadability(parsePage(parser, html));
+  // Try Readability first
+  const readabilityResult = tryReadability(parser, html);
   if (readabilityResult && readabilityResult.content) {
     const markdown = htmlToMarkdown(readabilityResult.content);
     const text = stripHtml(readabilityResult.content);
@@ -141,34 +142,43 @@ async function fetchHtml(url: string): Promise<string> {
   }
 }
 
-/** Parse a page as its readers see it: shadow roots in place, other templates gone. */
-function parsePage(parser: DOMParser, html: string): Document {
-  const document = parser.parseFromString(html, 'text/html');
-  resolveTemplates(document);
-  return document;
-}
-
-/** Browsers render the templates of declarative shadow roots and no others. */
-function resolveTemplates(root: ParentNode): void {
+/**
+ * Put the content of each template in its place, without its styles and scripts.
+ * Components rendered on the server keep text, tables and figures in templates.
+ */
+function unwrapTemplates(root: ParentNode): void {
   for (const template of root.querySelectorAll('template')) {
-    const shadowRoot = template.hasAttribute('shadowrootmode') && template.content;
-    if (!shadowRoot) {
-      template.remove();
-      continue;
-    }
+    const { content } = template;
+    // Only HTML templates have content, one inside an SVG is an ordinary element
+    if (!content) continue;
 
-    resolveTemplates(shadowRoot);
-    // Unwrapped here because jsdom searches the whole page for every slot it removes
-    for (const slot of shadowRoot.querySelectorAll('slot')) {
+    unwrapTemplates(content);
+    content.querySelectorAll('style, script').forEach((element) => element.remove());
+    // Once in the page, every slot would make jsdom search all of it when it is removed
+    for (const slot of content.querySelectorAll('slot')) {
       slot.replaceWith(...slot.childNodes);
     }
-    template.replaceWith(shadowRoot);
+    // The spaces keep the words inside apart from those around it
+    template.replaceWith(' ', content, ' ');
   }
 }
 
-function tryReadability(document: Document) {
+/**
+ * Parse the page again for Readability, which edits its document and needs the
+ * images inside `<noscript>`. Templates open only in the article it picks. Open
+ * from the start, a text component such as `<p><slot></slot></p>` would leave an
+ * empty paragraph next to its text, and Readability would pass over the story.
+ */
+function tryReadability(parser: DOMParser, html: string) {
+  const serializer = (node: Node) => {
+    const article = node as Element;
+    unwrapTemplates(article);
+    return article.innerHTML;
+  };
+
   try {
-    return new Readability(document).parse();
+    const document = parser.parseFromString(html, 'text/html');
+    return new Readability(document, { serializer }).parse();
   } catch (err) {
     logger.warn('Readability parse failed', { error: (err as Error).message });
     return null;
