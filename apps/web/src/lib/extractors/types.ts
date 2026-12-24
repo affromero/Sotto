@@ -41,7 +41,7 @@ export interface ExtractedContent {
   sourceType: 'html' | 'pdf' | 'youtube' | 'video' | 'document';
   /** Which extraction method succeeded */
   extractionMethod:
-    'readability' | 'cheerio-fallback' | 'pdf-parse' | 'youtube-transcript' | 'pinchtab' | 'markit';
+    'readability' | 'body-fallback' | 'pdf-parse' | 'youtube-transcript' | 'pinchtab' | 'markit';
   /** Structured tables extracted from the source */
   tables?: ExtractedTable[];
   /** Figures/images extracted from the source */

@@ -48,7 +48,6 @@
     "@sotto/learning-model": "*",
     "@sotto/shared": "*",
     "bullmq": "^6.7.14",
-    "cheerio": "^1.2.0",
     "cmdk": "^1.1.1",
     "cytoscape": "^3.35.1",
     "cytoscape-fcose": "^2.2.0",
