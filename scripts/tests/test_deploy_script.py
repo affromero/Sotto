@@ -28,6 +28,8 @@ CANDIDATE_WEB = '2' * 64
 SERVICES = ('workers-heavy', 'workers-pipeline', 'workers-light')
 OLD_WORKERS = {service: str(index + 3) * 64 for index, service in enumerate(SERVICES)}
 NEW_WORKERS = {service: str(index + 6) * 64 for index, service in enumerate(SERVICES)}
+# A simulated deployment starts a few hundred short processes, which takes a busy Mac 30 seconds.
+CONTROLLER_TIMEOUT = 120
 
 
 @contextmanager
@@ -465,8 +467,7 @@ class DeploymentFailureTests(unittest.TestCase):
                        expect_rollback=True, prepaused=False, retained_candidate=False, rollback_blocked=False,
                        old_slot='blue', reviewed_runtime=True, stale_review=False, provider_continuity=True,
                        schema_transition=False, additive_queues=False, implicit_without_release=False,
-                       matching_contracts=False, old_gate=False, partial_review=False, implicit_gate=False, missing_evidence=False,
-                       controller_timeout=30):
+                       matching_contracts=False, old_gate=False, partial_review=False, implicit_gate=False, missing_evidence=False):
         if schema_transition:
             reviewed_runtime = provider_continuity = True
         with tempfile.TemporaryDirectory() as directory:
@@ -608,7 +609,7 @@ class DeploymentFailureTests(unittest.TestCase):
                         process = subprocess.Popen(command, env=environment, stdout=output,
                                                    stderr=errors, start_new_session=True)
                         try:
-                            deadline = time.monotonic() + 30
+                            deadline = time.monotonic() + CONTROLLER_TIMEOUT
                             while (not unresolved.exists() or 'Unresolved deployment.' not in stdout.read_text() + stderr.read_text()) and process.poll() is None and time.monotonic() < deadline:
                                 time.sleep(0.02)
                             self.assertTrue(unresolved.exists(), stdout.read_text() + stderr.read_text())
@@ -634,7 +635,7 @@ class DeploymentFailureTests(unittest.TestCase):
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                           start_new_session=True) as process:
                         try:
-                            stdout, stderr = process.communicate(timeout=controller_timeout)
+                            stdout, stderr = process.communicate(timeout=CONTROLLER_TIMEOUT)
                         except subprocess.TimeoutExpired:
                             os.killpg(process.pid, signal.SIGKILL)
                             stdout, stderr = process.communicate()
@@ -744,7 +745,7 @@ class DeploymentFailureTests(unittest.TestCase):
         self.assertEqual(state['observations'][-1], (200, SHA))
 
     def test_code_only_deployment_keeps_http_serving_through_warmup_and_drain(self):
-        state, output = self.run_deployment('none', success=True, expect_rollback=False, controller_timeout=60)
+        state, output = self.run_deployment('none', success=True, expect_rollback=False)
         self.assertIn((200, 'd' * 40), state['observations'])
         self.assertIn((200, SHA), state['observations'])
         for phase in ('backup', 'warmup', 'drain'):
@@ -816,8 +817,7 @@ class DeploymentFailureTests(unittest.TestCase):
     def test_matching_contracts_preserve_reviewed_enabled_provider(self):
         state, output = self.run_deployment(
             'compat-provider-success', reviewed_runtime=True, provider_continuity=True,
-            matching_contracts=True, success=True, expect_rollback=False,
-            controller_timeout=60)
+            matching_contracts=True, success=True, expect_rollback=False)
         self.assertTrue(state['provider_enabled_at_web_start'], output)
         self.assertFalse(state['gate_disabled_before_cutover'], output)
         self.assertTrue(state['gate_enabled_after_controller'], output)
