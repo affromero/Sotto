@@ -1,3 +1,4 @@
+import { Readability } from '@mozilla/readability';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { extractHtmlContent } from '@/lib/extractors/html';
 import { WELL_STRUCTURED_HTML } from './fixtures';
@@ -220,9 +221,9 @@ describe('html extractor', () => {
     expect(result.author).toBeNull();
   });
 
-  it('keeps what a component left in a template, without its styles', async () => {
+  it('keeps what a component left in a template', async () => {
     mockFetchResponse(`<html><body><article><p>Install the harbour kit with npm.</p>
-      <template data-astro-template="pnpm"><style>.tab { color: red }</style>
+      <template data-astro-template="pnpm">
         <p>Or run pnpm add harbour-kit.</p>
         <table><tr><th>Flag</th></tr><tr><td>--global</td></tr></table>
       </template>
@@ -233,7 +234,6 @@ describe('html extractor', () => {
       'Install the harbour kit with npm. Or run pnpm add harbour-kit. Flag --global'
     );
     expect(result.markdown).toContain('Or run pnpm add harbour-kit.');
-    expect(result.markdown).not.toContain('color');
     expect(result.tables!.map((table) => table.headers)).toEqual([['Flag']]);
   });
 
@@ -248,10 +248,83 @@ describe('html extractor', () => {
     expect(result.wordCount).toBe(0);
   });
 
+  it('leaves out the styles of a component inside an article', async () => {
+    mockFetchResponse(`<html><body><article><p>The path follows the cliffs for two days.</p>
+      <trail-tip><template shadowrootmode="open"><style>.tip { color: teal }</style>
+        <p>Bring water.</p>
+      </template></trail-tip>
+    </article></body></html>`);
+    const result = await extractHtmlContent('https://example.com/coast');
+
+    expect(result.extractionMethod).toBe('readability');
+    expect(result.text).toBe('The path follows the cliffs for two days. Bring water.');
+  });
+
+  it('reads the main part when a component has nothing for its article', async () => {
+    mockFetchResponse(`<html><body><div hidden>
+      <x-story><template shadowrootmode="open"><article><slot></slot></article></template></x-story>
+      <main><p>Boats leave at dawn.</p></main>
+    </div></body></html>`);
+    const result = await extractHtmlContent('https://example.com/harbour');
+
+    expect(result.extractionMethod).toBe('body-fallback');
+    expect(result.text).toBe('Boats leave at dawn.');
+  });
+
+  it('reads what lies in thousands of nested templates', async () => {
+    const depth = 3000;
+    mockFetchResponse(`<html><body><article><p>Boats leave</p>
+      ${'<template>'.repeat(depth)}at dawn.${'</template>'.repeat(depth)}
+    </article></body></html>`);
+    const result = await extractHtmlContent('https://example.com/harbour');
+
+    expect(result.text).toBe('Boats leave at dawn.');
+  });
+
+  it('keeps the rest of a text file that names the tags of a component', async () => {
+    mockFetchResponse(`# Components
+
+      A file has one \`<template>\` block, one \`<script>\` block and one \`<style>\` block.
+      Give every component a name of two words.`);
+    const result = await extractHtmlContent('https://example.com/components.md');
+
+    expect(result.text).toContain('Give every component a name of two words.');
+  });
+
+  // A document looks for an element of that name before its own methods. With the
+  // name "parentNode" Readability would never return, these make it fail at once.
+  it.each(['createElement', 'documentElement', 'querySelector', 'querySelectorAll'])(
+    'reads a page with elements called "%s"',
+    async (name) => {
+      const elements = `<form name="${name}"></form><img name="${name}" src="/pixel.png">
+        <iframe name="${name}"></iframe><embed name="${name}"><object id="${name}"></object>`;
+      mockFetchResponse(`<html><body>${elements}<template>${elements}</template>
+        <article><p>Boats leave at dawn.</p></article>
+      </body></html>`);
+      const result = await extractHtmlContent('https://example.com/harbour');
+
+      expect(result.extractionMethod).toBe('readability');
+      expect(result.text).toBe('Boats leave at dawn.');
+    }
+  );
+
+  it('strips a class in the page body only when its case matches', async () => {
+    // Without a doctype, a CSS class selector would match any case
+    mockFetchResponse(`<html><body><div hidden>
+      <div class="AD"><p>Flat to rent near the ferry.</p></div>
+      <div class="wide ad"><p>Buy a boat today.</p></div>
+    </div></body></html>`);
+    const result = await extractHtmlContent('https://example.com/flat');
+
+    expect(result.extractionMethod).toBe('body-fallback');
+    expect(result.text).toBe('Flat to rent near the ferry.');
+  });
+
   it('reads the page body when Readability fails', async () => {
-    mockFetchResponse(`<html><body><article><p>Boats leave at dawn.</p></article>
-      <noscript><img name="querySelectorAll" src="/pixel.png"></noscript>
-    </body></html>`);
+    vi.spyOn(Readability.prototype, 'parse').mockImplementation(() => {
+      throw new Error('unexpected markup');
+    });
+    mockFetchResponse('<html><body><article><p>Boats leave at dawn.</p></article></body></html>');
     const result = await extractHtmlContent('https://example.com/harbour');
 
     expect(result.extractionMethod).toBe('body-fallback');
