@@ -124,6 +124,25 @@ const HTML_WITH_FIGURES = `<!DOCTYPE html>
 </body>
 </html>`;
 
+// Frameworks stream content into hidden containers, which Readability skips
+const STREAMED_HTML = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Streamed Page</title>
+  <meta name="description" content="Sent before the scripts run">
+</head>
+<body>
+  <div hidden>
+    <nav>Menu</nav>
+    <h2>Weekly plan</h2>
+    <p>Practise with a <a href="https://example.com/partner">partner</a>.</p>
+    <ul><li>Read one article</li></ul>
+    <blockquote>Little and often</blockquote>
+  </div>
+  <script>start()</script>
+</body>
+</html>`;
+
 const MINIMAL_HTML = `<html><body><p>Just a paragraph.</p></body></html>`;
 
 const EMPTY_HTML = `<html><head><title>Empty</title></head><body></body></html>`;
@@ -189,33 +208,132 @@ describe('extractors', () => {
       expect(result.text).not.toContain('Related articles sidebar');
     });
 
-    it('falls back to cheerio when Readability returns null', async () => {
+    it('extracts a page with a single paragraph', async () => {
       mockFetchResponse(MINIMAL_HTML);
       const result = await extractHtmlContent('https://example.com/minimal');
 
       expect(result.text).toContain('Just a paragraph');
-      // Minimal HTML may fail Readability → cheerio fallback
-      expect(['readability', 'cheerio-fallback']).toContain(result.extractionMethod);
+    });
+
+    it('falls back to the page body when Readability finds no article', async () => {
+      mockFetchResponse(STREAMED_HTML);
+      const result = await extractHtmlContent('https://example.com/streamed');
+
+      expect(result.extractionMethod).toBe('body-fallback');
+      expect(result.title).toBe('Streamed Page');
+      expect(result.description).toBe('Sent before the scripts run');
+      expect(result.text).toBe(
+        'Weekly plan Practise with a partner . Read one article Little and often'
+      );
+      expect(result.markdown.split('\n').filter((line) => line.trim())).toEqual([
+        '## Weekly plan',
+        'Practise with a [partner](https://example.com/partner).',
+        ' - Read one article',
+        '> Little and often',
+      ]);
+    });
+
+    it.each([
+      {
+        name: 'a noscript with a tag left open',
+        markup: '<noscript>Enable scripts<iframe src="/tag-manager"></noscript>',
+      },
+      {
+        name: 'a script that mentions noscript',
+        markup: '<script>const tag = "<noscript>"</script>',
+      },
+    ])('reads the text after $name', async ({ markup }) => {
+      mockFetchResponse(
+        `<html><body><main hidden>${markup}<p>Boats leave at dawn.</p></main></body></html>`
+      );
+      const result = await extractHtmlContent('https://example.com/harbour');
+
+      expect(result.text).toBe('Boats leave at dawn.');
+    });
+
+    it('reads a page rendered in shadow roots without its styles', async () => {
+      mockFetchResponse(`<html><body><trail-page><template shadowrootmode="open">
+        <style>:host { display: block }</style>
+        <article>
+          <h1><slot name="title">Walking the coast path</slot></h1>
+          <p>The path follows the cliffs for two days.</p>
+          <trail-stages><template shadowrootmode="open"><table>
+            <tr><th>Day</th><th>Distance</th></tr>
+            <tr><td>1</td><td>14 km</td></tr>
+          </table></template></trail-stages>
+        </article>
+      </template></trail-page></body></html>`);
+      const result = await extractHtmlContent('https://example.com/coast');
+
+      expect(result.markdown).toContain('Walking the coast path');
+      expect(result.markdown).toContain('The path follows the cliffs for two days.');
+      expect(result.text).not.toContain('display');
+      expect(result.tables!.map((table) => table.headers)).toEqual([['Day', 'Distance']]);
+    });
+
+    it('leaves templates that scripts fill in later out of the text', async () => {
+      mockFetchResponse(`<html><body><article><p>Boats leave at dawn.</p>
+        <template><style>.card { color: red }</style><p>Share this page</p></template>
+      </article></body></html>`);
+      const result = await extractHtmlContent('https://example.com/harbour');
+
+      expect(result.text).toBe('Boats leave at dawn.');
+      expect(result.markdown).toBe('Boats leave at dawn.');
+    });
+
+    it('finds no words in an app shell that only holds templates', async () => {
+      mockFetchResponse(`<html><body><div id="root"></div>
+        <template><style>.card { color: red }</style><p>Share this page</p></template>
+      </body></html>`);
+      const result = await extractHtmlContent('https://example.com/app');
+
+      expect(result.text).toBe('');
+      expect(result.wordCount).toBe(0);
+    });
+
+    it('returns empty text when the whole body carries a stripped class', async () => {
+      mockFetchResponse('<html><body class="sidebar"><div hidden>Links</div></body></html>');
+      const result = await extractHtmlContent('https://example.com/sidebar');
+
+      expect(result.text).toBe('');
+      expect(result.wordCount).toBe(0);
     });
 
     it('produces markdown with heading hierarchy preserved', async () => {
       mockFetchResponse(WELL_STRUCTURED_HTML);
       const result = await extractHtmlContent('https://example.com/article');
 
-      // If readability succeeds, the markdown should have some heading markers
-      if (result.extractionMethod === 'readability') {
-        expect(result.markdown).toContain('#');
-      }
+      expect(result.markdown).toMatch(/^ ?## Section Two$/m);
+      expect(result.markdown).toMatch(/^ ?### Subsection$/m);
     });
 
     it('produces markdown with links, bold, italic, lists preserved', async () => {
       mockFetchResponse(WELL_STRUCTURED_HTML);
       const result = await extractHtmlContent('https://example.com/article');
 
-      if (result.extractionMethod === 'readability') {
-        // Markdown should contain formatting markers
-        expect(result.markdown.length).toBeGreaterThan(0);
-      }
+      expect(result.markdown).toContain('**bold text** and *italic text*');
+      expect(result.markdown).toContain('[link to example](https://example.com/)');
+      expect(result.markdown).toMatch(/^ ?- List item one$/m);
+    });
+
+    it('keeps every query parameter of a link in markdown', async () => {
+      mockFetchResponse(
+        '<html><body><article><p>See the <a href="https://example.com/search?lang=en&amp;region=eu&amp;copy=2">results</a> for details.</p></article></body></html>'
+      );
+      const result = await extractHtmlContent('https://example.com/links');
+
+      expect(result.markdown).toContain(
+        '[results](https://example.com/search?lang=en&region=eu&copy=2)'
+      );
+    });
+
+    it('keeps the tags a text writes about in markdown', async () => {
+      mockFetchResponse(
+        '<html><body><article><p>Put the menu in a &lt;nav&gt; element.</p></article></body></html>'
+      );
+      const result = await extractHtmlContent('https://example.com/html-lesson');
+
+      expect(result.markdown).toContain('Put the menu in a <nav> element.');
     });
 
     it('returns metadata (title, description, siteName, author, publishedDate)', async () => {
@@ -331,6 +449,53 @@ describe('extractors', () => {
       expect(result.figures![0].altText).toBe('GDP Growth Chart');
       expect(result.figures![0].mimeType).toBe('image/png');
       expect(result.figures![1].mimeType).toBe('image/jpeg');
+    });
+
+    it('reads the headers of a nested table from that table alone', async () => {
+      mockFetchResponse(`<html><body><article><p>Trip facts</p><table><tr><td>
+        <table>
+          <tr><th>City</th><td>Quito</td></tr>
+          <tr><th>Country</th><td>Ecuador</td></tr>
+        </table>
+      </td></tr></table></article></body></html>`);
+      const result = await extractHtmlContent('https://example.com/nested');
+
+      const nested = result.tables!.at(-1)!;
+      expect(nested.headers).toEqual(['City']);
+      expect(nested.rows).toEqual([
+        ['City', 'Quito'],
+        ['Country', 'Ecuador'],
+      ]);
+    });
+
+    it('lists a lazy image once when noscript repeats it', async () => {
+      mockFetchResponse(`<html><body><article><p>Harbour at dawn</p><figure>
+        <img data-src="/harbour.webp" alt="Harbour">
+        <noscript><img src="/harbour-large.webp" alt="Harbour"></noscript>
+      </figure></article></body></html>`);
+      const result = await extractHtmlContent('https://example.com/harbour');
+
+      expect(result.figures!.map((figure) => figure.url)).toEqual([
+        'https://example.com/harbour.webp',
+      ]);
+    });
+
+    it('takes tables and the date from outside noscript', async () => {
+      mockFetchResponse(`<html><body>
+        <noscript>
+          <time datetime="2001-01-01">January 1</time>
+          <table><tr><th>Browser</th></tr><tr><td>Enable scripts</td></tr></table>
+        </noscript>
+        <article>
+          <p>Departures</p>
+          <time datetime="2024-05-05">May 5</time>
+          <table><tr><th>Boat</th></tr><tr><td>Dawn ferry</td></tr></table>
+        </article>
+      </body></html>`);
+      const result = await extractHtmlContent('https://example.com/harbour');
+
+      expect(result.publishedDate).toBe('2024-05-05');
+      expect(result.tables!.map((table) => table.headers)).toEqual([['Boat']]);
     });
 
     it('does not include tables or figures fields when none found', async () => {

@@ -60,7 +60,6 @@
       "effect": "3.22.1"
     },
     "braces": "$braces",
-    "css-what@^6.1.0": "8.1.0",
     "esbuild": "$esbuild",
     "minimatch@^10.0.0": "11.0.3",
     "postcss": "$postcss",
