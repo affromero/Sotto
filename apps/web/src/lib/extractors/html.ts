@@ -22,14 +22,15 @@ const STRIP_SELECTORS = [
   '[role="navigation"]',
   '[role="banner"]',
   '[role="contentinfo"]',
-  '.sidebar',
-  '.nav',
-  '.footer',
-  '.header',
-  '.advertisement',
-  '.ad',
-  '.cookie-banner',
-  '.popup',
+  // On a page without a doctype, `.ad` would match "AD" too
+  '[class~="sidebar"]',
+  '[class~="nav"]',
+  '[class~="footer"]',
+  '[class~="header"]',
+  '[class~="advertisement"]',
+  '[class~="ad"]',
+  '[class~="cookie-banner"]',
+  '[class~="popup"]',
 ].join(', ');
 
 /**
@@ -38,6 +39,9 @@ const STRIP_SELECTORS = [
  * swallow the rest of the page.
  */
 const NOSCRIPT_TAG = /<(\/?)noscript(?=[\s/>])/gi;
+
+/** Elements whose name becomes a property of the document they are in. */
+const NAMED_ELEMENTS = 'embed, form, iframe, img, object';
 
 /**
  * Extract content from an HTML page using Readability, or the whole page body
@@ -53,10 +57,8 @@ export async function extractHtmlContent(url: string): Promise<ExtractedContent>
  * Use this when the HTML has already been fetched (e.g., by the MIME-routing layer).
  */
 export async function extractHtmlFromString(html: string, url: string): Promise<ExtractedContent> {
-  // Without a window of its own, a page takes no memory for its frames and stylesheets
-  const { DOMParser } = new JSDOM('', { url }).window;
-  const parser = new DOMParser();
-  const page = parser.parseFromString(html.replace(NOSCRIPT_TAG, '<$1noframes'), 'text/html');
+  const parse = createParser(url);
+  const page = parse(html.replace(NOSCRIPT_TAG, '<$1noframes'));
   unwrapTemplates(page);
   const ogMeta = extractOpenGraphMeta(page);
 
@@ -65,7 +67,7 @@ export async function extractHtmlFromString(html: string, url: string): Promise<
   const figures = extractFigures(page, url);
 
   // Try Readability first
-  const readabilityResult = tryReadability(parser, html);
+  const readabilityResult = tryReadability(parse, html);
   if (readabilityResult && readabilityResult.content) {
     const markdown = htmlToMarkdown(readabilityResult.content);
     const text = stripHtml(readabilityResult.content);
@@ -142,22 +144,54 @@ async function fetchHtml(url: string): Promise<string> {
   }
 }
 
+/** Without a window of its own, a page takes no memory for its frames and stylesheets. */
+function createParser(url: string): (html: string) => Document {
+  const { DOMParser, Document } = new JSDOM('', { url }).window;
+  const parser = new DOMParser();
+
+  return (html) => {
+    const document = parser.parseFromString(html, 'text/html');
+    // A name can hide the method of the document itself
+    removeNames(Document.prototype.querySelectorAll.call(document, NAMED_ELEMENTS));
+    return document;
+  };
+}
+
 /**
- * Put the content of each template in its place, without its styles and scripts.
- * Components rendered on the server keep text, tables and figures in templates.
+ * Names come before the properties a document has of its own. With a form called
+ * "parentNode" on the page, Readability would climb the tree without an end.
+ */
+function removeNames(elements: Iterable<Element>): void {
+  for (const element of elements) {
+    element.removeAttribute('name');
+    // An object goes by its id as well
+    if (element.localName === 'object') element.removeAttribute('id');
+  }
+}
+
+/**
+ * Put the content of each template in its place. Components rendered on the server
+ * keep text, tables and figures in templates.
  */
 function unwrapTemplates(root: ParentNode): void {
-  for (const template of root.querySelectorAll('template')) {
+  // From the outside in, so that nothing moves twice. The list grows on the way.
+  const templates = Array.from(root.querySelectorAll('template'));
+  for (const template of templates) {
     const { content } = template;
     // Only HTML templates have content, one inside an SVG is an ordinary element
     if (!content) continue;
 
-    unwrapTemplates(content);
-    content.querySelectorAll('style, script').forEach((element) => element.remove());
+    // Elsewhere the tags may be words, as in a Markdown file about `<template>` and `<style>`
+    if (template.matches('[shadowrootmode], [shadowroot]')) {
+      content.querySelectorAll('style, script').forEach((element) => element.remove());
+    }
+    removeNames(content.querySelectorAll(NAMED_ELEMENTS));
     // Once in the page, every slot would make jsdom search all of it when it is removed
     for (const slot of content.querySelectorAll('slot')) {
-      slot.replaceWith(...slot.childNodes);
+      while (slot.firstChild) slot.before(slot.firstChild);
+      slot.remove();
     }
+    content.querySelectorAll('template').forEach((inner) => templates.push(inner));
     // The spaces keep the words inside apart from those around it
     template.replaceWith(' ', content, ' ');
   }
@@ -169,7 +203,7 @@ function unwrapTemplates(root: ParentNode): void {
  * from the start, a text component such as `<p><slot></slot></p>` would leave an
  * empty paragraph next to its text, and Readability would pass over the story.
  */
-function tryReadability(parser: DOMParser, html: string) {
+function tryReadability(parse: (html: string) => Document, html: string) {
   const serializer = (node: Node) => {
     const article = node as Element;
     unwrapTemplates(article);
@@ -177,8 +211,7 @@ function tryReadability(parser: DOMParser, html: string) {
   };
 
   try {
-    const document = parser.parseFromString(html, 'text/html');
-    return new Readability(document, { serializer }).parse();
+    return new Readability(parse(html), { serializer }).parse();
   } catch (err) {
     logger.warn('Readability parse failed', { error: (err as Error).message });
     return null;
