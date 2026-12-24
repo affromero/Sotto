@@ -38,6 +38,7 @@ const PUBLIC_FILES = new Set([
   '/apple-icon.png',
   '/apple-touch-icon.png',
   '/brand/sotto-mark.svg',
+  '/opengraph-image',
   '/manifest.json',
   '/sw.js',
   '/sitemap.xml',
