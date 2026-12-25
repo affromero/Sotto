@@ -75,29 +75,29 @@
   },
   "dependencies": {
     "@prisma/client": "7.10.1",
-    "bullmq": "6.7.14",
-    "ioredis": "6.1.1",
+    "bullmq": "6.7.16",
+    "ioredis": "6.2.0",
     "pg": "^8.23.1",
     "thesidedoor-core": "file:vendor/sidedoor-core/thesidedoor-core-0.8.1.tgz",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "braces": "file:vendor/braces",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "jsdom": "31.3.0",
-    "knip": "6.56.0",
+    "knip": "6.56.2",
     "lint-staged": "^17.7.0",
     "postcss": "^8.5.35",
     "prettier": "^3.10.3",
     "prisma": "7.10.1",
     "sharp": "0.35.6",
-    "sort-package-json": "^4.1.0",
+    "sort-package-json": "^4.2.0",
     "vitest": "5.1.2"
   },
   "optionalDependencies": {
-    "@next/swc-darwin-arm64": "^16.5.1"
+    "@next/swc-darwin-arm64": "^16.5.3"
   },
   "engines": {
     "node": ">=24 <25"
