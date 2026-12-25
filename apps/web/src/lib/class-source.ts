@@ -1,4 +1,5 @@
 import { extractContent } from './extractors';
+import { readableText } from './extractors/text';
 import { capturedLearningAiOptions, resolveCapturedLearningAi } from './learning-ai';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { createAIProvider } from './providers/ai';
@@ -54,7 +55,7 @@ export async function prepareClassSource(p: {
   }
 
   const raw = (extracted.text ?? '').trim();
-  if (raw.length < MIN_SOURCE_CHARS) {
+  if (readableText(raw).length < MIN_SOURCE_CHARS) {
     throw new ClassSourceError(
       'That link did not have enough readable text to build a class from. Try a different article, paper, or video.'
     );

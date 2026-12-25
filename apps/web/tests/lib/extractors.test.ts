@@ -205,31 +205,34 @@ describe('extractors', () => {
       expect(result.extractionMethod).toBe('pdf-parse');
     });
 
-    it('detects PDF by URL extension when Content-Type is application/octet-stream', async () => {
-      mockExtractViaMarkit.mockResolvedValue({
-        text: 'Octet-stream PDF text.',
-        markdown: 'Octet-stream PDF text.',
-        title: null,
-        description: null,
-        siteName: null,
-        author: null,
-        publishedDate: null,
-        wordCount: 3,
-        sourceType: 'pdf',
-        extractionMethod: 'markit',
-      });
+    it.each(['application/octet-stream', 'binary/octet-stream'])(
+      'detects PDF by URL extension when Content-Type is %s',
+      async (contentType) => {
+        mockExtractViaMarkit.mockResolvedValue({
+          text: 'Octet-stream PDF text.',
+          markdown: 'Octet-stream PDF text.',
+          title: null,
+          description: null,
+          siteName: null,
+          author: null,
+          publishedDate: null,
+          wordCount: 3,
+          sourceType: 'pdf',
+          extractionMethod: 'markit',
+        });
 
-      fetchSpy.mockResolvedValue(
-        new Response(Buffer.from('fake-pdf'), {
-          status: 200,
-          headers: { 'Content-Type': 'application/octet-stream' },
-        })
-      );
+        fetchSpy.mockResolvedValue(
+          new Response(Buffer.from('fake-pdf'), {
+            status: 200,
+            headers: { 'Content-Type': contentType },
+          })
+        );
 
-      const result = await extractContent('https://example.com/download/report.pdf');
+        const result = await extractContent('https://example.com/download/report.pdf');
 
-      expect(result.sourceType).toBe('pdf');
-    });
+        expect(result.sourceType).toBe('pdf');
+      }
+    );
 
     it('falls back to HTML when Content-Type is missing', async () => {
       fetchSpy.mockResolvedValue(
@@ -243,6 +246,122 @@ describe('extractors', () => {
 
       expect(result.sourceType).toBe('html');
       expect(result.text).toContain('first paragraph');
+    });
+
+    describe('Markdown and plain text files', () => {
+      const README = '<p align="center"><img src="a.svg"></p>\n\n# Tool\n\nReturns `List<String>`.';
+
+      function mockFile(body: BodyInit, contentType?: string) {
+        const response = new Response(body);
+        response.headers.delete('Content-Type');
+        if (contentType) response.headers.set('Content-Type', contentType);
+        fetchSpy.mockResolvedValue(response);
+      }
+
+      it.each([
+        'text/plain; charset=utf-8',
+        'text/markdown',
+        'Text/Markdown; charset=UTF-8',
+        'text/x-markdown; charset=utf-8',
+        'text/x-rst',
+      ])('keeps every word of a file served as %s', async (contentType) => {
+        mockFile(README, contentType);
+
+        const result = await extractContent('https://raw.example.com/owner/tool/main/README');
+
+        expect(result.sourceType).toBe('text');
+        expect(result.markdown).toBe(README);
+        expect(result.title).toBe('Tool');
+      });
+
+      it.each([undefined, 'application/octet-stream', 'binary/octet-stream'])(
+        'goes by the address when the type is %s',
+        async (contentType) => {
+          mockFile(README, contentType);
+
+          const result = await extractContent('https://example.com/files/README.md?download=1');
+
+          expect(result.markdown).toBe(README);
+        }
+      );
+
+      it.each(['.markdown', '.mdx', '.txt', '.text', '.TXT'])(
+        'knows the ending %s of a text file',
+        async (ending) => {
+          mockFile(README, 'application/octet-stream');
+
+          const result = await extractContent(`https://example.com/files/notes${ending}`);
+
+          expect(result.markdown).toBe(README);
+        }
+      );
+
+      it('reads an unlabelled body that opens with words as text', async () => {
+        mockFile('Mail bugs to <bug-tool@example.com>.');
+
+        const result = await extractContent('https://example.com/README');
+
+        expect(result.text).toBe('Mail bugs to <bug-tool@example.com>.');
+      });
+
+      it('decodes an old text file that is not UTF-8', async () => {
+        mockFile(Buffer.from('Les Misérables', 'latin1'), 'text/plain');
+
+        const result = await extractContent('https://example.com/17489-8.txt');
+
+        expect(result.text).toBe('Les Misérables');
+      });
+
+      it.each(['text/plain', 'text/markdown', undefined])(
+        'reads a web page served as %s like any other page',
+        async (contentType) => {
+          mockFetchResponse(WELL_STRUCTURED_HTML);
+          const page = await extractContent('https://example.com/article');
+          mockFile(WELL_STRUCTURED_HTML, contentType);
+
+          expect(await extractContent('https://example.com/article')).toEqual(page);
+        }
+      );
+
+      it.each([
+        ['a page at a .md address', 'https://example.com/blob/main/README.md', 'text/html'],
+        ['part of a page in an .html file', 'https://example.com/part.html', 'text/plain'],
+        ['part of a page in an .htm file', 'https://example.com/part.htm', 'text/plain'],
+        ['part of a page in an .xhtml file', 'https://example.com/part.xhtml', 'text/plain'],
+        ['an unlabelled part of a page', 'https://example.com/part', undefined],
+        ['a page with a broken type', 'https://example.com/part', 'text/html charset=utf-8'],
+        [
+          'a page with two types',
+          'https://example.com/part',
+          'text/html, text/html; charset=utf-8',
+        ],
+        ['a page served as text/xml', 'https://example.com/part', 'text/xml'],
+      ])('reads %s as HTML', async (_name, url, contentType) => {
+        mockFile('<div><p>Only the <b>words</b> count.</p></div>', contentType);
+
+        const result = await extractContent(url);
+
+        expect(result.sourceType).toBe('html');
+        expect(result.text).toBe('Only the words count.');
+      });
+
+      it('reads an unlabelled .html file as a page when it opens with words', async () => {
+        mockFile('Only the <b>words</b> count.');
+
+        const result = await extractContent('https://example.com/part.html');
+
+        expect(result.text).toBe('Only the words count.');
+      });
+
+      it('does not open a browser for a short file', async () => {
+        vi.spyOn(pinchtabModule, 'isPinchtabAvailable').mockReturnValue(true);
+        vi.spyOn(pinchtabModule, 'extractViaPinchtab').mockResolvedValue('rendered '.repeat(80));
+        mockFile('Short note.', 'text/plain');
+
+        const result = await extractContent('https://example.com/note.txt');
+
+        expect(result.text).toBe('Short note.');
+      });
     });
 
     it('routes DOCX URLs (by Content-Type) to Markit extractor', async () => {

@@ -3,6 +3,7 @@ import { countWords, MAX_CONTENT_LENGTH } from './html';
 import { extractViaMarkit } from './markit';
 import { extractPdfContent } from './pdf';
 import { isPinchtabAvailable, extractViaPinchtab } from './pinchtab';
+import { decodeText, extractTextFromString, startsLikeWebPage } from './text';
 import { textToMarkdown } from './text-to-markdown';
 import { isYouTubeUrl, extractYouTubeContent } from './youtube';
 import { safeFetch } from '../url-validator';
@@ -14,8 +15,11 @@ export type { ExtractedContent } from './types';
 const MIN_WORD_COUNT = 50;
 const FETCH_TIMEOUT_MS = 15000;
 
-/** MIME types that indicate HTML content */
-const HTML_MIME_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+/** MIME types that indicate HTML content. Feeds are read with the same parser. */
+const HTML_MIME_TYPES = new Set(['text/html', 'application/xhtml+xml', 'text/xml']);
+
+/** What file stores send when they do not know the type. S3 uses the second one. */
+const GENERIC_MIME_TYPES = new Set(['application/octet-stream', 'binary/octet-stream']);
 
 /** MIME types for document formats handled by Markit (Phase 2) */
 const DOCUMENT_MIME_TYPES = new Set([
@@ -26,20 +30,32 @@ const DOCUMENT_MIME_TYPES = new Set([
 ]);
 
 /** Extension-to-type mapping for when Content-Type is generic */
-const EXTENSION_MAP: Record<string, 'pdf' | 'document'> = {
+const EXTENSION_MAP: Record<string, 'html' | 'pdf' | 'document' | 'text'> = {
+  '.html': 'html',
+  '.htm': 'html',
+  '.xhtml': 'html',
   '.pdf': 'pdf',
   '.docx': 'document',
   '.pptx': 'document',
   '.xlsx': 'document',
   '.epub': 'document',
+  '.md': 'text',
+  '.markdown': 'text',
+  '.mdx': 'text',
+  '.txt': 'text',
+  '.text': 'text',
 };
 
 /**
  * Parse the MIME type from a Content-Type header, stripping charset and params.
+ * Some servers forget the semicolon or send the header twice.
  */
 function parseMimeType(contentType: string | null): string | null {
-  if (!contentType) return null;
-  return contentType.split(';')[0].trim().toLowerCase();
+  const [mimeType] = (contentType ?? '')
+    .trim()
+    .toLowerCase()
+    .split(/[\s;,]/);
+  return mimeType || null;
 }
 
 /**
@@ -58,25 +74,24 @@ function getUrlExtension(url: string): string | null {
 
 /**
  * Detect the content category from MIME type and URL extension.
- * Returns 'html' | 'pdf' | 'document' | null.
+ * Returns 'html' | 'pdf' | 'document' | 'text' | null.
  */
 function detectContentType(
   mimeType: string | null,
   url: string
-): 'html' | 'pdf' | 'document' | null {
+): 'html' | 'pdf' | 'document' | 'text' | null {
+  const byExtension = EXTENSION_MAP[getUrlExtension(url) ?? ''] ?? null;
+
   if (mimeType) {
     if (HTML_MIME_TYPES.has(mimeType)) return 'html';
     if (mimeType === 'application/pdf') return 'pdf';
     if (DOCUMENT_MIME_TYPES.has(mimeType)) return 'document';
+    // Raw file hosts serve parts of web pages as plain text too
+    if (mimeType.startsWith('text/')) return byExtension === 'html' ? 'html' : 'text';
   }
 
   // For generic/missing MIME types, fall back to URL extension
-  if (!mimeType || mimeType === 'application/octet-stream') {
-    const ext = getUrlExtension(url);
-    if (ext && ext in EXTENSION_MAP) return EXTENSION_MAP[ext];
-  }
-
-  return null;
+  return !mimeType || GENERIC_MIME_TYPES.has(mimeType) ? byExtension : null;
 }
 
 /**
@@ -87,7 +102,8 @@ function detectContentType(
  * 2. Fetch URL, inspect Content-Type
  * 3. PDF → pdf-parse extractor (Markit in Phase 2)
  * 4. Document (DOCX/PPTX/XLSX/EPUB) → error until Markit (Phase 2)
- * 5. HTML (default) → Readability or page body, with Pinchtab fallback for thin content
+ * 5. Markdown and plain text → kept as written
+ * 6. HTML (default) → Readability or page body, with Pinchtab fallback for thin content
  */
 export async function extractContent(url: string): Promise<ExtractedContent> {
   logger.info('Extracting content', { url });
@@ -145,8 +161,19 @@ export async function extractContent(url: string): Promise<ExtractedContent> {
     return extractViaMarkit(buffer, { extension, url });
   }
 
+  const body = await response.arrayBuffer();
+  const html = new TextDecoder().decode(body);
+
+  // A page labelled as text is still a page. Without a label, only a body that opens with words is text.
+  const isText =
+    contentCategory === 'text'
+      ? !startsLikeWebPage(html)
+      : !contentCategory && !mimeType && /^\s*[^\s<]/.test(html);
+  if (isText) {
+    return extractTextFromString(decodeText(body, response.headers.get('content-type')));
+  }
+
   // Default: treat as HTML
-  const html = await response.text();
   const htmlResult = await extractHtmlFromString(html, url);
 
   if (htmlResult.wordCount >= MIN_WORD_COUNT) {
