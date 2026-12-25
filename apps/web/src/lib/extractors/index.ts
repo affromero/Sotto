@@ -87,7 +87,7 @@ function detectContentType(
  * 2. Fetch URL, inspect Content-Type
  * 3. PDF → pdf-parse extractor (Markit in Phase 2)
  * 4. Document (DOCX/PPTX/XLSX/EPUB) → error until Markit (Phase 2)
- * 5. HTML (default) → Readability/cheerio, with Pinchtab fallback for thin content
+ * 5. HTML (default) → Readability or page body, with Pinchtab fallback for thin content
  */
 export async function extractContent(url: string): Promise<ExtractedContent> {
   logger.info('Extracting content', { url });

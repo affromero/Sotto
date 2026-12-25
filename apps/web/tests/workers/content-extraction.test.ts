@@ -296,7 +296,7 @@ describe('processContentExtraction', () => {
         publishedDate: null,
         wordCount: 1,
         sourceType: 'html',
-        extractionMethod: 'cheerio-fallback',
+        extractionMethod: 'body-fallback',
       });
 
       const job = createMockJob({
