@@ -1,6 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { extractHtmlContent } from '@/lib/extractors/html';
+import { extractHtmlContent, extractHtmlFromString } from '@/lib/extractors/html';
 import { WELL_STRUCTURED_HTML } from './fixtures';
 
 // Mock logger to avoid noise
@@ -307,6 +307,40 @@ describe('html extractor', () => {
       expect(result.text).toBe('Boats leave at dawn.');
     }
   );
+
+  it('leaves out the notice of a banner object', async () => {
+    mockFetchResponse(`<html><body>
+      <object id="banner" type="application/x-shockwave-flash" data="/top.swf">
+        <p>This page has a moving picture of the town, the bay, the island and the ferry. To see
+          it, install the player, version 9 or later, and load the page again.</p>
+        <p>Without the player you miss the slide show, the weather, the tides and the ferry
+          times, but all other pages of this site work as usual.</p>
+      </object>
+      <div id="story">
+        <p>After three years of work, the new harbour wall opened on Saturday, and the first
+          boats tied up before noon. The wall is four hundred metres long, and it carries a
+          footpath, a railing and two flights of steps.</p>
+        <p>The harbour master, who has worked here since 1989, said the old wall let the swell
+          through in every winter storm. Boats broke loose twice last year, and one of them
+          sank beside the fuel dock.</p>
+        <p>The town paid a third of the cost, the region paid the rest, and the fishermen gave
+          their quay up for two summers. The next step is a new fuel dock, which should open
+          in the spring.</p>
+      </div>
+    </body></html>`);
+    const result = await extractHtmlContent('https://example.com/harbour');
+
+    expect(result.text).toMatch(/^After three years .* in the spring\.$/);
+  });
+
+  it('gives up on a page that takes too long to read', async () => {
+    const depth = 400;
+    const page = `<article><p>Boats leave at dawn.</p>${'<div>'.repeat(depth)}</article>`;
+
+    await expect(extractHtmlFromString(page, 'https://example.com/deep', 100)).rejects.toThrow(
+      'Reading the page took longer than 0.1 seconds'
+    );
+  });
 
   it('strips a class in the page body only when its case matches', async () => {
     // Without a doctype, a CSS class selector would match any case

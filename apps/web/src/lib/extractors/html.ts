@@ -3,10 +3,13 @@ import { JSDOM } from 'jsdom';
 import { logger } from '../logger';
 import { safeFetch } from '../url-validator';
 import { getAppBaseUrl } from '../urls';
+import { runWithin } from './time-limit';
 import type { ExtractedContent, ExtractedTable, ExtractedFigure } from './types';
 
 export const MAX_CONTENT_LENGTH = 50000;
 const FETCH_TIMEOUT_MS = 15000;
+/** A queue gives a job to another worker after 30 seconds without a sign of life. */
+const READ_TIMEOUT_MS = 15000;
 
 const STRIP_SELECTORS = [
   'script',
@@ -56,7 +59,15 @@ export async function extractHtmlContent(url: string): Promise<ExtractedContent>
  * Extract content from a pre-fetched HTML string.
  * Use this when the HTML has already been fetched (e.g., by the MIME-routing layer).
  */
-export async function extractHtmlFromString(html: string, url: string): Promise<ExtractedContent> {
+export async function extractHtmlFromString(
+  html: string,
+  url: string,
+  limitMs = READ_TIMEOUT_MS
+): Promise<ExtractedContent> {
+  return runWithin(limitMs, () => readPage(html, url));
+}
+
+function readPage(html: string, url: string): ExtractedContent {
   const parse = createParser(url);
   const page = parse(html.replace(NOSCRIPT_TAG, '<$1noframes'));
   unwrapTemplates(page);
@@ -164,8 +175,9 @@ function createParser(url: string): (html: string) => Document {
 function removeNames(elements: Iterable<Element>): void {
   for (const element of elements) {
     element.removeAttribute('name');
-    // An object goes by its id as well
-    if (element.localName === 'object') element.removeAttribute('id');
+    // The id of an object counts as well. Readability needs it to know a banner,
+    // so it stays, with a space that no property ends in.
+    if (element.localName === 'object' && element.id) element.id += ' ';
   }
 }
 
