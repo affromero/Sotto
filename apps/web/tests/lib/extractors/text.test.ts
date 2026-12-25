@@ -72,7 +72,9 @@ describe('extractTextFromString', () => {
       'The story.\n\n[1]: <data:image>',
     ],
   ])('leaves room for the words next to %s', (_name, source, kept) => {
-    expect(extractTextFromString(source.replace('%', 'iVBORw0KGg'.repeat(9_000))).text).toBe(kept);
+    expect(extractTextFromString(source.replaceAll('%', 'iVBORw0KGg'.repeat(9_000))).text).toBe(
+      kept
+    );
   });
 
   it.each([
