@@ -35,7 +35,8 @@ describe('robots.ts', () => {
     expect(disallowed).toContain('/settings');
     expect(disallowed).toContain('/welcome');
     expect(disallowed).toContain('/team');
-    expect(disallowed).toContain('/_next/');
+    // Crawlers need the scripts and styles under /_next/ to render a page
+    expect(disallowed).not.toContain('/_next/');
     expect(disallowed).not.toContain('/profile/');
   });
 
