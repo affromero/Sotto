@@ -2,6 +2,9 @@ import { PublicNav } from '@/components/layout/PublicNav';
 import { Footer } from '@/components/layout/Footer';
 import styles from './page.module.css';
 
+// Its canonical address comes from the running instance, not from the image build.
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
   title: 'Support. Sotto',
   description:

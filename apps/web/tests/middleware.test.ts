@@ -66,6 +66,7 @@ describe('public proxy routes without a database', () => {
     '/apple-icon.png',
     '/apple-touch-icon.png',
     '/brand/sotto-mark.svg',
+    '/opengraph-image',
     '/manifest.json',
     '/sw.js',
     '/sitemap.xml',
@@ -190,14 +191,19 @@ describe('public proxy routes without a database', () => {
       }
     }
   );
-  it('allows anonymous showcase visitors through to every sitemap page', async () => {
-    vi.stubEnv('SELF_HOSTED', 'false');
-    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://sotto.fm');
-    for (const { url } of sitemap()) {
-      const response = await proxy(request(new URL(url).pathname));
-      expect(response.headers.get('x-middleware-next'), url).toBe('1');
+  it.each(['true', 'false'])(
+    'allows anonymous visitors through to every sitemap page in self-hosted mode %s',
+    async (mode) => {
+      vi.stubEnv('SELF_HOSTED', mode);
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://sotto.example.com');
+      const pages = sitemap();
+      expect(pages.length).toBeGreaterThan(0);
+      for (const { url } of pages) {
+        const response = await proxy(request(new URL(url).pathname));
+        expect(response.headers.get('x-middleware-next'), url).toBe('1');
+      }
     }
-  });
+  );
 
   it('keeps the managed showcase available when shared state is unavailable', async () => {
     vi.stubEnv('SELF_HOSTED', 'false');

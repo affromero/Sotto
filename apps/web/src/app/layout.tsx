@@ -40,8 +40,9 @@ export const metadata: Metadata = {
     'pronunciation',
     'private',
   ],
+  // './' is the page being served. '/' would make every page name the homepage.
   alternates: {
-    canonical: '/',
+    canonical: './',
   },
   openGraph: {
     title: BRAND.title,
@@ -49,7 +50,7 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     siteName: BRAND.name,
-    url: appBaseUrl,
+    url: './',
   },
   twitter: {
     card: 'summary_large_image',

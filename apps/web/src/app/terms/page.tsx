@@ -3,6 +3,9 @@ import { Footer } from '@/components/layout/Footer';
 import { PLAY_CONDUCT_TITLE, PLAY_CONDUCT_PARAGRAPHS, PLAY_CONDUCT_VERSION } from '@sotto/shared';
 import styles from './page.module.css';
 
+// Its canonical address comes from the running instance, not from the image build.
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
   title: 'Terms. Sotto',
   description: 'Terms for the Sotto source-available software and self-hosted instances.',

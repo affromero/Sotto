@@ -12,6 +12,7 @@ describe('sitemap', () => {
   });
 
   it('lists the static pages on the configured deployment URL', () => {
+    vi.stubEnv('SELF_HOSTED', 'false');
     const urls = sitemap().map((entry) => entry.url);
 
     expect(urls).toContain('https://selfhost.example.com');

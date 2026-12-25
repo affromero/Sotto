@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { buildClassDocument, type BuildClassDocumentInput } from '@/lib/class-document';
 import { classIntroFromSeed } from '@/lib/classes/class-intro';
 import { COURSE_NOTES_CLASS_TITLE, resolveClassLessonDisplay } from '@/lib/course-notes/scope';
+import { getAppBaseUrl } from '@/lib/urls';
 import type { ClassDocument, ClassDocumentSection } from '@sotto/shared';
 import { PrintButton } from './PrintButton';
 import styles from './worksheet.module.css';
@@ -396,7 +397,7 @@ export default async function WorksheetPage({ params }: WorksheetPageProps) {
 
   const doc: ClassDocument = await buildClassDocument(input, {
     isAnswerKey: false,
-    appBaseUrl: process.env.NEXT_PUBLIC_APP_URL,
+    appBaseUrl: getAppBaseUrl(),
   });
 
   return (

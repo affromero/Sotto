@@ -32,7 +32,7 @@ class EstablishedProviderReviewTests(unittest.TestCase):
     def test_reviewed_implicit_provider_stays_enabled_during_overlap(self):
         state, output = self.controller.run_deployment(
             'compat-provider-success', implicit_gate=True, matching_contracts=True,
-            success=True, expect_rollback=False, prepaused=True, controller_timeout=60)
+            success=True, expect_rollback=False, prepaused=True)
         self.assertTrue(state['provider_enabled_at_web_start'], output)
         self.assertFalse(state['gate_disabled_before_cutover'], output)
         self.assertTrue(state['gate_enabled_after_controller'], output)
