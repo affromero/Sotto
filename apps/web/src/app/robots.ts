@@ -51,7 +51,6 @@ const DISALLOWED_PATHS = [
   '/settings',
   '/welcome',
   '/team',
-  '/_next/',
 ];
 
 export default function robots(): MetadataRoute.Robots {
