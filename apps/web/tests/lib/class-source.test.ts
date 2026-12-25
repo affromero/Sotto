@@ -117,8 +117,11 @@ describe('prepareClassSource', () => {
     expect(mockGenerateResponse).not.toHaveBeenCalled();
   });
 
-  it('throws ClassSourceError when the source has too little readable text', async () => {
-    mockExtractContent.mockResolvedValue(extracted({ text: 'too short' }));
+  it.each([
+    ['little text', 'too short'],
+    ['little text between pictures', `Hi <img src="https://a.example/b.svg" alt="c">`.repeat(20)],
+  ])('throws ClassSourceError for a source with %s', async (_name, text) => {
+    mockExtractContent.mockResolvedValue(extracted({ text }));
     await expect(
       prepareClassSource({
         url: 'https://thin.com/x',
