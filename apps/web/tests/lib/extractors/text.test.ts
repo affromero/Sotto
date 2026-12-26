@@ -167,6 +167,13 @@ describe('title of a text file', () => {
 
     expect(performance.now() - started).toBeLessThan(1_000);
   });
+
+  it('is found quickly in front matter with a long run of blanks', () => {
+    const started = performance.now();
+    extractTextFromString(`---\ntitle: a${' '.repeat(49_000)}b\n---\n\nText`);
+
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });
 
 describe('decodeText', () => {
