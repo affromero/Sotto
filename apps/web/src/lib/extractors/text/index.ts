@@ -97,7 +97,8 @@ export function startsLikeWebPage(body: string): boolean {
 /** The title in the front matter, or the first main heading outside code blocks and comments. */
 function findTitle(text: string): string | null {
   const frontMatter = /^---\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text);
-  const named = /^title:[ \t]*(["']?)([^\s>|"'].*?)\1[ \t]*$/m.exec(frontMatter?.[1] ?? '');
+  const fields = frontMatter?.[1].slice(0, TITLE_SEARCH_LENGTH) ?? '';
+  const named = /^title:[ \t]*(["']?)([^\s>|"'].*?)\1[ \t]*$/m.exec(fields);
   if (named) return named[2];
 
   const body = text

@@ -181,7 +181,7 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           submodules: recursive
       - name: Use a disposable containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833
         with:
           version: v29.2.0
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -242,7 +242,7 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           submodules: recursive
       - name: Use a disposable containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833
         with:
           version: v29.2.0
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -303,7 +303,7 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           submodules: recursive
       - name: Use a disposable containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833
         with:
           version: v29.2.0
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -441,7 +441,7 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           submodules: recursive
       - name: Use a disposable containerd image store
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833
         with:
           version: v29.2.0
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
@@ -508,7 +508,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
-      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6
+      - uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833
         with:
           version: v29.2.0
           daemon-config: '{"features":{"containerd-snapshotter":true}}'
