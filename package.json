@@ -54,7 +54,7 @@
   },
   "overrides": {
     "@hono/node-server": "2.1.6",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@prisma/config": {
       "deepmerge-ts": "8.0.2",
       "effect": "3.22.1"
