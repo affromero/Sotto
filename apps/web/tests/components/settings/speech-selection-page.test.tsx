@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   provider: 'local' as string | null,
   model: 'piper' as string | null,
   owner: true,
+  role: 'USER',
   configured: 'cartesia' as 'cartesia' | 'openai' | 'local' | null,
   configuredModel: 'stale-model',
   preferredLanguage: 'de',
@@ -19,7 +20,7 @@ vi.mock('@/lib/prisma', () => ({
     user: {
       findUnique: async () => ({
         name: 'Alice',
-        role: 'USER',
+        role: state.role,
         preferredLanguage: state.preferredLanguage,
         preferredTtsProvider: state.provider,
         preferredTtsModel: state.model,
@@ -50,6 +51,7 @@ vi.mock('@/lib/server-config', () => ({
   getServerInfra: async () => ({
     ttsProvider: state.configured,
     ttsBaseUrl: 'http://local-tts:8090',
+    aiBaseUrl: 'http://local-ai:11434/v1',
     ttsVoices: 'voice-a,voice-b',
   }),
   infra: (key: string) => (key === 'ttsProvider' ? (state.configured ?? undefined) : undefined),
@@ -61,6 +63,7 @@ beforeEach(() => {
   state.provider = 'local';
   state.model = 'piper';
   state.owner = true;
+  state.role = 'USER';
   state.configured = 'cartesia';
   state.configuredModel = 'stale-model';
   state.preferredLanguage = 'de';
@@ -142,6 +145,24 @@ describe('settings speech selection', () => {
     expect(screen.getByRole('button', { name: 'Disable audio' })).toBeEnabled();
     expect(screen.queryByLabelText('Speech endpoint URL')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Use local speech' })).not.toBeInTheDocument();
+  });
+  it.each([
+    {
+      owner: true,
+      role: 'ADMIN',
+      sent: ['local-tts:8090', 'local-ai:11434', 'voice-a', 'voice-b'],
+    },
+    { owner: false, role: 'ADMIN', sent: [] },
+    { owner: false, role: 'USER', sent: [] },
+  ])('sends $sent to a browser with owner=$owner and role=$role', async ({ sent, ...person }) => {
+    Object.assign(state, person);
+    // Props and keys of client components are part of the page that the browser receives.
+    const page = JSON.stringify(await SettingsPage());
+    expect(
+      ['local-tts:8090', 'local-ai:11434', 'voice-a', 'voice-b'].filter((server) =>
+        page.includes(server)
+      )
+    ).toEqual(sent);
   });
   it('keeps disabled audio outside the provider model registry', async () => {
     state.provider = 'disabled';

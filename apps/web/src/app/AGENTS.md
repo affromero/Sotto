@@ -135,6 +135,7 @@ and clears its latch only after valid audio, without changing speech preferences
 | `/api/v1/onboarding/interests`                                         | POST             | Yes   | Save interests (also used by the mobile onboarding)                                                                                                                                                                                       |
 | `/api/v1/onboarding/config`                                            | GET              | Yes   | Tells the /welcome wizard whether the instance is self-hosted, whether the user is the owner, and the current non-secret infra selection to prefill                                                                                       |
 | `/api/v1/onboarding/check-storage`                                     | POST             | Yes   | Owner-only onboarding check: writes/deletes a small object through the selected local/R2/S3 storage provider before paid audio generation is used                                                                                         |
+| `/api/v1/onboarding/check-local-speech`                                | POST             | Yes   | Checks local speech without following redirects. Owners can try new server addresses. Other learners check the saved servers.                                                                                                             |
 | `/api/v1/onboarding/save`                                              | POST             | Yes   | Unified welcome-wizard save: course at the placement level, note, provider preferences, and (owner-only) server infrastructure; marks onboarding complete. No-op demo when `SELF_HOSTED=false`                                            |
 | `/api/v1/source-connectors/readiness`                                  | GET              | Yes   | Private source connector readiness for Slack, Gmail via Google Workspace CLI, supported local agent, and Codex                                                                                                                            |
 | `/api/v1/learn/activity`                                               | GET              | Yes   | Daily activity heatmap + streaks for the learner, bucketed in their timezone; `days` is serialized from a Map into an ISO-day-keyed object. Same data the learn hub renders server-side, exposed for API clients                          |
@@ -196,7 +197,7 @@ and clears its latch only after valid audio, without changing speech preferences
 
 ## Route Groups
 
-`(dashboard)/` — dashboard layout. `(admin)/` — admin layout. (Single-user self-hosted: no login, so route groups are layout-only, not auth gates.)
+`(dashboard)/` and `(admin)/` define layouts. Every admin page with server data calls `requireAdmin()` itself. Client pages use guarded APIs.
 
 ## Adding Routes
 

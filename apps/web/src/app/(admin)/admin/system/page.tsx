@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { requireAdmin } from '@/lib/auth-guards';
 import { prisma } from '@/lib/prisma';
 import { DURATION_TOLERANCE_SECONDS } from '@/lib/duration';
 import { Glyph, type GlyphName } from '@/components/Glyph';
@@ -71,6 +73,7 @@ async function getDurationAccuracy() {
 }
 
 export default async function AdminSystemPage() {
+  if (!(await requireAdmin())) redirect('/dashboard');
   const accuracy = await getDurationAccuracy();
 
   return (

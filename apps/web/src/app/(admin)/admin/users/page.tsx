@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
-import { auth } from '@/lib/auth';
+import { requireAdmin } from '@/lib/auth-guards';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import Image from 'next/image';
 import { Glyph } from '@/components/Glyph';
 import styles from '@/app/(admin)/adminTheme.styles';
@@ -57,12 +58,11 @@ function pageHref(page: number, search?: string) {
 }
 
 export default async function AdminUsersPage({ searchParams }: PageProps) {
+  const ownerUserId = await requireAdmin();
+  if (!ownerUserId) redirect('/dashboard');
   const params = await searchParams;
   const search = params.search;
   const page = parseInt(params.page ?? '1', 10);
-
-  const session = await auth();
-  const ownerUserId = session?.isOwner ? session.user.id : null;
 
   const { users, total, totalPages } = await getUsers(search, page);
 

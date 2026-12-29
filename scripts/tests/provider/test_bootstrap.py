@@ -116,7 +116,8 @@ if name == 'docker' and args[0] == 'compose' and 'up' in args:
         state['networks']['sotto-network'] = {'Name': 'sotto-network', 'Id': '9' * 64,
             'Driver': 'bridge', 'Containers': {identifier: {} for identifier in ids.values()}, 'Labels': {}}
         image_names = {'postgres': 'pgvector/pgvector:pg17', 'redis': 'redis:7-alpine',
-            'pgbouncer': 'edoburu/pgbouncer:v1.23.1-p3', 'pinchtab': 'pinchtab/pinchtab'}
+            'pgbouncer': 'edoburu/pgbouncer:v1.23.1-p3',
+            'pinchtab': 'pinchtab/pinchtab@sha256:891acbea989478aeacaee1f0e2eacb5524805447a09c6427f2d8361c8b1cc73f'}
         state['infrastructure'] = [{
             'Name': '/sotto-prod-' + service, 'Id': identifier,
             'Image': 'sha256:' + 'c' * 64, 'Config': {'Image': image_names[service]},
@@ -218,6 +219,7 @@ class BootstrapTests(unittest.TestCase):
             'BYOK_ENCRYPTION_KEY': '0' * 32, 'SOTTO_STACK': 'sotto',
             'POSTGRES_USER': 'sotto', 'POSTGRES_DB': 'sotto', 'POSTGRES_PASSWORD': 'fixture-postgres',
             'REDIS_PASSWORD': 'fixture-redis', 'SOTTO_RELEASE_SHA': SHA,
+            'PINCHTAB_TOKEN': 'fixture-browser-' * 4,
             'DATABASE_URL': 'postgresql://sotto:fixture-postgres@pgbouncer:5432/sotto?pgbouncer=true',
             'DIRECT_DATABASE_URL': 'postgresql://sotto:fixture-postgres@postgres:5432/sotto',
             'REDIS_URL': 'redis://:fixture-redis@redis:6379',
@@ -340,6 +342,20 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn('deployment slot is missing', output)
         self.assertFalse(any(call[0] == 'docker' and ('up' in call or 'create' in call)
                              for call in self.calls()), output)
+
+    def test_browser_requires_a_valid_token_before_creating_volumes(self) -> None:
+        for token in ('', 'too-short', 'invalid token' * 4):
+            with self.subTest(length=len(token)):
+                self.values['PINCHTAB_TOKEN'] = token
+                status, output = self.run_bootstrap()
+                self.assertNotEqual(status, 0, output)
+                self.assertIn('PINCHTAB_TOKEN', output)
+                if token:
+                    self.assertNotIn(token, output)
+                self.assertFalse(any(
+                    call[:3] == ['docker', 'volume', 'create']
+                    for call in self.calls()
+                ))
 
     def test_credentials_with_uri_delimiters_or_whitespace_are_rejected(self):
         original = dict(self.values)

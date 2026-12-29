@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger';
 import { prismaUnfiltered } from '@/lib/prisma';
 import type { PrismaClient } from '@/generated/prisma/client';
 import { sottoDeviceService } from '@/lib/sidedoor/access/state/device-identity';
+import { sharedAccess } from '@/lib/sidedoor/access/core/service';
 import { ProviderActivationPendingError } from '@/lib/providers/shared/runtime-activation';
 
 describe('Sotto shared access HTTP configuration', () => {
@@ -66,6 +67,79 @@ describe('Sotto shared access HTTP configuration', () => {
       body: JSON.stringify({ password: 'owner password phrase' }),
     });
   }
+  function invalidSignIn(action: string, address: string) {
+    return accessRoutePost(
+      new Request(`https://sotto.example/api/v1/access/${action}`, {
+        method: 'POST',
+        headers: {
+          origin: 'https://sotto.example',
+          'content-type': 'application/json',
+          'x-forwarded-for': address,
+        },
+        body: '{}',
+      }),
+      { params: Promise.resolve({ action }) }
+    );
+  }
+
+  it('shares a sign-in window across requests and counts each trusted client separately', async () => {
+    vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'true');
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const address = attempt % 2 ? '2001:db8:0:0::1' : '2001:db8::1';
+      expect((await invalidSignIn('household', address)).status).toBe(400);
+    }
+    const blocked = await invalidSignIn('login', '2001:db8::1');
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect((await invalidSignIn('login', '192.0.2.4')).status).toBe(400);
+  });
+
+  it('ignores untrusted or ambiguous client headers and keeps the instance limit', async () => {
+    const now = Date.now() + 120_000;
+    const clock = vi.spyOn(sharedAccess, 'now').mockReturnValue(now);
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (attempt === 30) vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'true');
+      const address = attempt < 30 ? '192.0.2.4' : '192.0.2.5, 192.0.2.4';
+      expect((await invalidSignIn('login', address)).status).toBe(400);
+    }
+    expect((await invalidSignIn('household', '192.0.2.6')).status).toBe(429);
+    clock.mockReturnValue(now + 60_001);
+    expect((await invalidSignIn('login', '192.0.2.6')).status).toBe(400);
+  });
+
+  it('keeps overlapping cancellations and storage failures on the correct request', async () => {
+    const failures = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    vi.spyOn(prismaUnfiltered, '$transaction')
+      .mockImplementationOnce(async () => {
+        started.resolve();
+        await finish.promise;
+        controller.abort(new Error('navigation cancelled'));
+        throw controller.signal.reason;
+      })
+      .mockImplementationOnce(async () => {
+        finish.resolve();
+        throw Object.assign(new Error('database unavailable'), { code: 'P2028' });
+      });
+    const read = (signal?: AbortSignal) =>
+      accessRouteGet(
+        new Request('https://sotto.example/api/v1/access/session', {
+          headers: { cookie: 'sotto_session=opaque-session' },
+          signal,
+        }),
+        { params: Promise.resolve({ action: 'session' }) }
+      );
+    const first = read(controller.signal);
+    await started.promise;
+    const second = read();
+    expect((await first).status).toBe(499);
+    expect((await second).status).toBe(503);
+    expect(failures.mock.calls.map(([, details]) => details)).toEqual([
+      expect.objectContaining({ errorCode: 'P2028' }),
+    ]);
+  });
   it('uses direct Host after framework URL normalization and revokes the resulting session', async () => {
     const route = handler();
     const response = await route(

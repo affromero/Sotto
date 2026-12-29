@@ -201,6 +201,15 @@ REDIS_PASSWORD=<strong password>
 REDIS_URL=redis://:<strong password>@redis:6379
 ```
 
+The infrastructure Compose file runs Pinchtab. Generate a dedicated token
+with `openssl rand -hex 32` and set `PINCHTAB_TOKEN` in the private environment
+used by Compose and the workers. To enable browser extraction in the app, set
+`PINCHTAB_URL=http://pinchtab:9867`. Keep port 9867 private.
+
+Set `SIDEDOOR_TRUSTED_PROXY=true` only when the app accepts requests exclusively
+through a proxy that overwrites `X-Forwarded-For` with one verified client IP.
+This enables a sign-in limit per address alongside the instance limit.
+
 Storage ownership uses `DIRECT_DATABASE_URL` for session-level PostgreSQL locks.
 Point it at PostgreSQL directly or a session pool, never a transaction pool.
 When it is unset, storage uses `DATABASE_URL`, which must meet the same requirement.

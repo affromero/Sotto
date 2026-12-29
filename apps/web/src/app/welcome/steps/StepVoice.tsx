@@ -53,6 +53,7 @@ interface VoicePickerProps {
   baseUrls: Record<string, string>;
   onBaseUrl: (id: string, val: string) => void;
   localPlaceholder: string;
+  isOwner: boolean;
   demoMode: boolean;
   savedDetected: string[];
   /** Model options for the currently selected provider (empty for local/none). */
@@ -74,6 +75,7 @@ function VoicePicker({
   baseUrls,
   onBaseUrl,
   localPlaceholder,
+  isOwner,
   demoMode,
   savedDetected,
   modelOptions,
@@ -188,31 +190,39 @@ function VoicePicker({
             <Glyph name="lock" size={13} />
             {sel.name} · {sel.note} · runs on-device, no key needed
           </div>
-          <div className={c.vkRow}>
-            <span className={c.vkLabel}>
-              <Glyph name="link" size={13} /> {sel.name} endpoint
-            </span>
-            <input
-              className={c.vkInput}
-              type="text"
-              placeholder={localPlaceholder}
-              value={bu}
-              onChange={(e) => onBaseUrl(sel.id, e.target.value)}
-              aria-label={`${sel.name} endpoint URL (optional)`}
-            />
-            {sel.apiUrl ? (
-              <a
-                className={c.vkActionLink}
-                href={sel.apiUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={selectedLinkAria}
-              >
-                {selectedLinkLabel}
-              </a>
-            ) : null}
-          </div>
-          <div className={c.vkNote}>Optional · leave blank to use the default local endpoint.</div>
+          {isOwner ? (
+            <>
+              <div className={c.vkRow}>
+                <span className={c.vkLabel}>
+                  <Glyph name="link" size={13} /> {sel.name} endpoint
+                </span>
+                <input
+                  className={c.vkInput}
+                  type="text"
+                  placeholder={localPlaceholder}
+                  value={bu}
+                  onChange={(e) => onBaseUrl(sel.id, e.target.value)}
+                  aria-label={`${sel.name} endpoint URL (optional)`}
+                />
+                {sel.apiUrl ? (
+                  <a
+                    className={c.vkActionLink}
+                    href={sel.apiUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={selectedLinkAria}
+                  >
+                    {selectedLinkLabel}
+                  </a>
+                ) : null}
+              </div>
+              <div className={c.vkNote}>
+                Optional · leave blank to use the default local endpoint.
+              </div>
+            </>
+          ) : (
+            <div className={c.vkNote}>Uses the server the owner saved.</div>
+          )}
         </div>
       ) : (
         <div className={c.voiceKey}>
@@ -550,6 +560,8 @@ function VisualCuePicker({
 
 interface Props {
   voice: VoiceState;
+  /** Only the owner chooses the local speech servers; everyone else uses the saved ones. */
+  isOwner: boolean;
   demoMode: boolean;
   language: string;
   savedDetectedTts?: string[];
@@ -567,7 +579,7 @@ interface Props {
 interface LocalSpeechCheckItem {
   id: 'tts' | 'stt';
   label: string;
-  url: string;
+  url?: string;
   ok: boolean;
   detail: string;
 }
@@ -585,6 +597,7 @@ function isLocalProvider(id: string, providers: typeof TTS_PROVIDERS) {
 
 export function StepVoice({
   voice,
+  isOwner,
   demoMode,
   language,
   savedDetectedTts = [],
@@ -751,6 +764,7 @@ export function StepVoice({
         baseUrls={voice.baseUrls}
         onBaseUrl={setBaseUrl}
         localPlaceholder="http://localhost:8000"
+        isOwner={isOwner}
         demoMode={demoMode}
         savedDetected={savedDetectedTts}
         modelOptions={ttsModelOptions}
@@ -771,6 +785,7 @@ export function StepVoice({
         baseUrls={voice.baseUrls}
         onBaseUrl={setBaseUrl}
         localPlaceholder="http://localhost:8001/v1"
+        isOwner={isOwner}
         demoMode={demoMode}
         savedDetected={savedDetectedStt}
         modelOptions={sttModelOptions}
@@ -852,7 +867,7 @@ export function StepVoice({
                   <span className={c.localCheckItemHead}>
                     <Glyph name={item.ok ? 'check' : 'x'} size={13} />
                     <span>{item.label}</span>
-                    <code>{item.url}</code>
+                    {item.url ? <code>{item.url}</code> : null}
                   </span>
                   <span className={c.localCheckItemDetail}>{item.detail}</span>
                 </li>

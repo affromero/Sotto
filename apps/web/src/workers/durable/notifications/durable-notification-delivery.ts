@@ -126,6 +126,8 @@ export async function processDurableNotificationDelivery(
   } else {
     if (!captured.subscription) throw new Error('Admitted push delivery has no device');
     try {
+      // A refused address is settled below without a send. Its device stays, because the address
+      // is checked again for every notification and only the push service reports a lost device.
       sent =
         (await sendPushToSubscription(captured.subscription, {
           title: captured.notification.title,

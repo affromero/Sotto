@@ -125,6 +125,8 @@ export function SettingsForm({
   const [deleteAccountError, setDeleteAccountError] = useState('');
   const [emailNotifications, setEmailNotifications] = useState(initialEmailNotifications);
   const [pushNotifications, setPushNotifications] = useState(initialPushNotifications);
+  const [savingPush, setSavingPush] = useState(false);
+  const [pushError, setPushError] = useState('');
   const [showAgentUsageStatus, setShowAgentUsageStatus] = useState(initialShowAgentUsageStatus);
   const {
     pushState,
@@ -715,31 +717,61 @@ export function SettingsForm({
                   ? 'Push notifications are blocked in your browser settings'
                   : pushState === 'unsupported'
                     ? 'Push notifications are not supported in this browser'
-                    : 'Get notified when your lesson is ready'}
+                    : pushState === 'unavailable'
+                      ? 'Could not check this device. Turn on notifications to try again.'
+                      : 'Get notified when your lesson is ready'}
               </span>
             </div>
             <input
               type="checkbox"
               className={styles.toggle}
-              checked={pushNotifications}
-              disabled={pushState === 'denied' || pushState === 'unsupported'}
+              checked={pushNotifications && pushState === 'granted'}
+              disabled={
+                savingPush ||
+                pushState === 'loading' ||
+                pushState === 'denied' ||
+                pushState === 'unsupported'
+              }
               onChange={async (e) => {
                 const checked = e.target.checked;
-                setPushNotifications(checked);
-                await fetch('/api/v1/users/me', {
-                  method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ pushNotifications: checked }),
-                });
-                if (checked) {
-                  await pushSubscribe();
-                } else {
-                  await pushUnsubscribe();
+                setSavingPush(true);
+                setPushError('');
+                try {
+                  if (checked && pushState !== 'granted' && !(await pushSubscribe())) {
+                    setPushError('Could not enable push notifications on this device.');
+                    return;
+                  }
+                  if (checked === pushNotifications) return;
+                  const response = await fetch('/api/v1/users/me', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pushNotifications: checked }),
+                  });
+                  if (!response.ok) throw new Error('Push preference was not saved');
+                  setPushNotifications(checked);
+                  if (!checked) {
+                    try {
+                      await pushUnsubscribe();
+                    } catch {
+                      setPushError(
+                        'Push notifications are off for this profile, but this device could not be removed.'
+                      );
+                    }
+                  }
+                } catch {
+                  setPushError('Could not save your push notification preference. Try again.');
+                } finally {
+                  setSavingPush(false);
                 }
               }}
               aria-label="Toggle push notifications"
             />
           </label>
+          {pushError && (
+            <p className={styles.errorText} role="alert">
+              {pushError}
+            </p>
+          )}
           <label className={styles.toggleRow}>
             <div className={styles.toggleInfo}>
               <span className={styles.toggleLabel}>Agent Usage Status</span>

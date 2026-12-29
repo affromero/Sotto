@@ -89,6 +89,11 @@ SIDEDOOR_EXECUTION_DIR="./.sotto/executions"
 
 Add provider and storage settings in `/welcome` or Admin for the workflow you are testing.
 
+For browser extraction, generate a private token with `openssl rand -hex 32`.
+Set `PINCHTAB_TOKEN` to that value and `PINCHTAB_URL=http://127.0.0.1:9867`
+in `.env.local`. Run `docker compose --env-file .env.local up -d pinchtab`
+and restart the app and workers. PostgreSQL and Redis can run without Pinchtab.
+
 Partner play runs without courses or AI providers. Invitation pages offer
 home-screen installation and show native downloads only when real URLs are set:
 `SOTTO_IOS_APP_STORE_URL` on `apps.apple.com`,

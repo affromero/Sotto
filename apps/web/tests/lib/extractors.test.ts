@@ -626,6 +626,27 @@ describe('extractors', () => {
       expect(result.sourceType).toBe('html');
     });
 
+    it('keeps the static page when the browser ended on a private address', async () => {
+      vi.stubEnv('PINCHTAB_URL', 'http://localhost:9867');
+      const requested: string[] = [];
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+        const { pathname } = new URL(String(input));
+        requested.push(pathname);
+        if (pathname === '/navigate') return Response.json({ tabId: 'moved' });
+        if (pathname === '/tab') return Response.json({ closed: true });
+        if (pathname === '/text')
+          return Response.json({ url: 'http://192.168.1.20/', text: 'internal '.repeat(80) });
+        return new Response(THIN_HTML, { headers: { 'Content-Type': 'text/html' } });
+      });
+
+      const result = await extractContent('https://example.com/spa');
+
+      expect(requested).toContain('/text');
+      expect(result.title).toBe('SPA Page');
+      expect(result.text.trim()).toBe('Loading...');
+      expect(result.extractionMethod).not.toBe('pinchtab');
+    });
+
     it('skips Pinchtab when not configured', async () => {
       mockFetchResponse(THIN_HTML);
       vi.spyOn(pinchtabModule, 'isPinchtabAvailable').mockReturnValue(false);

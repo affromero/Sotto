@@ -1,6 +1,8 @@
 import React from 'react';
+import { requireAdmin } from '@/lib/auth-guards';
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { CopyButton } from '@/components/admin/CopyButton';
 import { CreateGitHubIssueButton } from './CreateGitHubIssueButton';
 import { RetryButton } from './RetryButton';
@@ -60,6 +62,7 @@ async function getEpisodes(search: string | undefined, status: string | undefine
 }
 
 export default async function AdminEpisodesPage({ searchParams }: PageProps) {
+  if (!(await requireAdmin())) redirect('/dashboard');
   const params = await searchParams;
   const search = params.search;
   const status = params.status ?? 'ALL';

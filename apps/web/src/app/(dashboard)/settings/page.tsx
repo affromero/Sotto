@@ -93,6 +93,10 @@ export default async function SettingsPage() {
 
   if (!user) return null;
 
+  const isOwner = session?.isOwner === true;
+  // Props and keys of client components reach the browser, so only the owner's page has the address.
+  const speechEndpoint = isOwner ? (infra.ttsBaseUrl ?? '') : '';
+
   const selectedInterestTagIds = userInterests.map((i) => i.tagId);
 
   // Sort categories by the order defined in ONBOARDING_TAG_SLUGS
@@ -243,7 +247,7 @@ export default async function SettingsPage() {
         initialShowAgentUsageStatus={user.showAgentUsageStatus}
       />
 
-      {user.role === 'ADMIN' && (
+      {isOwner && (
         <LocalAiSettings
           initialBaseUrl={infra.aiBaseUrl ?? ''}
           initialModel={infra.aiModel ?? ''}
@@ -251,11 +255,11 @@ export default async function SettingsPage() {
       )}
 
       <LocalSpeechSettings
-        canManageSharedSpeech={session?.isOwner === true}
-        key={`${speechMode}:${selectedTtsProvider}:${user.preferredTtsModel ?? ''}:${selectedLocalModel}:${infra.ttsBaseUrl ?? ''}`}
-        initialEndpoint={infra.ttsBaseUrl ?? ''}
+        canManageSharedSpeech={isOwner}
+        key={`${speechMode}:${selectedTtsProvider}:${user.preferredTtsModel ?? ''}:${selectedLocalModel}:${speechEndpoint}`}
+        initialEndpoint={speechEndpoint}
         initialModel={selectedLocalModel}
-        initialVoices={(infra.ttsVoices ?? '')
+        initialVoices={(isOwner ? (infra.ttsVoices ?? '') : '')
           .split(',')
           .map((voice) => voice.trim())
           .filter(Boolean)}

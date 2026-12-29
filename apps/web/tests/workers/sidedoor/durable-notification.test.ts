@@ -25,8 +25,14 @@ const boundary = vi.hoisted(() => {
   vi.stubEnv('NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'public');
   vi.stubEnv('VAPID_PRIVATE_KEY', 'private');
   vi.stubEnv('VAPID_SUBJECT', 'mailto:test@example.com');
-  return { database: null as PrismaClient | null, send: vi.fn(), publish: vi.fn() };
+  return {
+    database: null as PrismaClient | null,
+    send: vi.fn(),
+    publish: vi.fn(),
+    lookup: vi.fn(),
+  };
 });
+vi.mock('dns/promises', () => ({ lookup: boundary.lookup }));
 vi.mock('@/lib/prisma', async () => {
   const database = new Proxy(
     {},
@@ -451,6 +457,60 @@ suite('durable notification inbox and device receipts', () => {
       'https://push.example.com/second',
     ]);
     expect((await children()).every((record) => record.complete)).toBe(true);
+  });
+
+  async function secondDelivery() {
+    const delivery = (await children()).find(
+      (record) => (record.job.payload as { device?: { id: string } }).device?.id === 'second'
+    );
+    if (!delivery) throw new Error('Missing receipt for the second device');
+    return delivery;
+  }
+
+  it('settles a refused device without reporting a push or removing the device', async () => {
+    const parent = await fixture();
+    await instance.database.pushSubscription.update({
+      where: { id: 'second' },
+      data: { endpoint: 'https://10.0.0.8/second' },
+    });
+    await processDurableNotification(queued(parent));
+    const delivery = await secondDelivery();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await processDurableNotificationDelivery(queued(delivery));
+      expect((await secondDelivery()).complete).toBe(true);
+      expect(
+        await instance.database.notification.findUnique({ where: { id: parent.job.id } })
+      ).toMatchObject({ pushed: false });
+    }
+    expect(boundary.send.mock.calls).toEqual([]);
+    expect(
+      await instance.database.pushSubscription.findUnique({ where: { id: 'second' } })
+    ).not.toBeNull();
+  });
+
+  it('keeps a delivery pending through a DNS outage and sends on retry', async () => {
+    const parent = await fixture();
+    await processDurableNotification(queued(parent));
+    const delivery = await secondDelivery();
+    boundary.lookup
+      .mockRejectedValueOnce(new Error('EAI_AGAIN'))
+      .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }]);
+    const environment = process.env;
+    try {
+      process.env = { ...environment, NODE_ENV: 'production', VITEST: '' };
+      await expect(processDurableNotificationDelivery(queued(delivery))).rejects.toMatchObject({
+        name: 'UrlResolutionError',
+      });
+      expect((await secondDelivery()).complete).toBe(false);
+      expect(boundary.send.mock.calls).toEqual([]);
+      await processDurableNotificationDelivery(queued(delivery));
+      expect((await secondDelivery()).complete).toBe(true);
+      expect(boundary.send.mock.calls.map(([target]) => target.endpoint)).toEqual([
+        'https://push.example.com/second',
+      ]);
+    } finally {
+      process.env = environment;
+    }
   });
 
   it.each([205, 2005])(

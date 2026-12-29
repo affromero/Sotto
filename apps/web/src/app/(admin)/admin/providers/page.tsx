@@ -1,4 +1,5 @@
-import { auth } from '@/lib/auth';
+import { redirect } from 'next/navigation';
+import { requireAdmin } from '@/lib/auth-guards';
 import { getAutoModelConfig, resolveDisabledSystemAiProviders } from '@/lib/auto-model-config';
 import { listAiProviders, listByokProviders } from '@/lib/byok';
 import { getAgentStatus } from '@/lib/agent-availability';
@@ -23,8 +24,8 @@ import styles from '@/app/(admin)/adminTheme.styles';
 export const metadata = { title: 'Providers & models · Sotto admin' };
 
 export default async function AdminProvidersPage() {
-  const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = await requireAdmin();
+  if (!userId) redirect('/dashboard');
 
   const [
     config,
@@ -182,7 +183,7 @@ export default async function AdminProvidersPage() {
           selectedProviderLabel: selected ? getProviderMeta(selected).displayName : null,
           initialUsesConfiguredProvider:
             !user.preferredTtsProvider?.trim() && !user.preferredTtsModel?.trim(),
-          canManageSharedSpeech: session?.isOwner === true,
+          canManageSharedSpeech: true,
         }}
         autoModels={{ initialConfig: config, aiProviders, ttsProviders, sttProviders }}
         keys={{
@@ -198,7 +199,7 @@ export default async function AdminProvidersPage() {
           sttProviders: testable.stt,
         }}
       />
-      {session?.isOwner === true && <MaterialRecognitionCapabilities providers={aiProviders} />}
+      <MaterialRecognitionCapabilities providers={aiProviders} />
     </>
   );
 }

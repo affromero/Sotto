@@ -26,7 +26,10 @@ IMAGES = {
     'sotto-prod-postgres': 'pgvector/pgvector:pg17',
     'sotto-prod-redis': 'redis:7-alpine',
     'sotto-prod-pgbouncer': 'edoburu/pgbouncer:v1.23.1-p3',
-    'sotto-prod-pinchtab': 'pinchtab/pinchtab',
+    'sotto-prod-pinchtab': (
+        'pinchtab/pinchtab@sha256:'
+        '891acbea989478aeacaee1f0e2eacb5524805447a09c6427f2d8361c8b1cc73f'
+    ),
 }
 
 
@@ -57,6 +60,10 @@ def configuration() -> dict[str, str]:
     database = environment.get('POSTGRES_DB', 'sotto')
     password = environment.get('POSTGRES_PASSWORD', '')
     redis_password = environment.get('REDIS_PASSWORD', '')
+    if not re.fullmatch(
+        r'[A-Za-z0-9._~-]{32,}', environment.get('PINCHTAB_TOKEN', '')
+    ):
+        raise ValueError('Set PINCHTAB_TOKEN with openssl rand -hex 32')
     if not user or not database or not password or not redis_password:
         raise ValueError('Clean bootstrap requires its own database and Redis credentials')
     if (not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,62}', user)
@@ -80,6 +87,7 @@ def configuration() -> dict[str, str]:
     return {key: environment.get(key, '') for key in (
         'DATABASE_URL', 'DIRECT_DATABASE_URL', 'REDIS_URL', 'POSTGRES_USER',
         'POSTGRES_DB', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD', 'LOCAL_STORAGE_DIR',
+        'PINCHTAB_TOKEN',
     )}
 
 

@@ -127,7 +127,16 @@ services:
         max-file: '3'
 
   pinchtab:
-    image: pinchtab/pinchtab
+    image: pinchtab/pinchtab@sha256:891acbea989478aeacaee1f0e2eacb5524805447a09c6427f2d8361c8b1cc73f
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$BRIDGE_TOKEN" in
+          *[!A-Za-z0-9._~-]*) echo 'Invalid PINCHTAB_TOKEN' >&2; exit 78 ;;
+        esac
+        test "$${#BRIDGE_TOKEN}" -ge 32 || { echo 'Set PINCHTAB_TOKEN' >&2; exit 78; }
+        exec pinchtab
     container_name: sotto-prod-pinchtab
     restart: unless-stopped
     deploy:
@@ -135,6 +144,7 @@ services:
         limits:
           memory: 2g
     environment:
+      BRIDGE_TOKEN: '${PINCHTAB_TOKEN:-}'
       BRIDGE_BIND: '0.0.0.0'
       BRIDGE_PORT: '9867'
       BRIDGE_HEADLESS: 'true'
@@ -147,7 +157,11 @@ services:
     security_opt:
       - seccomp:unconfined
     healthcheck:
-      test: ['CMD-SHELL', 'wget -q --spider http://localhost:9867/health || exit 1']
+      test:
+        - CMD-SHELL
+        - >-
+          printf 'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\nConnection: close\r\n\r\n' "$$BRIDGE_TOKEN"
+          | nc -w 3 127.0.0.1 9867 | grep -q '^HTTP/1\.[01] 200 '
       interval: 30s
       timeout: 10s
       retries: 5

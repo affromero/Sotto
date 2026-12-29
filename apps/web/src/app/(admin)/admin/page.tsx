@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { requireAdmin } from '@/lib/auth-guards';
 import { getUsageOverview } from '@/lib/admin/usage-stats';
 import { fmtCompact, fmtInt, pctChange, fmtMeasured } from '@/lib/admin/format';
 import { colorForService } from '@/components/admin/serviceColors';
@@ -11,6 +13,7 @@ import styles from '@/app/(admin)/adminTheme.styles';
 const WINDOW_DAYS = 30;
 
 export default async function AdminOverviewPage() {
+  if (!(await requireAdmin())) redirect('/dashboard');
   const { headline, byService, byDay, learners } = await getUsageOverview(WINDOW_DAYS);
   const { total: totalUsers, signupsThisWeek } = learners;
 

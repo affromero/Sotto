@@ -534,6 +534,7 @@ describe('welcome hosted-demo mode', () => {
           ttsModel: {},
           sttModel: {},
         }}
+        isOwner={false}
         demoMode
         language="es"
         setVoice={vi.fn()}
@@ -575,6 +576,7 @@ describe('welcome hosted-demo mode', () => {
           ttsModel: {},
           sttModel: {},
         }}
+        isOwner
         demoMode={false}
         language="uk"
         setVoice={vi.fn()}
@@ -632,6 +634,7 @@ describe('welcome hosted-demo mode', () => {
     const renderStep = () => (
       <StepVoice
         voice={voice}
+        isOwner
         demoMode={false}
         language="es"
         setVoice={setVoice}
@@ -647,6 +650,7 @@ describe('welcome hosted-demo mode', () => {
     await user.click(screen.getByRole('button', { name: /^Check$/i }));
 
     expect(await screen.findByText(/Local speech endpoints are ready/i)).toBeInTheDocument();
+    expect(screen.getByText('http://localhost:8001/v1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Continue/i })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/onboarding/check-local-speech',

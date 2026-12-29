@@ -9,7 +9,12 @@ vi.mock('dns/promises', () => ({
   lookup: (...args: unknown[]) => mockLookup(...args),
 }));
 
-import { safeFetch, UrlValidationError } from '@/lib/url-validator';
+import {
+  safeFetch,
+  UrlResolutionError,
+  UrlValidationError,
+  validateUrl,
+} from '@/lib/url-validator';
 
 describe('safeFetch', () => {
   let originalFetch: typeof globalThis.fetch;
@@ -21,6 +26,7 @@ describe('safeFetch', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.unstubAllEnvs();
   });
 
   it('rejects direct requests to private IPs', async () => {
@@ -39,6 +45,19 @@ describe('safeFetch', () => {
     await expect(safeFetch('http://[fe90::1]/')).rejects.toThrow(UrlValidationError);
     await expect(safeFetch('http://[febf::1]/')).rejects.toThrow(UrlValidationError);
     await expect(safeFetch('http://sub.localhost/')).rejects.toThrow(UrlValidationError);
+  });
+
+  it('looks a name up exactly as the request does', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITEST', '');
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('page'));
+    // A name can have one answer with its final dot and another answer without it.
+    mockLookup.mockImplementation(async (name: string) => [
+      { address: name.endsWith('.') ? '10.0.0.8' : '93.184.216.34', family: 4 },
+    ]);
+
+    await expect(safeFetch('https://wiki.example/')).resolves.toMatchObject({ status: 200 });
+    await expect(safeFetch('https://wiki.example./')).rejects.toThrow(UrlValidationError);
   });
 
   it('rejects redirect to internal IP', async () => {
@@ -148,5 +167,78 @@ describe('safeFetch', () => {
         redirect: 'manual',
       })
     );
+  });
+});
+
+describe('validateUrl', () => {
+  beforeEach(() => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITEST', '');
+    mockLookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const refusal = (url: string) =>
+    validateUrl(url, ['https:']).then(
+      () => null,
+      (error: unknown) => error
+    );
+
+  it('accepts a name with a public answer', async () => {
+    expect(await refusal('https://push.example.com/device')).toBeNull();
+  });
+
+  it('tells a name without an answer right now apart from a refused address', async () => {
+    mockLookup.mockRejectedValue(new Error('EAI_AGAIN'));
+
+    const error = await refusal('https://push.example.com/device');
+    expect(error).toBeInstanceOf(UrlResolutionError);
+    expect(error).toBeInstanceOf(UrlValidationError);
+  });
+
+  it('treats an empty DNS response as a temporary failure', async () => {
+    mockLookup.mockResolvedValue([]);
+    expect(await refusal('https://push.example.com/device')).toBeInstanceOf(UrlResolutionError);
+  });
+
+  it('does not turn a validation failure into a DNS failure', async () => {
+    const failure = new Error('address inspection failed');
+    mockLookup.mockResolvedValue([
+      {
+        get family() {
+          throw failure;
+        },
+      },
+    ]);
+    expect(await refusal('https://push.example.com/device')).toBe(failure);
+  });
+
+  it.each([
+    ['a protocol outside the list', 'http://push.example.com/device'],
+    ['a private address', 'https://10.0.0.8/device'],
+    ['a blocked name', 'https://localhost/device'],
+    ['text that is no URL', 'push.example.com'],
+  ])('refuses %s for good, with or without a DNS answer', async (_case, url) => {
+    mockLookup.mockRejectedValue(new Error('EAI_AGAIN'));
+
+    const error = await refusal(url);
+
+    expect(error).toBeInstanceOf(UrlValidationError);
+    expect(error).not.toBeInstanceOf(UrlResolutionError);
+  });
+
+  it('refuses a name for good when its answer is a private address', async () => {
+    mockLookup.mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+      { address: '10.0.0.8', family: 4 },
+    ]);
+
+    const error = await refusal('https://push.example.com/device');
+
+    expect(error).toBeInstanceOf(UrlValidationError);
+    expect(error).not.toBeInstanceOf(UrlResolutionError);
   });
 });

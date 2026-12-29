@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation';
+import { requireAdmin } from '@/lib/auth-guards';
 import { getUsageReport } from '@/lib/admin/usage-stats';
 import { fmtUSD, fmtCompact, pctChange, fmtMeasured, fmtInt } from '@/lib/admin/format';
 import { colorForService } from '@/components/admin/serviceColors';
@@ -16,6 +18,7 @@ function prettyCategory(c: string): string {
 }
 
 export default async function AdminUsagePage() {
+  if (!(await requireAdmin())) redirect('/dashboard');
   const { headline, byService, byDay, byCategory, byUser } = await getUsageReport(WINDOW_DAYS);
 
   const delta =

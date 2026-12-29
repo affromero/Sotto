@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { logger } from '../logger';
+import { validateUrl } from '../url-validator';
 
 const PINCHTAB_TIMEOUT_MS = 30000;
 
@@ -13,6 +14,7 @@ export function isPinchtabAvailable(): boolean {
 /**
  * Extract page content via Pinchtab (headless Chrome + Readability).
  * POST /navigate to load the page, then GET /text for extracted content.
+ * The caller has checked `url`. The address where the browser ended is checked here.
  * Throws on any error — caller should catch and fall back.
  */
 export async function extractViaPinchtab(url: string): Promise<string> {
@@ -64,6 +66,8 @@ export async function extractViaPinchtab(url: string): Promise<string> {
         await delay(250, undefined, { signal: controller.signal });
         continue;
       }
+      // The browser follows redirects itself, so its text counts only on a public address.
+      await validateUrl(data.url ?? '');
       if (!data.text) throw new Error('Pinchtab /text returned empty content');
       logger.info('Pinchtab extraction succeeded', { url, length: data.text.length });
       return data.text;

@@ -1,11 +1,12 @@
-import { auth } from '@/lib/auth';
+import { redirect } from 'next/navigation';
+import { requireAdmin } from '@/lib/auth-guards';
 import { getTestableProviders } from '@/lib/admin/testable-providers';
 import { ModelTestPanel } from './ModelTestPanel';
 import styles from './page.module.css';
 
 export default async function AdminModelsPage() {
-  const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = await requireAdmin();
+  if (!userId) redirect('/dashboard');
   const { ai, tts, stt } = await getTestableProviders(userId);
 
   return (

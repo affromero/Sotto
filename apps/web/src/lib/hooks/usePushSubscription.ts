@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useCallback, useSyncExternalStore } from 'react';
+import { useState, useCallback, useEffect, useSyncExternalStore } from 'react';
 
-export type PushState = 'unsupported' | 'prompt' | 'granted' | 'denied' | 'loading';
+export type PushState = 'unsupported' | 'prompt' | 'granted' | 'denied' | 'loading' | 'unavailable';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -16,7 +16,11 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 function getBrowserPushState(): PushState {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+  if (
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window) ||
+    !('Notification' in window)
+  ) {
     return 'unsupported';
   }
   const permission = Notification.permission;
@@ -27,22 +31,54 @@ function getBrowserPushState(): PushState {
 
 const noopSubscribe = () => () => {};
 
+async function registered(subscription: PushSubscription, checkOnly: boolean): Promise<boolean> {
+  const { endpoint, keys } = subscription.toJSON();
+  if (!endpoint || !keys?.p256dh || !keys.auth) return false;
+  const response = await fetch('/api/v1/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(checkOnly ? { check: { endpoint, keys } } : { endpoint, keys }),
+  });
+  if (!response.ok) throw new Error('Could not confirm this device');
+  const result: { subscribed?: boolean } = await response.json();
+  if (typeof result?.subscribed !== 'boolean') throw new Error('Unexpected subscription response');
+  return result.subscribed;
+}
+
+async function currentDeviceRegistered(): Promise<boolean> {
+  const registration = await navigator.serviceWorker.getRegistration();
+  const subscription = await registration?.pushManager.getSubscription();
+  return subscription ? registered(subscription, true) : false;
+}
+
 export function usePushSubscription() {
   const browserState = useSyncExternalStore(
     noopSubscribe,
     getBrowserPushState,
-    () => 'loading' as PushState,
+    () => 'loading' as PushState
   );
 
-  // Override allows subscribe/unsubscribe to update state immediately
-  // without waiting for a browser permission change event (which doesn't exist)
+  // Browser permission survives a failed registration and switching profiles.
   const [stateOverride, setStateOverride] = useState<PushState | null>(null);
-  const pushState = stateOverride ?? browserState;
+  const pushState = stateOverride ?? (browserState === 'granted' ? 'loading' : browserState);
+
+  useEffect(() => {
+    if (browserState !== 'granted' || stateOverride !== null) return;
+    let active = true;
+    void currentDeviceRegistered()
+      .then((confirmed) => {
+        if (active) setStateOverride(confirmed ? 'granted' : 'prompt');
+      })
+      .catch(() => {
+        if (active) setStateOverride('unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [browserState, stateOverride]);
 
   const subscribe = useCallback(async (): Promise<boolean> => {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      return false;
-    }
+    if (getBrowserPushState() === 'unsupported') return false;
 
     const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
     if (!vapidKey) return false;
@@ -56,27 +92,11 @@ export function usePushSubscription() {
         applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
       });
 
-      const json = subscription.toJSON();
-      if (!json.endpoint || !json.keys) return false;
-
-      await fetch('/api/v1/notifications/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          endpoint: json.endpoint,
-          keys: {
-            p256dh: json.keys.p256dh,
-            auth: json.keys.auth,
-          },
-        }),
-      });
-
-      setStateOverride('granted');
-      return true;
+      const confirmed = await registered(subscription, false);
+      setStateOverride(confirmed ? 'granted' : 'prompt');
+      return confirmed;
     } catch {
-      if (Notification.permission === 'denied') {
-        setStateOverride('denied');
-      }
+      setStateOverride(Notification.permission === 'denied' ? 'denied' : 'prompt');
       return false;
     }
   }, []);
@@ -85,21 +105,24 @@ export function usePushSubscription() {
     if (!('serviceWorker' in navigator)) return;
 
     const registration = await navigator.serviceWorker.getRegistration();
-    if (!registration) return;
-
-    const subscription = await registration.pushManager.getSubscription();
-    if (!subscription) return;
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription) {
+      setStateOverride('prompt');
+      return;
+    }
 
     const endpoint = subscription.endpoint;
-    await subscription.unsubscribe();
-
-    await fetch('/api/v1/notifications/subscribe', {
+    const response = await fetch('/api/v1/notifications/subscribe', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ endpoint }),
     });
 
+    if (!response.ok || (await response.json())?.subscribed !== false) {
+      throw new Error('Could not unregister this device');
+    }
     setStateOverride('prompt');
+    await subscription.unsubscribe();
   }, []);
 
   return { pushState, subscribe, unsubscribe };

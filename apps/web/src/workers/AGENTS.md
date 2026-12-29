@@ -199,8 +199,10 @@ uses keyset pages of 100 devices in the admission transaction.
 transaction. Devices added after admission are excluded. The delivery worker
 checks current opt-in and subscription credentials before each device send.
 Successful devices receive separate completion receipts; retries do not send
-to completed devices. External acceptance before a lost database response can
-still repeat a send. Stable notification IDs replace existing browser cards.
+to completed devices. A device whose stored address is never allowed completes
+without a send and stays registered. External acceptance before a lost
+database response can still repeat a send. Stable notification IDs replace
+existing browser cards.
 Matching scope tombstones and cleanup identities suppress each notification
 job independently, including after an external send. Missing data without
 deletion proof remains an error. Snapshot and payload erasure, retention, and

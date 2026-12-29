@@ -11,6 +11,9 @@ vi.mock('@/lib/prisma', () => ({
     return boundary.database;
   },
 }));
+vi.mock('@/lib/auth', () => ({
+  auth: async () => ({ user: { id: 'owner' }, isOwner: true }),
+}));
 import { logUsage } from '@/lib/usage-logger';
 import { withClassPreparationUsage } from '@/lib/classes/preparation/usage';
 import {

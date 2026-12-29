@@ -764,6 +764,7 @@ export function WelcomeFlow({ initialConfig, modelMeta = EMPTY_MODEL_META }: Wel
       stepView = (
         <StepVoice
           voice={voice}
+          isOwner={config.isOwner}
           demoMode={demoMode}
           savedDetectedTts={welcomeCredentialDiscovery(credentialSession, 'saved').tts}
           savedDetectedStt={welcomeCredentialDiscovery(credentialSession, 'saved').stt}

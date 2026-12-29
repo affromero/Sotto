@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Agent } from 'node:https';
+import type { LookupFunction } from 'node:net';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/logger';
 
@@ -23,6 +25,9 @@ vi.mock('@/lib/logger', () => ({
 
 const mockSetVapidDetails = vi.fn();
 const mockSendNotification = vi.fn();
+const mockLookup = vi.fn();
+
+vi.mock('dns/promises', () => ({ lookup: (...args: unknown[]) => mockLookup(...args) }));
 
 vi.mock('web-push', async () => {
   return {
@@ -104,6 +109,135 @@ describe('push-notifications', () => {
         { title: 'Ready', body: 'Ready' }
       )
     ).rejects.toBe(failure);
+  });
+
+  describe('a single device with a stored address', () => {
+    const target = (endpoint: string) => ({
+      id: 'device',
+      userId: 'learner',
+      endpoint,
+      p256dh: 'device-key',
+      auth: 'device-auth',
+    });
+    async function send(endpoint: string) {
+      const { sendPushToSubscription } = await import('@/lib/push-notifications');
+      mockSendNotification.mockResolvedValue(undefined);
+      return sendPushToSubscription(target(endpoint), { title: 'Ready', body: 'Ready' });
+    }
+
+    it.each([
+      'http://push.example.com/old',
+      'https://localhost/old',
+      'https://10.0.0.8/old',
+      'https://169.254.169.254/old',
+      'https://[::1]/old',
+    ])('reports %s as refused and sends nothing', async (endpoint) => {
+      await expect(send(endpoint)).resolves.toBe('refused');
+      expect(mockSendNotification.mock.calls).toEqual([]);
+    });
+
+    it('reports a name as refused when its answer is a private address', async () => {
+      process.env = { ...process.env, NODE_ENV: 'production', VITEST: '' };
+      mockLookup.mockResolvedValue([{ address: '10.0.0.8', family: 4 }]);
+
+      await expect(send('https://push.example.com/device')).resolves.toBe('refused');
+      expect(mockSendNotification.mock.calls).toEqual([]);
+    });
+
+    it('fails the delivery for a retry while the name has no answer', async () => {
+      process.env = { ...process.env, NODE_ENV: 'production', VITEST: '' };
+      mockLookup.mockRejectedValue(new Error('EAI_AGAIN'));
+
+      await expect(send('https://push.example.com/device')).rejects.toMatchObject({
+        name: 'UrlResolutionError',
+      });
+      expect(mockSendNotification.mock.calls).toEqual([]);
+    });
+
+    it('connects only to the addresses checked for this delivery', async () => {
+      process.env = { ...process.env, NODE_ENV: 'production', VITEST: '' };
+      const addresses = [
+        { address: '93.184.216.34', family: 4 },
+        { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
+      ];
+      mockLookup
+        .mockResolvedValueOnce(addresses)
+        .mockResolvedValue([{ address: '10.0.0.8', family: 4 }]);
+      const endpoint = 'https://push.example.com/device';
+      await expect(send(endpoint)).resolves.toBe('delivered');
+      const [device, , options] = mockSendNotification.mock.calls[0]!;
+      expect(device.endpoint).toBe(endpoint);
+      expect(options.agent).toBeInstanceOf(Agent);
+      const lookup: LookupFunction = options.agent.options.lookup;
+      const resolve = (host: string, all: boolean, family: number) =>
+        new Promise((resolve, reject) => {
+          lookup(host, { all, family }, (error, address) => {
+            if (error) reject(error);
+            else resolve(address);
+          });
+        });
+      await expect(resolve('push.example.com', true, 0)).resolves.toEqual(addresses);
+      await expect(resolve('push.example.com', false, 6)).resolves.toBe(addresses[1]!.address);
+      await expect(resolve('other.example.com', true, 0)).rejects.toThrow();
+    });
+  });
+
+  describe('stored addresses', () => {
+    const device = (id: string, endpoint: string) => ({
+      id,
+      userId: 'user1',
+      endpoint,
+      p256dh: 'key',
+      auth: 'auth',
+      createdAt: new Date(),
+    });
+    const contacted = () => mockSendNotification.mock.calls.map(([target]) => target.endpoint);
+    async function notify(...devices: ReturnType<typeof device>[]) {
+      const { sendPushNotification } = await import('@/lib/push-notifications');
+      vi.mocked(prisma.pushSubscription.findMany).mockResolvedValue(devices);
+      mockSendNotification.mockResolvedValue(undefined);
+      return sendPushNotification({ userId: 'user1', title: 'Ready', body: 'Ready' });
+    }
+
+    it.each([
+      'http://push.example.com/old',
+      'https://localhost/old',
+      'https://127.0.0.1/old',
+      'https://192.168.1.20/old',
+      'https://169.254.169.254/old',
+      'https://[::1]/old',
+    ])('sends nothing to %s and keeps the device', async (endpoint) => {
+      const good = 'https://push.example.com/good';
+
+      expect(await notify(device('old', endpoint), device('good', good))).toMatchObject({
+        sent: 1,
+        failed: 1,
+        expired: 0,
+        deliveries: [
+          { subscriptionId: 'old', status: 'refused' },
+          { subscriptionId: 'good', status: 'delivered' },
+        ],
+      });
+      expect(contacted()).toEqual([good]);
+      expect(vi.mocked(prisma.pushSubscription.deleteMany).mock.calls).toEqual([]);
+    });
+
+    it('follows the current DNS answer and keeps the device through a DNS failure', async () => {
+      process.env = { ...process.env, NODE_ENV: 'production', VITEST: '' };
+      const stored = device('device', 'https://push.example.com/device');
+
+      mockLookup.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }]);
+      expect(await notify(stored)).toMatchObject({ sent: 1, failed: 0, expired: 0 });
+      expect(contacted()).toEqual([stored.endpoint]);
+
+      mockSendNotification.mockClear();
+      mockLookup.mockResolvedValueOnce([{ address: '10.0.0.8', family: 4 }]);
+      expect(await notify(stored)).toMatchObject({ sent: 0, failed: 1, expired: 0 });
+      mockLookup.mockRejectedValueOnce(new Error('EAI_AGAIN'));
+      expect(await notify(stored)).toMatchObject({ sent: 0, failed: 1, expired: 0 });
+      expect(contacted()).toEqual([]);
+      expect(vi.mocked(prisma.pushSubscription.deleteMany).mock.calls).toEqual([]);
+    });
   });
 
   it('sends push notification to all user subscriptions', async () => {
@@ -293,7 +427,7 @@ describe('push-notifications', () => {
       deliveries: [
         expect.objectContaining({
           subscriptionId: 'sub1',
-          status: 'retry',
+          status: 'refused',
           version: expect.stringMatching(/^[a-f0-9]{64}$/),
         }),
       ],

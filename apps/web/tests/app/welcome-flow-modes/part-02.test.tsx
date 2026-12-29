@@ -213,6 +213,52 @@ describe('welcome hosted-demo mode', () => {
     window.history.pushState({}, '', '/welcome');
   });
 
+  it('checks the saved speech servers for a learner without asking for an address', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      withWelcomeCredentialBoundary(credentialBoundary, async () =>
+        Response.json({
+          ok: true,
+          checks: [
+            { id: 'tts', label: 'Text to speech', ok: true, detail: 'Speech passed.' },
+            { id: 'stt', label: 'Speech to text', ok: true, detail: 'Transcription passed.' },
+          ],
+        })
+      )
+    );
+
+    render(
+      <StepVoice
+        voice={{
+          tts: 'local',
+          stt: 'whisper',
+          visualCueProvider: 'off',
+          keys: {},
+          baseUrls: {},
+          ttsModel: {},
+          sttModel: {},
+        }}
+        isOwner={false}
+        demoMode={false}
+        language="es"
+        setVoice={vi.fn()}
+        onNext={vi.fn()}
+        onBack={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByLabelText(/endpoint URL/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/server the owner saved/i)).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /^Check$/i }));
+
+    expect(await screen.findByText('Speech passed.')).toBeInTheDocument();
+    expect(screen.getByText('Transcription passed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue/i })).toBeEnabled();
+  });
+
   it('saves an optional visual cue provider key during self-host setup', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockResolvedValue({

@@ -1,9 +1,18 @@
 import { lookup } from 'dns/promises';
+import type { LookupAddress } from 'node:dns';
 
 export class UrlValidationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'UrlValidationError';
+  }
+}
+
+/** Name resolution can recover on the next attempt. */
+export class UrlResolutionError extends UrlValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UrlResolutionError';
   }
 }
 
@@ -64,11 +73,15 @@ function isPrivateIPv6(ip: string): boolean {
 }
 
 /**
- * Validate a URL is safe for server-side fetching.
- * Rejects private/reserved IPs, non-HTTP(S) schemes, and known metadata endpoints.
- * Throws UrlValidationError on invalid URLs.
+ * Check a URL and return the addresses that may be used for this connection.
+ * Rejects private/reserved IPs, schemes outside `protocols`, and known metadata endpoints.
+ * Throws UrlValidationError on a refused URL, and its subclass UrlResolutionError when the name
+ * cannot be resolved right now.
  */
-async function validateUrl(url: string): Promise<void> {
+export async function validateUrl(
+  url: string,
+  protocols = ['http:', 'https:']
+): Promise<LookupAddress[] | undefined> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -76,10 +89,11 @@ async function validateUrl(url: string): Promise<void> {
     throw new UrlValidationError('Invalid URL format');
   }
 
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (!protocols.includes(parsed.protocol)) {
     throw new UrlValidationError(`Unsupported protocol: ${parsed.protocol}`);
   }
 
+  // The rules below ignore a final dot. DNS gets the name exactly as the request does.
   const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
 
   if (BLOCKED_HOSTNAMES.has(hostname) || hostname.endsWith('.localhost')) {
@@ -92,7 +106,7 @@ async function validateUrl(url: string): Promise<void> {
     if (isPrivateIPv4(hostname)) {
       throw new UrlValidationError('URL resolves to a private IP address');
     }
-    return;
+    return [{ address: hostname, family: 4 }];
   }
 
   // IPv6 in brackets
@@ -101,7 +115,7 @@ async function validateUrl(url: string): Promise<void> {
     if (isPrivateIPv6(ipv6Match[1])) {
       throw new UrlValidationError('URL resolves to a private IP address');
     }
-    return;
+    return [{ address: ipv6Match[1], family: 6 }];
   }
 
   // DNS resolve and check
@@ -109,20 +123,22 @@ async function validateUrl(url: string): Promise<void> {
     return;
   }
 
+  let addresses: LookupAddress[];
   try {
-    const result = await lookup(hostname, { all: true });
-    for (const entry of result) {
-      if (entry.family === 4 && isPrivateIPv4(entry.address)) {
-        throw new UrlValidationError('URL resolves to a private IP address');
-      }
-      if (entry.family === 6 && isPrivateIPv6(entry.address)) {
-        throw new UrlValidationError('URL resolves to a private IP address');
-      }
-    }
-  } catch (err) {
-    if (err instanceof UrlValidationError) throw err;
-    throw new UrlValidationError(`DNS resolution failed for ${hostname}`);
+    addresses = await lookup(parsed.hostname, { all: true });
+  } catch {
+    throw new UrlResolutionError(`DNS resolution failed for ${hostname}`);
   }
+  if (!addresses.length) throw new UrlResolutionError(`No DNS answer for ${hostname}`);
+  for (const entry of addresses) {
+    if (
+      (entry.family === 4 && isPrivateIPv4(entry.address)) ||
+      (entry.family === 6 && isPrivateIPv6(entry.address))
+    ) {
+      throw new UrlValidationError('URL resolves to a private IP address');
+    }
+  }
+  return addresses;
 }
 
 const MAX_REDIRECTS = 5;

@@ -71,7 +71,8 @@ describe('pinchtab client', () => {
           return Response.json({ closed: action === 'close' && open.delete(tabId) });
         }
         const id = endpoint.searchParams.get('tabId');
-        return Response.json({ text: id && open.has(id) ? id : 'wrong article' });
+        const text = id && open.has(id) ? id : 'wrong article';
+        return Response.json({ url: `https://example.com${id}`, text });
       });
       const articles = await Promise.all([
         extractViaPinchtab('https://example.com/first'),
@@ -97,16 +98,53 @@ describe('pinchtab client', () => {
       ]);
     });
 
+    it.each([
+      'http://localhost:3000/',
+      'http://127.0.0.1/',
+      'https://192.168.1.20/status',
+      'http://169.254.169.254/latest/meta-data',
+      'http://[::1]/',
+      'chrome-error://chromewebdata/',
+      undefined,
+    ])('gives no text when the browser ended on %s', async (url) => {
+      process.env.PINCHTAB_URL = 'http://localhost:9867';
+      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ tabId: 'moved' }))
+        .mockResolvedValueOnce(Response.json({ url, text: 'Text of another page' }));
+
+      await expect(extractViaPinchtab('https://example.com/article')).rejects.toMatchObject({
+        name: 'UrlValidationError',
+      });
+      expect(JSON.parse(fetchSpy.mock.calls[2][1]?.body as string)).toEqual({
+        action: 'close',
+        tabId: 'moved',
+      });
+    });
+
+    it('reads a page that redirected to another public address', async () => {
+      process.env.PINCHTAB_URL = 'http://localhost:9867';
+      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ tabId: 'moved' }))
+        .mockResolvedValueOnce(
+          Response.json({ url: 'http://www.example.org/article', text: 'Moved article' })
+        );
+
+      await expect(extractViaPinchtab('https://example.com/article')).resolves.toBe(
+        'Moved article'
+      );
+    });
+
     it('navigates then extracts text content', async () => {
       process.env.PINCHTAB_URL = 'http://localhost:9867';
       const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
 
-      fetchSpy.mockResolvedValueOnce(Response.json({ tabId: 'article/1' })).mockResolvedValueOnce(
-        new Response(JSON.stringify({ text: 'Extracted article content here' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      ); // /text
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ tabId: 'article/1' }))
+        .mockResolvedValueOnce(
+          Response.json({ url: 'https://example.com/spa', text: 'Extracted article content here' })
+        ); // /text
 
       const result = await extractViaPinchtab('https://example.com/spa');
 
@@ -138,7 +176,7 @@ describe('pinchtab client', () => {
 
       fetchSpy
         .mockResolvedValueOnce(Response.json({ tabId: 'auth' }))
-        .mockResolvedValueOnce(new Response(JSON.stringify({ text: 'content' }), { status: 200 }));
+        .mockResolvedValueOnce(Response.json({ url: 'https://example.com', text: 'content' }));
 
       await extractViaPinchtab('https://example.com');
 
@@ -188,7 +226,7 @@ describe('pinchtab client', () => {
 
       fetchSpy
         .mockResolvedValueOnce(Response.json({ tabId: 'empty' }))
-        .mockResolvedValueOnce(new Response(JSON.stringify({ text: '' }), { status: 200 }));
+        .mockResolvedValueOnce(Response.json({ url: 'https://example.com', text: '' }));
 
       await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
         'Pinchtab /text returned empty content'

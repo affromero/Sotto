@@ -3,11 +3,25 @@ import {
   isRequestAbortError,
   logAccessFailure,
 } from '@/lib/sidedoor/access/core/http';
-import { requestAccessServices } from '@/lib/sidedoor/access/core/service';
+import { isIP } from 'node:net';
+import { withAccessRequest } from '@/lib/sidedoor/access/core/service';
 import { errorResponse } from '@/lib/api-response';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function clientAddress(request: Request): string | undefined {
+  if (process.env.SIDEDOOR_TRUSTED_PROXY !== 'true') return;
+  const address = request.headers.get('x-forwarded-for')?.trim();
+  if (!address || address.includes('%')) return;
+  // The trusted proxy replaces the header with a single address. Ignore lists.
+  switch (isIP(address)) {
+    case 4:
+      return address;
+    case 6:
+      return new URL(`http://[${address}]`).hostname;
+  }
+}
 
 async function handle(request: Request, context: { params: Promise<{ action: string }> }) {
   let response: Response;
@@ -16,14 +30,16 @@ async function handle(request: Request, context: { params: Promise<{ action: str
   try {
     request.signal.throwIfAborted();
     const { action } = await context.params;
-    const services = requestAccessServices({
-      signal: request.signal,
-      onError: (error) => {
-        capturedError = error;
-        hasCapturedError = true;
+    response = await withAccessRequest(
+      {
+        signal: request.signal,
+        onError: (error) => {
+          capturedError = error;
+          hasCapturedError = true;
+        },
       },
-    });
-    response = await accessHandler(services)(request, action);
+      () => accessHandler()(request, action, clientAddress(request))
+    );
     if (response.status === 503) {
       if (hasCapturedError) {
         if (isRequestAbortError(request, capturedError)) {

@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { requireAdmin } from '@/lib/auth-guards';
 import { CopyButton } from '@/components/admin/CopyButton';
 import {
   listAdminPreparationFailures,
@@ -277,6 +279,7 @@ function renderRecord(record: AdminPreparationFailureRecord) {
 }
 
 export default async function AdminPreparationFailuresPage({ searchParams }: PageProps) {
+  if (!(await requireAdmin())) redirect('/dashboard');
   const params = await searchParams;
   const courseId = params.courseId?.trim() || undefined;
   const failures = await listAdminPreparationFailures({ courseId, limit: 25 });

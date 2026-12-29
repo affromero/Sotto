@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SettingsForm } from '@/app/(dashboard)/settings/SettingsForm';
@@ -137,4 +137,95 @@ it('sends account deletion confirmation and shows any server refusal', async () 
   } finally {
     fetchAccount.mockRestore();
   }
+});
+
+describe('push preferences', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  function pushBrowser() {
+    vi.stubEnv('NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'dGVzdA');
+    vi.stubGlobal('PushManager', class {});
+    vi.stubGlobal('Notification', { permission: 'default' });
+    const endpoint = 'https://push.example.com/s';
+    const device = {
+      endpoint,
+      toJSON: () => ({ endpoint, keys: { p256dh: 'key', auth: 'auth' } }),
+      unsubscribe: async () => true,
+    };
+    const registration = {
+      pushManager: {
+        subscribe: async () => device,
+        getSubscription: async () => device,
+      },
+    };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        register: async () => registration,
+        getRegistration: async () => registration,
+        ready: Promise.resolve(registration),
+      },
+    });
+  }
+
+  it('leaves push off and shows the refusal when registration fails', async () => {
+    pushBrowser();
+    const saved: unknown[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/ai-models') return Response.json({ models: [] });
+      if (url === '/api/v1/users/me') saved.push(JSON.parse(String(init?.body)));
+      return Response.json({ subscribed: false }, { status: 400 });
+    });
+    render(<SettingsForm {...props} />);
+    const toggle = screen.getByLabelText('Toggle push notifications');
+    await userEvent.click(toggle);
+    expect(
+      await screen.findByText('Could not enable push notifications on this device.')
+    ).toBeVisible();
+    expect(toggle).not.toBeChecked();
+    expect(saved).toEqual([]);
+  });
+
+  it('keeps the preference off after a failed save and can retry it', async () => {
+    pushBrowser();
+    let saveOk = false;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/v1/ai-models') return Response.json({ models: [] });
+      if (url === '/api/v1/users/me') return new Response(null, { status: saveOk ? 204 : 503 });
+      return Response.json({ subscribed: true });
+    });
+    render(<SettingsForm {...props} />);
+    const toggle = screen.getByLabelText('Toggle push notifications');
+    await userEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(toggle).not.toBeChecked();
+    saveOk = true;
+    await userEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('registers a new device without changing an enabled preference and reports a failed removal', async () => {
+    pushBrowser();
+    const saved: unknown[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/ai-models') return Response.json({ models: [] });
+      if (url === '/api/v1/users/me') saved.push(JSON.parse(String(init?.body)));
+      if (init?.method === 'DELETE') return new Response(null, { status: 503 });
+      return Response.json({ subscribed: true });
+    });
+    render(<SettingsForm {...props} initialPushNotifications />);
+    const toggle = screen.getByLabelText('Toggle push notifications');
+    await userEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(saved).toEqual([]);
+    await userEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('off for this profile');
+    expect(toggle).not.toBeChecked();
+    expect(saved).toEqual([{ pushNotifications: false }]);
+  });
 });
