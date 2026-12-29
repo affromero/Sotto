@@ -67,7 +67,37 @@ describe('Sotto shared access HTTP configuration', () => {
       body: JSON.stringify({ password: 'owner password phrase' }),
     });
   }
-  function invalidSignIn(action: string, address: string) {
+
+  // The route shares a minute counter across requests. Start each case in a fresh window.
+  let windowStart = Date.now();
+  function loginWindow() {
+    windowStart += 120_000;
+    return vi.spyOn(sharedAccess, 'now').mockReturnValue(windowStart);
+  }
+
+  function useHouseholdStore() {
+    loginWindow();
+    vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'true');
+    vi.spyOn(sharedAccess.store, 'read').mockImplementation(access.store.read.bind(access.store));
+    vi.spyOn(sharedAccess.store, 'transact').mockImplementation(
+      access.store.transact.bind(access.store)
+    );
+  }
+
+  function passwordAttempt(
+    address: string,
+    password = 'incorrect phrase',
+    headers: Record<string, string> = {}
+  ) {
+    return accessPost('household', address, { password }, headers);
+  }
+
+  function accessPost(
+    action: string,
+    address: string,
+    body: Record<string, string> = {},
+    headers: Record<string, string> = {}
+  ) {
     return accessRoutePost(
       new Request(`https://sotto.example/api/v1/access/${action}`, {
         method: 'POST',
@@ -75,36 +105,112 @@ describe('Sotto shared access HTTP configuration', () => {
           origin: 'https://sotto.example',
           'content-type': 'application/json',
           'x-forwarded-for': address,
+          ...headers,
         },
-        body: '{}',
+        body: JSON.stringify(body),
       }),
       { params: Promise.resolve({ action }) }
     );
   }
 
   it('shares a sign-in window across requests and counts each trusted client separately', async () => {
+    loginWindow();
     vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'true');
     for (let attempt = 0; attempt < 10; attempt++) {
       const address = attempt % 2 ? '2001:db8:0:0::1' : '2001:db8::1';
-      expect((await invalidSignIn('household', address)).status).toBe(400);
+      expect((await accessPost('household', address)).status).toBe(400);
     }
-    const blocked = await invalidSignIn('login', '2001:db8::1');
+    const blocked = await accessPost('login', '2001:db8::1');
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
-    expect((await invalidSignIn('login', '192.0.2.4')).status).toBe(400);
+    expect((await accessPost('login', '192.0.2.4')).status).toBe(400);
   });
 
   it('ignores untrusted or ambiguous client headers and keeps the instance limit', async () => {
-    const now = Date.now() + 120_000;
-    const clock = vi.spyOn(sharedAccess, 'now').mockReturnValue(now);
+    const clock = loginWindow();
     for (let attempt = 0; attempt < 60; attempt++) {
       if (attempt === 30) vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'true');
       const address = attempt < 30 ? '192.0.2.4' : '192.0.2.5, 192.0.2.4';
-      expect((await invalidSignIn('login', address)).status).toBe(400);
+      expect((await accessPost('login', address)).status).toBe(400);
     }
-    expect((await invalidSignIn('household', '192.0.2.6')).status).toBe(429);
-    clock.mockReturnValue(now + 60_001);
-    expect((await invalidSignIn('login', '192.0.2.6')).status).toBe(400);
+    expect((await accessPost('household', '192.0.2.6')).status).toBe(429);
+    clock.mockReturnValue(windowStart + 60_001);
+    expect((await accessPost('login', '192.0.2.6')).status).toBe(400);
+  });
+
+  it.each([
+    ['2001:db8:1234:5::1', '2001:0db8:1234:0005:ffff::9', '2001:db8:1234:6::1'],
+    ['192.0.2.12', '::ffff:192.0.2.12', '192.0.2.13'],
+  ])(
+    'reserves the other household attempts after five failures from %s',
+    async (first, same, other) => {
+      useHouseholdStore();
+      for (let i = 0; i < 5; i++) {
+        expect((await passwordAttempt(i % 2 ? first : same)).status).toBe(401);
+      }
+      const blocked = await passwordAttempt(first, 'owner password phrase');
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get('Retry-After')).toBe('900');
+      expect(blocked.headers.has('set-cookie')).toBe(false);
+      const allowed = await passwordAttempt(other, 'owner password phrase');
+      expect(allowed.status).toBe(200);
+      expect(allowed.headers.has('set-cookie')).toBe(true);
+    }
+  );
+
+  it('does not assign a network to nonstandard IPv4 notation', async () => {
+    useHouseholdStore();
+    for (const address of ['127.1', '0xc0000201', '0300.0000.0002.0001']) {
+      expect((await passwordAttempt(address)).status).toBe(401);
+    }
+    const [window] = (await access.store.read()).failures;
+    expect(window?.household?.attempts.map((attempt) => attempt.source)).toEqual(
+      Array(3).fill(null)
+    );
+  });
+
+  it('counts unverified attempts only against the household and keeps passkey sign-in available', async () => {
+    useHouseholdStore();
+    const address = '192.0.2.77';
+    const password = 'owner password phrase';
+    await access.store.transact((state) => {
+      state.passkeys.push({
+        scope: 'household',
+        principalId: null,
+        householdEpoch: state.householdEpoch,
+        id: 'dGVzdA',
+        name: 'Test passkey',
+        publicKey: 'dGVzdA',
+        transports: ['internal'],
+        counter: 0,
+        backedUp: false,
+        createdAt: windowStart,
+      });
+    });
+    for (let i = 0; i < 5; i++) {
+      expect(
+        (await passwordAttempt(address, 'incorrect phrase', { 'cf-worker': 'demo.example' })).status
+      ).toBe(401);
+    }
+    expect((await passwordAttempt(address, password)).status).toBe(200);
+    vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'false');
+    expect((await passwordAttempt(address)).status).toBe(401);
+    vi.stubEnv('SIDEDOOR_TRUSTED_PROXY', 'true');
+    for (const value of ['fe80::1%en0', address + ', 192.0.2.1', '[::1]', 'unknown']) {
+      expect((await passwordAttempt(value)).status).toBe(401);
+    }
+    const [window] = (await access.store.read()).failures;
+    expect(window?.household?.attempts.map((attempt) => attempt.source)).toEqual(
+      Array(10).fill(null)
+    );
+    const blocked = await passwordAttempt('198.51.100.1', password);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('Retry-After')).toBe('900');
+    const options = await accessPost('household-authentication-options', address);
+    expect(options.status).toBe(200);
+    expect(await options.json()).toMatchObject({
+      options: { allowCredentials: [{ id: 'dGVzdA' }], userVerification: 'required' },
+    });
   });
 
   it('keeps overlapping cancellations and storage failures on the correct request', async () => {
