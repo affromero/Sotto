@@ -7,6 +7,8 @@ Selected vocabulary:
 Reviewed lesson:
 {{TEACHING}}
 
+On the first draft and every revision, trace each required form to an explanation or worked example in the reviewed lesson when one is supplied. Keep the facts precise. A deadline says when something is due and tells you nothing about the speaker's preference. If a task needs untaught grammar, simplify the source sentence and revise the instructions and model answer to match.
+
 Generate exactly {{COUNT}} translation tasks. The learner translates supplied sentences from {{NATIVE}} into {{TARGET}}. Supply every fact and a concrete situation; the learner must not invent a story or choose an easier topic.
 
 Language policy:

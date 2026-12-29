@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma, prismaUnfiltered } from './prisma';
 import { capturedLearningAiOptions, resolveCapturedLearningAi } from './learning-ai';
-import { formatNotesForPrompt } from './course-notes';
+import { formatNotesForPrompt, learnerContextForPrompt } from './course-notes';
 import type { ClassTeaching } from '@sotto/shared';
 import { createAIProvider } from './providers/ai';
 import { loadAndRender } from './prompt-loader';
@@ -329,6 +329,7 @@ export async function composeSpeakingPrompts(
       lessonContext: {
         title: p.objective,
         objective: p.objective,
+        learnerContext: learnerContextForPrompt(p.note),
         grammarPoints: [],
         targetVocab: p.targetVocab,
         teaching: p.teaching,

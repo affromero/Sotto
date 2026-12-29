@@ -84,6 +84,7 @@ import { authorizedLearnerExecution } from '../helpers/runtime/provider-executio
 import { SAMPLE_PROMPTS, writingResponse } from './learning/writing-provider-fixture';
 
 const SAMPLE = writingResponse(SAMPLE_PROMPTS);
+const sampleResponse = { content: SAMPLE, inputTokens: 10, outputTokens: 20, model: 'm' };
 
 const PARAMS = {
   userId: 'u1',
@@ -117,12 +118,7 @@ beforeEach(() => {
     model: 'm',
   }));
   mockLoadAndRender.mockReturnValue('system prompt');
-  mockGenerateResponse.mockResolvedValue({
-    content: SAMPLE,
-    inputTokens: 10,
-    outputTokens: 20,
-    model: 'm',
-  });
+  mockGenerateResponse.mockResolvedValue(sampleResponse);
   mockClassSectionCreate.mockResolvedValue({ id: 'section-w' });
   mockWritingPromptCreateMany.mockResolvedValue({ count: 3 });
 });
@@ -148,16 +144,20 @@ describe('composeWritingPrompts', () => {
       model: 'm',
       execution: { ...PARAMS.execution, sourceDocuments },
     });
+    const note = 'The timetable covers weekdays only.';
     await composeWritingPrompts({
       ...PARAMS,
+      note,
       level: 'A1',
       targetLang: 'ru',
       execution: { ...PARAMS.execution, initialA1Class: true },
     });
     expect(mockGenerateResponse.mock.calls[0][0]).toContain('do not assume prior ru knowledge');
     expect(mockGenerateResponse.mock.calls[0][2].sourceDocuments).toBe(sourceDocuments);
-    for (const request of mockTeachingResponse.mock.calls)
+    for (const request of mockTeachingResponse.mock.calls) {
       expect(request[2]?.sourceDocuments).toBeUndefined();
+      expect(JSON.parse(request[1][0].content).lessonContext.learnerContext).toBe(note);
+    }
   });
   it.each([null, undefined, 'Different beginning'])(
     'rejects incompatible fixed starters within the existing replacement budget',
@@ -525,14 +525,12 @@ describe('composeWritingPrompts', () => {
       },
       { ...SAMPLE_PROMPTS[2], guidance: 'Use the past tense for tomorrow.' },
     ]);
-    mockGenerateResponse
-      .mockResolvedValueOnce({ content: SAMPLE, inputTokens: 10, outputTokens: 20, model: 'm' })
-      .mockResolvedValueOnce({
-        content: replacement,
-        inputTokens: 11,
-        outputTokens: 21,
-        model: 'm',
-      });
+    mockGenerateResponse.mockResolvedValueOnce(sampleResponse).mockResolvedValueOnce({
+      content: replacement,
+      inputTokens: 11,
+      outputTokens: 21,
+      model: 'm',
+    });
     mockTeachingResponse
       .mockResolvedValueOnce({
         content: JSON.stringify({
@@ -672,14 +670,12 @@ describe('composeWritingPrompts', () => {
       }),
       model: 'm',
     });
-    mockGenerateResponse
-      .mockResolvedValueOnce({ content: SAMPLE, inputTokens: 10, outputTokens: 20, model: 'm' })
-      .mockResolvedValueOnce({
-        content: writingResponse([{ task: 'Missing source.', taskType: 'completion' }]),
-        inputTokens: 1,
-        outputTokens: 1,
-        model: 'm',
-      });
+    mockGenerateResponse.mockResolvedValueOnce(sampleResponse).mockResolvedValueOnce({
+      content: writingResponse([{ task: 'Missing source.', taskType: 'completion' }]),
+      inputTokens: 1,
+      outputTokens: 1,
+      model: 'm',
+    });
 
     await expect(composeWritingPrompts(PARAMS)).rejects.toThrow(/source text/i);
     expect(mockGenerateResponse).toHaveBeenCalledTimes(2);
@@ -784,7 +780,7 @@ describe('composeWritingPrompts', () => {
       model: 'm',
     });
     mockGenerateResponse
-      .mockResolvedValueOnce({ content: SAMPLE, inputTokens: 10, outputTokens: 20, model: 'm' })
+      .mockResolvedValueOnce(sampleResponse)
       .mockRejectedValueOnce(new Error('Provider unavailable'));
 
     await expect(composeWritingPrompts(PARAMS)).rejects.toThrow('Provider unavailable');

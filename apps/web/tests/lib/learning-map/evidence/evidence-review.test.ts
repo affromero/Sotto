@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import Ajv from 'ajv';
 const boundary = vi.hoisted(() => ({ respond: vi.fn() }));
 vi.mock('@/lib/learning-ai', () => ({
   resolveCapturedLearningAi: async () => ({ provider: 'configured', model: 'configured-model' }),
@@ -51,6 +52,30 @@ function reviewer(
   );
 }
 describe('independent criterion attribution', () => {
+  it('requests an empty quote only for unassigned objectives in the provider schema', async () => {
+    const { scope, task, criterion } = assessmentFixture('READING');
+    reviewer();
+    await reviewObjectiveTasks({
+      userId: 'user-1',
+      execution,
+      scope,
+      skill: 'READING',
+      tasks: [task],
+    });
+    const [system, , options] = boundary.respond.mock.calls[0];
+    expect(system).toMatch(/null.*empty string/i);
+    const validate = new Ajv().compile(options.jsonSchema.schema);
+    const accepts = (objectiveId: string | null, elicitationQuote: string) =>
+      validate({
+        inputSha256: 'a'.repeat(64),
+        items: [{ index: 0, objectiveId, elicitationQuote, rationale: 'A supported reason.' }],
+      });
+    expect(accepts(null, '')).toBe(true);
+    expect(accepts(null, 'a quote')).toBe(false);
+    expect(accepts(criterion.objectiveId, '')).toBe(false);
+    expect(accepts(criterion.objectiveId, 'a quote')).toBe(true);
+  });
+
   it('preserves only directly reviewed exact criteria after existing generation quality checks', async () => {
     const assessed = assessmentFixture('READING');
     reviewer();

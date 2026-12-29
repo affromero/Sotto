@@ -19,6 +19,7 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 import { generateSectionQuestions, type GeneratedQuestion } from '@/lib/class-generation';
+import { SectionQualityError } from '@/lib/classes/section-quality';
 import {
   selectSectionQuestionRepair,
   mergeSectionQuestionRepair,
@@ -169,7 +170,8 @@ describe('targeted section question repair', () => {
     }
   });
 
-  it('requests only the rejected reading question and preserves the approved passage without re-emitting it', async () => {
+  const defects = ['key', 'key and explanation', 'failed replacement'];
+  it.each(defects)('repairs only rejected reading questions (%s)', async (defect) => {
     const requestedIndices: Array<number[] | undefined> = [];
     const repairPrompts: string[] = [];
     let attempt = 0;
@@ -226,7 +228,9 @@ describe('targeted section question repair', () => {
               issues: [],
               questions: input.questions.map((row: { index: number }) => ({
                 index: row.index,
-                acceptableOptionIndices: [attempt === 1 && row.index === 3 ? 2 : 0],
+                acceptableOptionIndices: [
+                  row.index === 3 && (attempt === 1 || defect === 'failed replacement') ? 2 : 0,
+                ],
                 issues: [],
               })),
             }),
@@ -242,6 +246,10 @@ describe('targeted section question repair', () => {
                 sourceParts: Array<{ index: number; fieldPath: string[] }>;
               }) => {
                 const answerSupport = readingSupportFixture(item);
+                if (defect !== 'key' && attempt === 1 && item.index === 1) {
+                  answerSupport.explanation.status = 'unstated';
+                  answerSupport.explanation.passagePartIndices = [];
+                }
                 return name === 'class_teaching_critic'
                   ? { index: item.index, findings: [], answerSupport }
                   : { index: item.index, criticDecisions: [], newFindings: [], answerSupport };
@@ -253,7 +261,7 @@ describe('targeted section question repair', () => {
       }
     );
 
-    const result = await generateSectionQuestions({
+    const generation = generateSectionQuestions({
       userId: 'u1',
       execution: blockedProviderExecution('u1'),
       skill: 'READING',
@@ -266,13 +274,21 @@ describe('targeted section question repair', () => {
       seed: 'reading-repair-seed',
     });
 
-    expect(requestedIndices).toEqual([undefined, [3]]);
+    if (defect === 'failed replacement') {
+      const error: unknown = await generation.catch((reason: unknown) => reason);
+      if (!(error instanceof SectionQualityError)) throw error;
+      expect(error.blindReviewFailure?.reviews).toHaveLength(2);
+      expect(requestedIndices).toEqual([undefined, [1, 3]]);
+      return;
+    }
+    const result = await generation;
+    const repaired = defect === 'key' ? [3] : [1, 3];
+    expect(requestedIndices).toEqual([undefined, repaired]);
     expect(repairPrompts[0]).toContain('Keep the approved reading passage unchanged');
     expect(result).toHaveLength(5);
     expect(result.every((question) => question.passageText === PASSAGE)).toBe(true);
-    expect(result[3].question).toContain('repaired');
-    for (const index of [0, 1, 2, 4]) {
-      expect(result[index].question).toContain('initial');
+    for (const [index, question] of result.entries()) {
+      expect(question.question).toContain(repaired.includes(index) ? 'repaired' : 'initial');
     }
   });
 
@@ -397,6 +413,22 @@ describe('targeted section question repair', () => {
     expect(requestedIndices).toEqual([undefined, undefined]);
     expect(result[0].passageText).toContain('Siempre llega temprano.');
     expect(result.every((question) => question.question.includes('full-regen'))).toBe(true);
+  });
+
+  it('never retains a blind-approved reading question without a teaching verdict', () => {
+    const questions = [0, 1].map((index) => ({ ...readingFixture(index), passageText: PASSAGE }));
+    expect(
+      selectSectionQuestionRepair({
+        skill: 'READING',
+        questions,
+        blindApprovedIndices: new Set([0]),
+        hasGlobalBlindDefect: false,
+        teachingRejection: undefined,
+        authenticFailure: undefined,
+        teachingApproved: false,
+        passageTextDefect: false,
+      })
+    ).toBeUndefined();
   });
 
   it('preserves original questionIndex hashing in orderQuizChoices and enforces exact merge indices', () => {

@@ -3,7 +3,7 @@ import { structuredOutputInstructions } from './providers/ai-registry';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { createAIProvider } from './providers/ai';
 import { loadAndRender } from './prompt-loader';
-import { formatNotesForPrompt } from './course-notes';
+import { formatNotesForPrompt, learnerContextForPrompt } from './course-notes';
 import { orderQuizChoices } from './classes/quiz/choice-order';
 import {
   parseGeneratedQuestions,
@@ -263,7 +263,7 @@ function normalizeQuestions(
         );
       const options = (q.distractors as string[]).map((option) => option.trim());
       options.splice(q.correctIndex, 0, vocabularyLemmas[q.targetIndex]);
-      return { ...q, question: q.question.replace(/_____[ \t]+([.,])/, '_____$1'), options };
+      return { ...q, options };
     });
   }
   const readingPassage = useSourcePassage
@@ -308,7 +308,7 @@ function normalizeQuestions(
     questionIndices,
     questions: raw.map((q) => ({
       question: requireTaskContext
-        ? `${(q.taskContext as string).trim()}\n${(q.question as string).trim()}`
+        ? `${(q.taskContext as string).trim()}\n${(q.question as string).trim().replace(/__[ \t]+(?=[.,])/g, '__')}`
         : (q.question as string).trim(),
       options: (q.options as string[]).map((option) => option.trim()),
       correctIndex: q.correctIndex as number,
@@ -557,12 +557,16 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
         )
           blindApprovedQuestionIndices.add(row.index);
     }
-    if (p.skill === 'READING' && assessment.feedback && issues.length)
-      teachingFailure = combineTeachingFailures(
-        teachingFailure,
-        captureBlindSectionFailure(questions, assessment.feedback, 'explanations')
-      );
-    if ((issues.length === 0 || sectionSkill === 'GRAMMAR') && !duplicateChoices) {
+    // A correct key alone cannot justify keeping the question's explanation.
+    const canKeepReadingItems =
+      sectionSkill === 'READING' &&
+      generationAttempt < MAX_GENERATION_ATTEMPTS &&
+      !hasGlobalBlindDefect &&
+      blindApprovedQuestionIndices.size > 0;
+    if (
+      !duplicateChoices &&
+      (!issues.length || sectionSkill === 'GRAMMAR' || canKeepReadingItems)
+    ) {
       try {
         stage = 'teaching_review';
         await reviewTeachingContent({
@@ -578,6 +582,7 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
           lessonContext: {
             title: p.objective,
             objective: p.objective,
+            learnerContext: learnerContextForPrompt(p.note),
             grammarPoints: p.grammarPoints,
             targetVocab: p.targetVocab,
             ...(p.teaching ? { teaching: p.teaching } : {}),
@@ -598,6 +603,13 @@ export async function generateSectionQuestions(p: SectionGenParams): Promise<Gen
         throw error;
       }
     }
+    // Save one rejection per reading attempt. When teaching also failed, its
+    // verdict was recorded above and sectionFeedback carries the blind defects.
+    if (sectionSkill === 'READING' && assessment.feedback && issues.length)
+      teachingFailure = combineTeachingFailures(
+        teachingFailure,
+        captureBlindSectionFailure(questions, assessment.feedback, 'explanations')
+      );
     return issues;
   };
   let lastError = 'invalid class-section output';

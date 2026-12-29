@@ -599,8 +599,12 @@ and cancellation propagate without retrying under another provider. This is a
 probabilistic check, not a guarantee of pedagogical correctness.
 `classes/quality/teaching-quality.ts` adds fail-closed reviews of the exact normalized
 intro (including repaired content and visuals), writing tasks, or question
-explanations. Reading explanations require a successful blind solve as described
-above. Structurally valid, coverage-complete grammar and vocabulary candidates with
+explanations. Exercise teaching reviews receive the same sanitized learner
+context as the author. Blind solves omit it. Reading publication requires a successful blind
+solve. Before a partial rewrite, check the explanations of the first reading
+set when some questions pass and the passage has no global defect. Keep only
+questions that passed both checks. Structurally valid, coverage-complete
+grammar and vocabulary candidates with
 distinct choices collect both the blind solve and paired teaching audit before the
 existing bounded repair, even when the blind solve rejects a question. Repair receives
 both sets of feedback. Preserve whole questions only when complete indexed blind

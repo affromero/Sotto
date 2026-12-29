@@ -848,10 +848,12 @@ describe('composeSpeakingPrompts', () => {
 
   it('uses the accepted class teaching in the speaking task and its quality review', async () => {
     setupHappyPath();
-    await composeSpeakingPrompts({ ...PARAMS, refId: 'class-1', teaching: sampleTeaching });
+    const note = 'Practise buying a train ticket.';
+    await composeSpeakingPrompts({ ...PARAMS, refId: 'class-1', teaching: sampleTeaching, note });
     expect(mockGenerateResponse.mock.calls[0][0]).toContain(JSON.stringify(sampleTeaching));
     const review = JSON.parse(mockTeachingResponse.mock.calls[0][1][0].content);
     expect(review.lessonContext.teaching).toEqual(sampleTeaching);
+    expect(review.lessonContext.learnerContext).toBe(note);
   });
 
   it('returns composed prompts (with reference TTS) without persisting a class section', async () => {
