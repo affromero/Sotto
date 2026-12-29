@@ -441,6 +441,7 @@ export const LANGUAGES: Language[] = [
     hi: 'hello',
     names: {
       en: 'English',
+      cs: 'Angličtina',
       es: 'Inglés',
       fr: 'Anglais',
       de: 'Englisch',
@@ -457,6 +458,7 @@ export const LANGUAGES: Language[] = [
     hi: 'ciao',
     names: {
       en: 'Italian',
+      cs: 'Italština',
       es: 'Italiano',
       fr: 'Italien',
       de: 'Italienisch',
@@ -473,6 +475,7 @@ export const LANGUAGES: Language[] = [
     hi: 'こんにちは',
     names: {
       en: 'Japanese',
+      cs: 'Japonština',
       es: 'Japonés',
       fr: 'Japonais',
       de: 'Japanisch',
@@ -489,6 +492,7 @@ export const LANGUAGES: Language[] = [
     hi: 'bonjour',
     names: {
       en: 'French',
+      cs: 'Francouzština',
       es: 'Francés',
       fr: 'Français',
       de: 'Französisch',
@@ -505,6 +509,7 @@ export const LANGUAGES: Language[] = [
     hi: 'hola',
     names: {
       en: 'Spanish',
+      cs: 'Španělština',
       es: 'Español',
       fr: 'Espagnol',
       de: 'Spanisch',
@@ -521,6 +526,7 @@ export const LANGUAGES: Language[] = [
     hi: 'hallo',
     names: {
       en: 'German',
+      cs: 'Němčina',
       es: 'Alemán',
       fr: 'Allemand',
       de: 'Deutsch',
@@ -537,6 +543,7 @@ export const LANGUAGES: Language[] = [
     hi: 'olá',
     names: {
       en: 'Portuguese',
+      cs: 'Portugalština',
       es: 'Portugués',
       fr: 'Portugais',
       de: 'Portugiesisch',
@@ -553,6 +560,7 @@ export const LANGUAGES: Language[] = [
     hi: '안녕',
     names: {
       en: 'Korean',
+      cs: 'Korejština',
       es: 'Coreano',
       fr: 'Coréen',
       de: 'Koreanisch',
@@ -569,6 +577,7 @@ export const LANGUAGES: Language[] = [
     hi: 'مرحبا',
     names: {
       en: 'Arabic',
+      cs: 'Arabština',
       es: 'Árabe',
       fr: 'Arabe',
       de: 'Arabisch',
@@ -582,6 +591,7 @@ export const LANGUAGES: Language[] = [
 
 export const BASE_LANGS: BaseLang[] = [
   { code: 'en', name: 'English' },
+  { code: 'cs', name: 'Čeština' },
   { code: 'ru', name: 'Русский' },
   { code: 'es', name: 'Español' },
   { code: 'fr', name: 'Français' },

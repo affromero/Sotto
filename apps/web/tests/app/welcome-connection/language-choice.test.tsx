@@ -23,15 +23,18 @@ function LanguageChoice() {
 }
 
 it.each([
-  { source: 'Русский', target: 'German', pair: 'ru:de' },
-  { source: 'Español', target: 'French', pair: 'es:fr' },
+  { source: 'Русский', target: 'German', pair: 'ru:de', label: 'German' },
+  { source: 'Español', target: 'French', pair: 'es:fr', label: 'Francés' },
+  { source: 'Čeština', target: 'Japanese', pair: 'cs:ja', label: 'Japonština' },
 ])('continues with $pair after choosing both sides of the language bridge', async (choice) => {
   const user = userEvent.setup();
   render(<LanguageChoice />);
   const next = screen.getByRole('button', { name: 'Continue to agent setup' });
   expect(next).toBeDisabled();
   await user.click(screen.getByRole('button', { name: choice.source }));
-  await user.click(screen.getByRole('button', { name: 'Learn ' + choice.target }));
+  const target = screen.getByRole('button', { name: 'Learn ' + choice.target });
+  expect(target).toHaveTextContent(choice.label);
+  await user.click(target);
   expect(screen.getByRole('button', { name: choice.source })).toHaveAttribute(
     'aria-pressed',
     'true'
