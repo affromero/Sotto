@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -38,7 +39,7 @@ with open(os.environ["TEST_LOG"], "a") as log:
             record['frozen_note'] = config.get('services', {}).get('web', {}).get('environment', {}).get('EXTRA_POLICY')
             record['frozen_mode'] = pathlib.Path(argument).stat().st_mode & 0o777
     log.write(json.dumps(record) + "\n")
-if name == "sleep":
+if name in ("sleep", "npx"):
     sys.exit(0)
 if name == "lsof":
     sys.exit(1)
@@ -236,6 +237,29 @@ class SelfHostTests(unittest.TestCase):
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_agent_bridge_requests_the_web_apps_pinned_core(self) -> None:
+        # Restrict PATH so an installed bridge cannot run during this test.
+        for name in ("bash", "mkdir", "chmod"):
+            (self.bin / name).symlink_to(f"/bin/{name}")
+        (self.bin / "python3").symlink_to(sys.executable)
+        npx = self.bin / "npx"
+        npx.write_text(BOUNDARY)
+        npx.chmod(0o755)
+        bridge = self.install / "cli-bridge"
+        bridge.mkdir()
+        (bridge / "bridge.token").write_text("test-only")
+
+        result = self.run_script("sotto-host", "agent-bridge", PATH=str(self.bin))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        web = json.loads((ROOT / "apps/web/package.json").read_text())
+        version = web["dependencies"]["thesidedoor-core"]
+        call, = self.commands()
+        self.assertEqual(call["command"], "npx")
+        self.assertEqual(
+            call["args"][:4],
+            ["--yes", "--package", f"thesidedoor-core@{version}", "sidedoor-cli-bridge"],
+        )
 
     def test_access_list_uses_the_bundled_operator(self):
         result = self.run_script("sotto-host", "access", "list")

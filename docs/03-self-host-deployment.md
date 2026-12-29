@@ -208,7 +208,23 @@ used by Compose and the workers. To enable browser extraction in the app, set
 
 Set `SIDEDOOR_TRUSTED_PROXY=true` only when the app accepts requests exclusively
 through a proxy that overwrites `X-Forwarded-For` with one verified client IP.
-This enables a sign-in limit per address alongside the instance limit.
+The proxy must remove any client-supplied `CF-Worker` value and preserve
+trusted Worker markers from the edge.
+In each 15-minute window, one verified network can use five of the ten
+household password attempts. People on the same Wi-Fi may share those
+five. IPv4 and its mapped IPv6 form count together. Other IPv6 addresses
+share a limit within their /64. A successful sign-in leaves previous
+failures in place. Passkeys remain available during a password lockout.
+
+Without a verified address, only the household total applies to password
+attempts. Sotto ignores address lists, invalid addresses and requests marked
+with `CF-Worker` when identifying a network. Short request limits also
+apply to the sign-in endpoint.
+
+Keep every process that writes access state on the same Sidedoor version.
+Stop old writers before starting the new ones. Before a downgrade to 0.8.1,
+pause sign-ins and let active 15-minute windows expire. Older versions drop
+the per-network counts when they save access state.
 
 Storage ownership uses `DIRECT_DATABASE_URL` for session-level PostgreSQL locks.
 Point it at PostgreSQL directly or a session pool, never a transaction pool.

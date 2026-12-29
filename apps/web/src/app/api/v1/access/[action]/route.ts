@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function clientAddress(request: Request): string | undefined {
-  if (process.env.SIDEDOOR_TRUSTED_PROXY !== 'true') return;
+  if (process.env.SIDEDOOR_TRUSTED_PROXY !== 'true' || request.headers.has('cf-worker')) return;
   const address = request.headers.get('x-forwarded-for')?.trim();
   if (!address || address.includes('%')) return;
   // The trusted proxy replaces the header with a single address. Ignore lists.
@@ -19,7 +19,8 @@ function clientAddress(request: Request): string | undefined {
     case 4:
       return address;
     case 6:
-      return new URL(`http://[${address}]`).hostname;
+      // Keep a canonical IP for the short request limit and a bare literal for Sidedoor.
+      return new URL(`http://[${address}]`).hostname.slice(1, -1);
   }
 }
 

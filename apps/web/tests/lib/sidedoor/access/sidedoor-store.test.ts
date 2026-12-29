@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { AccessService, hashConfiguredPassword, initializeAccess } from 'thesidedoor-core/access';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaClient, type Prisma } from '@/generated/prisma/client';
@@ -80,6 +81,73 @@ suite('canonical Sotto state with PostgreSQL', () => {
         { id: 'reader', content: 'private-course' },
       ]);
     });
+  });
+
+  it('keeps both household limits and existing sessions when the service restarts', async () => {
+    let now = Date.now();
+    const start = () =>
+      new AccessService({ store: new SottoAccessStore(database), now: () => now });
+    const first = start();
+    const password = 'owner password phrase';
+    await initializeAccess(first.store, 'household', {
+      mode: 'household',
+      principals: [],
+      householdPasswordHash: await hashConfiguredPassword(password),
+    });
+    const session = await first.enterHousehold(password);
+    const network = '2001:db8:9::1';
+    const other = '198.51.100.17';
+    for (let i = 0; i < 5; i++) {
+      await expect(
+        first.enterHousehold('wrong', 'Browser', undefined, network)
+      ).rejects.toMatchObject({ code: 'unauthorized' });
+    }
+    const restarted = start();
+    await expect(
+      restarted.enterHousehold(password, 'Browser', undefined, '2001:db8:9::2')
+    ).rejects.toMatchObject({ code: 'rate_limited', retryAfter: 900 });
+    await expect(restarted.enterHousehold(password, 'Browser', undefined, other)).resolves.toEqual(
+      expect.any(String)
+    );
+    for (let i = 0; i < 4; i++) {
+      await expect(
+        restarted.enterHousehold('wrong', 'Browser', undefined, other)
+      ).rejects.toMatchObject({ code: 'unauthorized' });
+    }
+    // Two processes compete for the last available household attempt.
+    const race = await Promise.allSettled([
+      restarted.enterHousehold('wrong', 'Browser', undefined, other),
+      start().enterHousehold('wrong', 'Browser', undefined, '192.0.2.25'),
+    ]);
+    expect(race).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.objectContaining({ code: 'unauthorized' }),
+        }),
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.objectContaining({ code: 'rate_limited' }),
+        }),
+      ])
+    );
+    const stored = await transaction((tx) => sidedoorStateStore(tx).read());
+    expect(stored.access.failures).toMatchObject([{ count: 10, expiresAt: now + 900_000 }]);
+    const attempts = JSON.stringify(stored.access.failures);
+    expect(attempts).not.toContain(network);
+    expect(attempts).not.toContain(other);
+
+    now += 900_000 - 1;
+    const again = start();
+    await expect(again.authenticate(session)).resolves.toMatchObject({ principal: null });
+    await expect(
+      again.enterHousehold(password, 'Browser', undefined, '192.0.2.25')
+    ).rejects.toMatchObject({ code: 'rate_limited', retryAfter: 1 });
+    now += 1;
+    await expect(again.enterHousehold(password, 'Browser', undefined, network)).resolves.toEqual(
+      expect.any(String)
+    );
+    expect((await again.store.read()).failures).toHaveLength(0);
   });
 
   it('rolls back shared authority and application changes together', async () => {
