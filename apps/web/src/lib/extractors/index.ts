@@ -2,11 +2,11 @@ import { extractHtmlFromString } from './html';
 import { countWords, MAX_CONTENT_LENGTH } from './html';
 import { extractViaMarkit } from './markit';
 import { extractPdfContent } from './pdf';
-import { isPinchtabAvailable, extractViaPinchtab } from './pinchtab';
+import { isPinchtabAvailable, extractViaPinchtab, pinchtabFailureReason } from './pinchtab';
 import { decodeText, extractTextFromString, startsLikeWebPage } from './text';
 import { textToMarkdown } from './text-to-markdown';
 import { isYouTubeUrl, extractYouTubeContent } from './youtube';
-import { safeFetch } from '../url-validator';
+import { safeFetchWithUrl } from '../url-validator';
 import { logger } from '../logger';
 import { getAppBaseUrl } from '../urls';
 import type { ExtractedContent } from './types';
@@ -118,8 +118,9 @@ export async function extractContent(url: string): Promise<ExtractedContent> {
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   let response: Response;
+  let renderUrl: string;
   try {
-    response = await safeFetch(url, {
+    const fetched = await safeFetchWithUrl(url, {
       signal: controller.signal,
       headers: {
         'User-Agent': `Mozilla/5.0 (compatible; SottoBot/1.0; +${getAppBaseUrl()})`,
@@ -128,6 +129,8 @@ export async function extractContent(url: string): Promise<ExtractedContent> {
       },
     });
 
+    response = fetched.response;
+    renderUrl = fetched.url;
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
@@ -194,7 +197,7 @@ export async function extractContent(url: string): Promise<ExtractedContent> {
       url,
       wordCount: htmlResult.wordCount,
     });
-    const pinchtabText = await extractViaPinchtab(url);
+    const pinchtabText = await extractViaPinchtab(renderUrl);
     const pinchtabWordCount = countWords(pinchtabText);
 
     if (pinchtabWordCount > htmlResult.wordCount) {
@@ -225,7 +228,7 @@ export async function extractContent(url: string): Promise<ExtractedContent> {
     logger.info('Pinchtab did not improve extraction', { url });
     return htmlResult;
   } catch (err) {
-    logger.warn('Pinchtab fallback failed', { url, error: (err as Error).message });
+    logger.warn('Pinchtab fallback failed', { url, error: pinchtabFailureReason(err) });
     return htmlResult;
   }
 }

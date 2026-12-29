@@ -1,8 +1,24 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { logger } from '../logger';
-import { validateUrl } from '../url-validator';
+import { UrlValidationError, validateUrl } from '../url-validator';
 
 const PINCHTAB_TIMEOUT_MS = 30000;
+
+class PinchtabHttpError extends Error {}
+
+async function checkResponse(response: Response, endpoint: '/navigate' | '/text' | '/tab') {
+  if (response.ok) return;
+  await response.body?.cancel().catch(() => undefined);
+  throw new PinchtabHttpError(`Pinchtab ${endpoint} failed: HTTP ${response.status}`);
+}
+
+/** Browser replies and parsing errors can contain private request details. */
+export function pinchtabFailureReason(error: unknown): string {
+  if (error instanceof PinchtabHttpError) return error.message;
+  if (error instanceof UrlValidationError) return 'URL validation failed';
+  if (error instanceof SyntaxError) return 'Invalid browser response';
+  return 'Browser request failed';
+}
 
 /**
  * Check if Pinchtab headless Chrome is configured.
@@ -42,10 +58,7 @@ export async function extractViaPinchtab(url: string): Promise<string> {
       signal: controller.signal,
     });
 
-    if (!navResponse.ok) {
-      const body = await navResponse.text().catch(() => '');
-      throw new Error(`Pinchtab /navigate failed: HTTP ${navResponse.status} — ${body}`);
-    }
+    await checkResponse(navResponse, '/navigate');
 
     // Another worker can change the active tab between navigation and extraction.
     const navigation = (await navResponse.json()) as { tabId?: string };
@@ -56,10 +69,7 @@ export async function extractViaPinchtab(url: string): Promise<string> {
     const endpoint = `${baseUrl}/text?tabId=${encodeURIComponent(tabId)}`;
     for (;;) {
       const textResponse = await fetch(endpoint, { headers, signal: controller.signal });
-      if (!textResponse.ok) {
-        const body = await textResponse.text().catch(() => '');
-        throw new Error(`Pinchtab /text failed: HTTP ${textResponse.status} — ${body}`);
-      }
+      await checkResponse(textResponse, '/text');
       const data = (await textResponse.json()) as { text?: string; url?: string };
       // A new tab can be visible before its first navigation commits.
       if (data.url === 'about:blank') {
@@ -69,7 +79,7 @@ export async function extractViaPinchtab(url: string): Promise<string> {
       // The browser follows redirects itself, so its text counts only on a public address.
       await validateUrl(data.url ?? '');
       if (!data.text) throw new Error('Pinchtab /text returned empty content');
-      logger.info('Pinchtab extraction succeeded', { url, length: data.text.length });
+      logger.info('Pinchtab extraction succeeded', { length: data.text.length });
       return data.text;
     }
   } finally {
@@ -82,7 +92,8 @@ export async function extractViaPinchtab(url: string): Promise<string> {
           body: JSON.stringify({ action: 'close', tabId }),
           signal: AbortSignal.timeout(3000),
         });
-        if (!close.ok || (await close.json())?.closed !== true) {
+        await checkResponse(close, '/tab');
+        if ((await close.json())?.closed !== true) {
           logger.warn('Pinchtab did not confirm tab closure');
         }
       } catch {

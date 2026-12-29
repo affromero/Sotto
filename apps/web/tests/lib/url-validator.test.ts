@@ -11,6 +11,7 @@ vi.mock('dns/promises', () => ({
 
 import {
   safeFetch,
+  safeFetchWithUrl,
   UrlResolutionError,
   UrlValidationError,
   validateUrl,
@@ -121,6 +122,48 @@ describe('safeFetch', () => {
       expect.objectContaining({ redirect: 'manual' })
     );
   });
+
+  it.each([
+    ['/start#/home', '/final', '/final#/home'],
+    ['/start#/home', '/final#/topic', '/final#/topic'],
+    ['/start#/home', '/final#', '/final#'],
+    ['/start#', '/final', '/final#'],
+  ])('follows browser fragments from %s through %s', async (source, location, target) => {
+    const page = new Response('ready');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }))
+      .mockResolvedValueOnce(page);
+    const result = await safeFetchWithUrl('https://example.com' + source);
+    expect(result.response).toBe(page);
+    expect(result.url).toBe('https://example.com' + target);
+  });
+
+  it('retains a replaced fragment across the remaining redirects', async () => {
+    const page = new Response('ready');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: '/middle#topic' } })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: '/final' } }))
+      .mockResolvedValueOnce(page);
+    const result = await safeFetchWithUrl('https://example.com/start#home');
+    expect(result.response).toBe(page);
+    expect(result.url).toBe('https://example.com/final#topic');
+  });
+
+  it.each([200, 302])(
+    'preserves a browser route when a %s response has no Location',
+    async (status) => {
+      const page = new Response(null, { status });
+      globalThis.fetch = vi.fn().mockResolvedValue(page);
+      const url = 'https://example.com/start#/home';
+      const result = await safeFetchWithUrl(url);
+      expect(result.response).toBe(page);
+      expect(result.url).toBe(url);
+    }
+  );
 
   it('passes through non-redirect responses directly', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({

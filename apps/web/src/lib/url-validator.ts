@@ -149,6 +149,14 @@ const MAX_REDIRECTS = 5;
  * Uses redirect: 'manual' to intercept and re-validate each Location header.
  */
 export async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
+  return (await safeFetchWithUrl(url, init)).response;
+}
+
+/** Keep the checked destination, including any fragment needed by a browser. */
+export async function safeFetchWithUrl(
+  url: string,
+  init?: RequestInit
+): Promise<{ response: Response; url: string }> {
   await validateUrl(url);
 
   let currentUrl = url;
@@ -159,18 +167,21 @@ export async function safeFetch(url: string, init?: RequestInit): Promise<Respon
     });
 
     if (response.status < 300 || response.status >= 400) {
-      return response;
+      return { response, url: currentUrl };
     }
 
     const location = response.headers.get('location');
     if (!location) {
-      return response;
+      return { response, url: currentUrl };
     }
 
     // Resolve relative redirects against the current URL
-    const resolved = new URL(location, currentUrl).href;
-    await validateUrl(resolved);
-    currentUrl = resolved;
+    const resolved = new URL(location, currentUrl);
+    // Browsers retain the fragment unless the redirect supplies its own.
+    const fragment = currentUrl.indexOf('#');
+    if (fragment >= 0 && !location.includes('#')) resolved.hash = currentUrl.slice(fragment);
+    await validateUrl(resolved.href);
+    currentUrl = resolved.href;
   }
 
   throw new UrlValidationError(`Too many redirects (max ${MAX_REDIRECTS})`);

@@ -188,18 +188,21 @@ describe('pinchtab client', () => {
       expect(fetchSpy.mock.calls[2][1]?.headers).toEqual(navHeaders);
     });
 
-    it('throws when /navigate returns HTTP error', async () => {
-      process.env.PINCHTAB_URL = 'http://localhost:9867';
-      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+    it.each([null, 'Navigation failed'])(
+      'keeps /navigate HTTP errors separate from a %s body',
+      async (body) => {
+        process.env.PINCHTAB_URL = 'http://localhost:9867';
+        const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
 
-      fetchSpy.mockResolvedValueOnce(
-        new Response('Navigation failed', { status: 500, statusText: 'Internal Server Error' })
-      );
+        fetchSpy.mockResolvedValueOnce(
+          new Response(body, { status: 500, statusText: 'Internal Server Error' })
+        );
 
-      await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
-        'Pinchtab /navigate failed: HTTP 500'
-      );
-    });
+        await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
+          /^Pinchtab \/navigate failed: HTTP 500$/
+        );
+      }
+    );
 
     it('throws when /text returns HTTP error', async () => {
       process.env.PINCHTAB_URL = 'http://localhost:9867';
@@ -212,12 +215,27 @@ describe('pinchtab client', () => {
         );
 
       await expect(extractViaPinchtab('https://example.com')).rejects.toThrow(
-        'Pinchtab /text failed: HTTP 502'
+        /^Pinchtab \/text failed: HTTP 502$/
       );
       expect(JSON.parse(fetchSpy.mock.calls[2][1]?.body as string)).toEqual({
         action: 'close',
         tabId: 'failed',
       });
+    });
+
+    it('preserves the article when cleanup returns an HTTP error', async () => {
+      process.env.PINCHTAB_URL = 'http://localhost:9867';
+      const { extractViaPinchtab } = await import('@/lib/extractors/pinchtab');
+      const { logger } = await import('@/lib/logger');
+      const cleanup = new Response('cleanup details', { status: 502 });
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ tabId: 'cleanup' }))
+        .mockResolvedValueOnce(Response.json({ url: 'https://example.com', text: 'article' }))
+        .mockResolvedValueOnce(cleanup);
+
+      await expect(extractViaPinchtab('https://example.com')).resolves.toBe('article');
+      expect(cleanup.bodyUsed).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith('Pinchtab tab cleanup failed');
     });
 
     it('throws when /text returns empty content', async () => {

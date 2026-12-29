@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { extractContent, extractFromPdfBuffer } from '@/lib/extractors';
 import * as pinchtabModule from '@/lib/extractors/pinchtab';
+import { logger } from '@/lib/logger';
 import { WELL_STRUCTURED_HTML } from './extractors/fixtures';
 
 // Mock the transcript client to avoid real network calls from YouTube extraction.
@@ -613,17 +614,78 @@ describe('extractors', () => {
       expect(result.extractionMethod).not.toBe('pinchtab');
     });
 
-    it('returns static result when Pinchtab errors', async () => {
+    it('returns the static page and omits network error details', async () => {
       mockFetchResponse(THIN_HTML);
       vi.spyOn(pinchtabModule, 'isPinchtabAvailable').mockReturnValue(true);
       vi.spyOn(pinchtabModule, 'extractViaPinchtab').mockRejectedValue(
-        new Error('Connection refused')
+        new Error('private connection details')
       );
 
       const result = await extractContent('https://example.com/spa');
 
       expect(result.extractionMethod).not.toBe('pinchtab');
       expect(result.sourceType).toBe('html');
+      expect(logger.warn).toHaveBeenCalledWith('Pinchtab fallback failed', {
+        url: 'https://example.com/spa',
+        error: 'Browser request failed',
+      });
+    });
+
+    it.each([
+      [200, 'Invalid browser response'],
+      [503, 'Pinchtab /text failed: HTTP 503'],
+    ] as const)('keeps browser response details out of logs for HTTP %s', async (status, error) => {
+      vi.stubEnv('PINCHTAB_URL', 'http://localhost:9867');
+      vi.mocked(logger.warn).mockClear();
+      const url = 'https://example.com/spa';
+      fetchSpy
+        .mockResolvedValueOnce(
+          new Response(THIN_HTML, { headers: { 'Content-Type': 'text/html' } })
+        )
+        .mockResolvedValueOnce(Response.json({ tabId: 'failed' }))
+        .mockResolvedValueOnce(new Response('private response details', { status }))
+        .mockResolvedValueOnce(Response.json({ closed: true }));
+
+      const result = await extractContent(url);
+
+      expect(result.text.trim()).toBe('Loading...');
+      expect(logger.warn).toHaveBeenCalledWith('Pinchtab fallback failed', { url, error });
+      expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('private');
+      expect(JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body))).toEqual({
+        action: 'close',
+        tabId: 'failed',
+      });
+    });
+
+    it('opens the validated destination in the browser without replaying the redirect chain', async () => {
+      vi.stubEnv('PINCHTAB_URL', 'http://localhost:9867');
+      const start = 'https://example.com/start';
+      const destination = 'https://reader.example.org/pages/topic#/lesson';
+      const opened: string[] = [];
+      fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === start) return Response.redirect('https://reader.example.org/pages/index');
+        if (url === 'https://reader.example.org/pages/index') {
+          return new Response(null, { status: 302, headers: { location: 'topic#/lesson' } });
+        }
+        if (url === destination)
+          return new Response(THIN_HTML, { headers: { 'Content-Type': 'text/html' } });
+        switch (new URL(url).pathname) {
+          case '/navigate':
+            opened.push(JSON.parse(String(init?.body)).url);
+            return Response.json({ tabId: 'rendered' });
+          case '/text':
+            return Response.json({ url: destination, text: LONG_PINCHTAB_TEXT });
+          case '/tab':
+            return Response.json({ closed: true });
+          default:
+            throw new Error('Unexpected URL');
+        }
+      });
+      const result = await extractContent(start);
+      expect(result.extractionMethod).toBe('pinchtab');
+      expect(opened).toEqual([destination]);
+      expect(JSON.stringify(vi.mocked(logger.info).mock.calls)).not.toContain(destination);
     });
 
     it('keeps the static page when the browser ended on a private address', async () => {
@@ -642,6 +704,10 @@ describe('extractors', () => {
       const result = await extractContent('https://example.com/spa');
 
       expect(requested).toContain('/text');
+      expect(logger.warn).toHaveBeenCalledWith('Pinchtab fallback failed', {
+        url: 'https://example.com/spa',
+        error: 'URL validation failed',
+      });
       expect(result.title).toBe('SPA Page');
       expect(result.text.trim()).toBe('Loading...');
       expect(result.extractionMethod).not.toBe('pinchtab');
