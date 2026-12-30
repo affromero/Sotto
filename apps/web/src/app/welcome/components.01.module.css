@@ -39,7 +39,7 @@
     background 0.18s;
   min-height: 44px;
 }
-.fromChip:hover {
+.fromChip:not(.fromChipSel):hover {
   border-color: var(--line-strong);
   color: var(--ink);
 }

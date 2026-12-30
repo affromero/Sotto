@@ -491,6 +491,10 @@
   gap: 8px;
 }
 
+.actions:has(> .mlabel) {
+  flex-wrap: wrap;
+}
+
 .spacer {
   flex: 1;
 }
