@@ -51,6 +51,23 @@ afterEach(() => {
 });
 
 describe('PracticePanel recent sessions', () => {
+  it('returns to the menu when a linked session disappears during navigation', async () => {
+    const result = Promise.withResolvers<Response>();
+    fetchMock.mockImplementation((path: string) =>
+      path.endsWith('/saved') ? result.promise : Promise.resolve(jsonResponse(OVERVIEW))
+    );
+    render(
+      <StrictMode>
+        <PracticePanel courseId="de" courseName="German" initialSessionId="saved" />
+      </StrictMode>
+    );
+    expect(screen.getByText('Opening saved practice…')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Course review' })).toBeNull();
+    result.resolve(jsonResponse({}, 404));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be reopened');
+    expect(screen.getByRole('button', { name: 'Course review' })).toBeEnabled();
+  });
+
   it('distinguishes saved vocabulary formats and same-time sessions', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({
@@ -146,7 +163,9 @@ describe('PracticePanel recent sessions', () => {
     fireEvent.click(resume);
 
     expect(await screen.findByText('Choose a greeting for Mia.')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/practice/sess-active');
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/practice/sess-active', {
+      signal: expect.any(AbortSignal),
+    });
     expect(
       fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
     ).toBe(false);

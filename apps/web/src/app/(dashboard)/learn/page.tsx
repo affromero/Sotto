@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { ActivityHeatmap } from '@/components/learn/activity/ActivityHeatmap';
 import { getActivityData } from '@/lib/activity/heatmap';
+import { readPracticeSeries } from '@/lib/practice/series';
 import { CourseClassHistory } from '@/components/learn/CourseClassHistory';
 import { StartNextClass } from '@/components/learn/StartNextClass';
 import { SourcedClassEntry } from '@/components/learn/SourcedClassEntry';
@@ -50,39 +51,42 @@ export default async function LearnPage() {
   const userId = session?.user?.id;
   if (!userId) return null;
 
-  const activity = await getActivityData(userId);
-  const courses = await prisma.course.findMany({
-    where: { userId },
-    select: {
-      id: true,
-      nativeLang: true,
-      targetLang: true,
-      currentLevel: true,
-      placementSource: true,
-      activeClassId: true,
-      pedagogy: true,
-      vocabularySupport: true,
-      curriculum: { select: { title: true } },
-      classes: {
-        orderBy: [{ createdAt: 'desc' }],
-        select: {
-          id: true,
-          order: true,
-          status: true,
-          attempt: true,
-          courseNotesOnly: true,
-          sourceTitle: true,
-          createdAt: true,
-          submittedAt: true,
-          passedAt: true,
-          failedAt: true,
-          lesson: { select: { title: true, level: true } },
-          submission: { select: { overallScore: true, passed: true, submittedAt: true } },
+  const [activity, series, courses] = await Promise.all([
+    getActivityData(userId),
+    readPracticeSeries(prisma, userId),
+    prisma.course.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        nativeLang: true,
+        targetLang: true,
+        currentLevel: true,
+        placementSource: true,
+        activeClassId: true,
+        pedagogy: true,
+        vocabularySupport: true,
+        curriculum: { select: { title: true } },
+        classes: {
+          orderBy: [{ createdAt: 'desc' }],
+          select: {
+            id: true,
+            order: true,
+            status: true,
+            attempt: true,
+            courseNotesOnly: true,
+            sourceTitle: true,
+            createdAt: true,
+            submittedAt: true,
+            passedAt: true,
+            failedAt: true,
+            lesson: { select: { title: true, level: true } },
+            submission: { select: { overallScore: true, passed: true, submittedAt: true } },
+          },
         },
       },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
   const primaryNativeLang = courses[0]?.nativeLang ?? 'en';
   const existingTargets = new Set(
     courses
@@ -164,7 +168,9 @@ export default async function LearnPage() {
               <li key={course.id} className={styles.courseCard}>
                 <div className={styles.courseInfo}>
                   <div className={styles.courseTop}>
-                    <span className={styles.courseEyebrow}>{langLabel(course.targetLang)}</span>
+                    <span className={styles.courseEyebrow}>
+                      {langLabel(course.nativeLang)} → {langLabel(course.targetLang)}
+                    </span>
                     <h2 className={styles.courseName}>{courseTitle}</h2>
                   </div>
                   <div className={styles.levelStrip}>
@@ -255,30 +261,51 @@ export default async function LearnPage() {
                     </div>
                   </StartNextClass>
                 </div>
-                <div className={styles.sourcedRow}>
-                  <SourcedClassEntry courseId={course.id} activeClassId={activeClassId} />
-                </div>
-                <div className={styles.sourcedRow}>
-                  <PedagogySelector courseId={course.id} current={course.pedagogy} />
-                </div>
-                <div className={styles.sourcedRow}>
-                  <VocabularySupportSettings
-                    courseId={course.id}
-                    current={course.vocabularySupport}
-                  />
-                </div>
-                <div className={styles.sourcedRow}>
-                  <CourseNotesPanel
-                    courseId={course.id}
-                    nativeLang={course.nativeLang}
-                    targetLang={course.targetLang}
-                    activeClassId={activeClassId}
-                    profileId={userId}
-                  />
-                </div>
-                <div className={styles.sourcedRow}>
-                  <CourseClassHistory classes={course.classes} courseTitle={courseTitle} />
-                </div>
+                {series.get(course.id)?.map(({ name, lessons }) => (
+                  <details key={name} className={styles.disclosure}>
+                    <summary>
+                      <span>Practice · {name}</span>
+                      <span className={styles.count}>
+                        {lessons.filter((lesson) => lesson.completed).length}/{lessons.length} done
+                      </span>
+                    </summary>
+                    <ol className={styles.series}>
+                      {lessons.map((lesson) => (
+                        <li key={lesson.sessionId} value={lesson.number}>
+                          <Link
+                            href={`/learn/practice?${new URLSearchParams({ course: course.id, session: lesson.sessionId })}`}
+                            prefetch={false}
+                          >
+                            <span className={styles.number}>#{lesson.number}</span>
+                            <span>{lesson.title}</span>
+                            <span className={styles.action}>
+                              {lesson.completed ? 'Review' : 'Resume'}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                ))}
+                <details className={styles.disclosure}>
+                  <summary>Materials, settings and class history</summary>
+                  <div className={styles.detailBody}>
+                    <SourcedClassEntry courseId={course.id} activeClassId={activeClassId} />
+                    <PedagogySelector courseId={course.id} current={course.pedagogy} />
+                    <VocabularySupportSettings
+                      courseId={course.id}
+                      current={course.vocabularySupport}
+                    />
+                    <CourseNotesPanel
+                      courseId={course.id}
+                      nativeLang={course.nativeLang}
+                      targetLang={course.targetLang}
+                      activeClassId={activeClassId}
+                      profileId={userId}
+                    />
+                    <CourseClassHistory classes={course.classes} courseTitle={courseTitle} />
+                  </div>
+                </details>
               </li>
             );
           })}

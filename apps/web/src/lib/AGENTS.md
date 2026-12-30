@@ -188,6 +188,9 @@ rubrics, response quotations and listening audio identities. Communicative speec
 requires an independently elicited task. Private source-only practice has its own
 feedback protocol and contributes zero canonical observations.
 `learning-map/library.ts` pages owned objective history and saved source focuses.
+`practice/series/index.ts` lists numbered full practice on Learn. Each lesson
+comes from one source attached to the learner's course. The latest usable
+attempt wins within each series number. Earlier attempts stay in history.
 `learning-map/upgrade/` and the HTTP maintenance CLI insert missing bindings and
 exact lesson links under source, band and catalog fences. Historical observations,
 placement provenance and existing pinned coverage remain unchanged.

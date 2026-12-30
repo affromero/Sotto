@@ -50,6 +50,7 @@ test('a learner opens a class created from the public IANA source', async ({ pag
     has: page.getByRole('heading', { name: curriculum.title, exact: true }),
   });
   const sourceUrl = 'https://www.iana.org/domains/reserved';
+  await card.getByText('Materials, settings and class history').click();
   await card.getByRole('button', { name: /Class about/ }).click();
   await card
     .getByRole('textbox', { name: 'Paste an article, paper, or video link' })

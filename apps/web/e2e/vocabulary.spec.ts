@@ -198,6 +198,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   const card = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: curriculum.title, exact: true }) });
+  await card.getByText('Materials, settings and class history').click();
   await card.getByRole('button', { name: /Course notes/ }).click();
   await card.getByLabel('Choose original files').setInputFiles({
     name: 'Vocab Deutsch.txt',
@@ -250,9 +251,10 @@ test('imported words progress through review, refill, resumed study, and the mem
       (theme) => document.documentElement.setAttribute('data-theme', theme),
       theme
     );
-    const { color, backgroundColor, opacity } = await knowIt.evaluate((button) => {
+    await expect(knowIt, `Know it in ${theme}`).toHaveCSS('opacity', '1');
+    const { color, backgroundColor } = await knowIt.evaluate((button) => {
       const style = getComputedStyle(button);
-      return { color: style.color, backgroundColor: style.backgroundColor, opacity: style.opacity };
+      return { color: style.color, backgroundColor: style.backgroundColor };
     });
     const luminance = (color: string) => {
       const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
@@ -263,7 +265,6 @@ test('imported words progress through review, refill, resumed study, and the mem
       };
       return 0.2126 * linear(rgb[1]!) + 0.7152 * linear(rgb[2]!) + 0.0722 * linear(rgb[3]!);
     };
-    expect(opacity, `Know it in ${theme}`).toBe('1');
     const foreground = luminance(color);
     const background = luminance(backgroundColor);
     expect(

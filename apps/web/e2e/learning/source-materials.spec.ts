@@ -73,6 +73,8 @@ test('uploaded PDF and text pages become cited source context on the learning ma
   const card = page.getByRole('listitem').filter({
     has: page.getByRole('heading', { name: curriculum.title, exact: true }),
   });
+  const details = card.getByText('Materials, settings and class history');
+  await details.click();
   const openNotes = card.getByRole('button', { name: /Course notes/ });
   await openNotes.click();
   await card
@@ -107,6 +109,7 @@ test('uploaded PDF and text pages become cited source context on the learning ma
   }
 
   await page.reload();
+  await details.click();
   await openNotes.click();
   const analysisPanel = card.getByRole('region', { name: 'Analyze course materials' });
   for (const { name } of files) await analysisPanel.getByRole('checkbox', { name }).check();

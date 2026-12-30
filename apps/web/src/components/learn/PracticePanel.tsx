@@ -15,6 +15,7 @@ import {
 interface PracticePanelProps {
   courseId: string;
   courseName: string;
+  initialSessionId?: string;
   initialFocusTargetId?: string | null;
   initialAutoMode?: string | null;
   initialKind?: string | null;
@@ -76,7 +77,7 @@ const UNAVAILABLE_COPY: Record<string, string> = {
   no_content: 'Take a class first to unlock practice for this skill.',
 };
 
-type Phase = 'overview' | 'starting' | 'running' | 'unavailable';
+type Phase = 'overview' | 'opening' | 'starting' | 'running' | 'unavailable';
 
 /** At or above this, the session counts as passed rather than merely finished. */
 const PASS_SCORE = 0.7;
@@ -96,6 +97,7 @@ export function PracticePanel({
   courseId,
   courseName,
   initialFocusTargetId = null,
+  initialSessionId,
   initialAutoMode = null,
   initialKind = null,
   initialCourseNotesOnly = false,
@@ -109,7 +111,7 @@ export function PracticePanel({
     Boolean(initialCourseNotesOnly && canToggleScope)
   );
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [phase, setPhase] = useState<Phase>('overview');
+  const [phase, setPhase] = useState<Phase>(initialSessionId ? 'opening' : 'overview');
   const [start, setStart] = useState<PracticeStart | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -248,14 +250,23 @@ export function PracticePanel({
     async (sessionId: string) => {
       setError('');
       setMessage('');
+      setPhase('opening');
+      const controller = new AbortController();
+      startController.current?.abort();
+      startController.current = controller;
       try {
-        const res = await fetch(`/api/v1/practice/${sessionId}`);
+        const res = await fetch(`/api/v1/practice/${encodeURIComponent(sessionId)}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         if (!res.ok) {
           setError('That session could not be reopened. Start a new one.');
+          setPhase('overview');
           void loadOverview();
           return;
         }
         const data = (await res.json()) as StartResponse;
+        if (controller.signal.aborted) return;
         if (data.status === 'preparing') {
           acceptPreparation(data);
           return;
@@ -268,7 +279,11 @@ export function PracticePanel({
         setStart(data);
         setPhase('running');
       } catch {
+        if (controller.signal.aborted) return;
         setError('Network error. Please try again.');
+        setPhase('overview');
+      } finally {
+        if (startController.current === controller) startController.current = null;
       }
     },
     [loadOverview, acceptPreparation]
@@ -361,7 +376,17 @@ export function PracticePanel({
   }, [phase, preparation, checkPreparation]);
 
   useEffect(() => {
-    if (!initialFocusTargetId || autoStarted.current) return;
+    if (!initialSessionId || autoStarted.current) return;
+    const timer = window.setTimeout(() => {
+      if (autoStarted.current) return;
+      autoStarted.current = true;
+      void resumeSession(initialSessionId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialSessionId, resumeSession]);
+
+  useEffect(() => {
+    if (initialSessionId || !initialFocusTargetId || autoStarted.current) return;
     const kind = initialAutoMode === 'sentences' ? 'READING' : 'FULL';
     const timer = window.setTimeout(() => {
       if (autoStarted.current) return;
@@ -369,10 +394,10 @@ export function PracticePanel({
       void startKind(kind, initialFocusTargetId);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialAutoMode, initialFocusTargetId, startKind]);
+  }, [initialAutoMode, initialFocusTargetId, initialSessionId, startKind]);
 
   useEffect(() => {
-    if (!initialKind || initialFocusTargetId || autoStarted.current) return;
+    if (initialSessionId || !initialKind || initialFocusTargetId || autoStarted.current) return;
     const normalizedKind = initialKind.toUpperCase();
     if (!KINDS.some((item) => item.kind === normalizedKind)) return;
     const timer = window.setTimeout(() => {
@@ -381,15 +406,27 @@ export function PracticePanel({
       void startKind(normalizedKind);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialFocusTargetId, initialKind, startKind]);
+  }, [initialFocusTargetId, initialKind, initialSessionId, startKind]);
 
   function backToOverview() {
+    autoStarted.current = true;
     startController.current?.abort();
     startController.current = null;
     setStart(null);
     setPreparation(null);
     setPhase('overview');
     void loadOverview();
+  }
+
+  if (phase === 'opening') {
+    return (
+      <div className={styles.root}>
+        <p role="status">Opening saved practice…</p>
+        <button type="button" className={styles.linkButton} onClick={backToOverview}>
+          Back to practice menu
+        </button>
+      </div>
+    );
   }
 
   if (phase === 'running' && start) {

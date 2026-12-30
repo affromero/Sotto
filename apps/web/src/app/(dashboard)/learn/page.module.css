@@ -273,11 +273,102 @@
   }
 }
 
-/* Full-width row under the card's main line — wraps onto its own line so the
-   expanded sourced-class panel has room to breathe. */
-.sourcedRow {
+.sourcedRow,
+.disclosure {
   flex: 1 1 100%;
   width: 100%;
+  min-width: 0;
+}
+
+.disclosure {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary::before {
+  content: '';
+  flex: 0 0 7px;
+  height: 7px;
+  margin: 0 4px;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.count,
+.number {
+  color: var(--ink-soft);
+  font: 500 12px var(--mono);
+}
+
+.count {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.detailBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding-top: 12px;
+}
+
+.series {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.series a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--ink);
+  font-size: 15px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.action {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.series a:hover .action,
+.disclosure > summary:hover {
+  text-decoration: underline;
+}
+
+.disclosure > summary:focus-visible,
+.series a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .practiceLink {

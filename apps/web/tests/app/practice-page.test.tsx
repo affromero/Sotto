@@ -2,13 +2,23 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PracticePage from '@/app/(dashboard)/learn/practice/page';
 
-const boundary = vi.hoisted(() => ({ auth: vi.fn(), courses: vi.fn() }));
+const boundary = vi.hoisted(() => ({ auth: vi.fn(), courses: vi.fn(), saved: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ auth: boundary.auth }));
-vi.mock('@/lib/prisma', () => ({ prisma: { course: { findMany: boundary.courses } } }));
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    course: { findMany: boundary.courses },
+    practiceSession: { findFirst: boundary.saved },
+  },
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
 beforeEach(() => {
   boundary.auth.mockResolvedValue({ user: { id: 'learner' } });
+  boundary.saved.mockImplementation(({ where }) =>
+    where.courseId === 'de' && where.id === 'train' && where.course?.userId === 'learner'
+      ? { id: 'train' }
+      : null
+  );
   boundary.courses.mockImplementation(
     async ({ where }: { where: { userId: string; id?: string } }) => {
       const rows = [
@@ -49,4 +59,74 @@ it('does not fall back to another course for an unowned selection', async () => 
   render(await PracticePage({ searchParams: Promise.resolve({ course: 'private' }) }));
   expect(screen.getByText('Course not found.')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'German' })).not.toBeInTheDocument();
+});
+
+it('rejects ambiguous course links before opening saved work', async () => {
+  render(
+    await PracticePage({
+      searchParams: Promise.resolve({ course: ['de', 'es'], session: 'train' }),
+    })
+  );
+  expect(screen.getByText('Course not found.')).toBeInTheDocument();
+  expect(screen.queryByText('Opening saved practice…')).not.toBeInTheDocument();
+});
+
+it('opens owned saved work without generating a new exercise from conflicting parameters', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    requests.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path === '/api/v1/practice/train')
+      return Response.json({
+        status: 'ready',
+        sessionId: 'train',
+        kind: 'FULL',
+        items: [
+          {
+            id: 'word',
+            prompt: 'Find the station.',
+            options: ['A', 'B', 'C', 'D'],
+            skill: 'READING',
+          },
+        ],
+      });
+    return Response.json({ due: { vocab: 0, grammar: 0 }, totalVocab: 0, recent: [] });
+  });
+  render(
+    await PracticePage({
+      searchParams: Promise.resolve({
+        course: 'de',
+        session: 'train',
+        target: 'other',
+        kind: 'READING',
+      }),
+    })
+  );
+  expect(await screen.findByLabelText('Back to practice menu')).toBeVisible();
+  expect(requests).toContain('GET /api/v1/practice/train');
+  expect(requests.some((request) => request.startsWith('POST'))).toBe(false);
+});
+
+it.each([
+  { course: 'es' },
+  {},
+  { course: 'de', session: 'missing' },
+  { course: 'de', session: ['train', 'other'] },
+])('leaves the practice menu available for a stale or mismatched link %j', async (selection) => {
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    requests.push(`${init?.method ?? 'GET'} ${path}`);
+    return Response.json({ due: { vocab: 0, grammar: 0 }, totalVocab: 0, recent: [] });
+  });
+  render(
+    await PracticePage({
+      searchParams: Promise.resolve({
+        session: 'train',
+        kind: 'FULL',
+        ...selection,
+      }),
+    })
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Saved practice is unavailable');
+  expect(screen.getAllByRole('button', { name: 'Course review' })[0]).toBeEnabled();
+  expect(requests.every((entry) => entry.startsWith('GET /api/v1/courses/'))).toBe(true);
 });

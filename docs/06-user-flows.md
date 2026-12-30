@@ -225,7 +225,10 @@ Placement chooses a new course's starting level. An existing course keeps its le
 
 ### Course context
 
-After the course exists, use the course notes panel on `/learn` to paste goals, classroom notes, official course material, or interests. Course notes shape placement, class generation, practice, and vocabulary extraction for that course only.
+On `/learn`, open **Materials, settings and class history** on a course,
+then choose **Course notes**. Paste goals, classroom notes, official course
+material or interests. Each course uses its own notes for placement, class
+generation, practice and vocabulary extraction.
 
 Original PDF uploads remain downloadable separately from editable notes. Placement
 and class authors receive the original document, including page layout and
@@ -379,6 +382,13 @@ the learning map. Each saved focus has source citations and coverage. Preview
 it alone or add precise canonical objectives, then choose an available practice
 format. Source-only practice gives private feedback. Explicitly selected
 objectives require their own eligible assessments for progress.
+
+To keep a practice series together, name the original files in order,
+for example `City trips #1 · Buying a ticket.txt` and
+`City trips #2 · At the station.pdf`. Analyze each file separately and
+start full practice from its focus. Open **Practice · City trips** on the
+course card to resume a lesson or review its result. Each number opens
+the latest available attempt.
 
 Selecting a source class marks its exact mapped objectives in the tree and
 offers a filter for them. These marks describe the selected class only and
