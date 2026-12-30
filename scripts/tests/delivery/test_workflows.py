@@ -389,22 +389,25 @@ class NativeResultBundleTests(unittest.TestCase):
             root = Path(directory)
             runner_temp = root / 'runner temp'
             runner_temp.mkdir()
-            binary = root / 'xcodebuild'
-            binary.write_text(
-                '#!' + sys.executable + '\n'
-                'import json, os, pathlib, sys\n'
-                'arguments = sys.argv[1:]\n'
-                "pathlib.Path(os.environ['XCODE_ARGUMENTS']).write_text("
-                'json.dumps(arguments))\n'
-                'bundle = pathlib.Path(arguments['
-                "arguments.index('-resultBundlePath') + 1])\n"
-                'bundle.mkdir()\n'
-                "(bundle / 'failure.txt').write_text("
-                "'The test process terminated unexpectedly.')\n"
-                'raise SystemExit(65)\n'
-            )
-            binary.chmod(0o700)
-            arguments = root / 'arguments.json'
+            for tool in ('xcrun', 'xcodebuild'):
+                binary = root / tool
+                binary.write_text('#!' + sys.executable + '\n' + textwrap.dedent("""
+                    import json, os, sys
+                    from pathlib import Path
+
+                    tool, args = Path(sys.argv[0]).name, sys.argv[1:]
+                    with Path(os.environ['XCODE_ARGUMENTS']).open('a') as log:
+                        print(json.dumps([tool, *args]), file=log)
+                    if tool == 'xcodebuild':
+                        bundle = Path(args[args.index('-resultBundlePath') + 1])
+                        bundle.mkdir()
+                        device = args[args.index('-destination') + 1].split('=')[-1]
+                        (bundle / 'device.txt').write_text(device)
+                        if device == 'synthetic-phone':
+                            raise SystemExit(65)
+                """))
+                binary.chmod(0o700)
+            arguments = root / 'arguments.jsonl'
             result = subprocess.run(
                 ['bash', '-e', '-o', 'pipefail', '-c', test['run']],
                 cwd=ROOT, env={
@@ -420,23 +423,26 @@ class NativeResultBundleTests(unittest.TestCase):
                              result.stdout + result.stderr)
             emitted = Path(upload['with']['path'].replace(
                 '${{ runner.temp }}', str(runner_temp)))
-            self.assertEqual((emitted / 'failure.txt').read_text(),
-                             'The test process terminated unexpectedly.')
-            actual = json.loads(arguments.read_text())
-            destinations = [actual[index + 1]
-                            for index, value in enumerate(actual)
-                            if value == '-destination']
-            self.assertEqual(destinations, [
-                'platform=iOS Simulator,id=synthetic-phone',
-                'platform=iOS Simulator,id=synthetic-tablet',
-            ])
-            self.assertIn('CODE_SIGN_IDENTITY=-', actual)
-            concurrency = '-maximum-concurrent-test-simulator-destinations'
-            self.assertEqual(actual.count(concurrency), 1)
-            self.assertEqual(actual[actual.index(concurrency) + 1], '1')
-            self.assertFalse(any(value.startswith((
-                '-only-testing', '-skip-testing', '-retry-tests-on-failure',
-            )) for value in actual))
+            commands = [json.loads(line) for line in arguments.read_text().splitlines()]
+            self.assertEqual(len(commands), 6)
+            for index, device in enumerate(('synthetic-phone', 'synthetic-tablet')):
+                boot, test_args, shutdown = commands[index * 3:index * 3 + 3]
+                self.assertEqual(boot, ['xcrun', 'simctl', 'bootstatus', device, '-b'])
+                self.assertEqual(test_args[:2], ['xcodebuild', 'test'])
+                self.assertEqual(test_args.count('-destination'), 1)
+                self.assertEqual(test_args[test_args.index('-destination') + 1],
+                                 f'platform=iOS Simulator,id={device}')
+                self.assertIn('CODE_SIGN_IDENTITY=-', test_args)
+                self.assertEqual(test_args[test_args.index('-parallel-testing-enabled') + 1],
+                                 'NO')
+                self.assertFalse(any(value.startswith((
+                    '-only-testing', '-skip-testing', '-retry-tests-on-failure',
+                )) for value in test_args))
+                self.assertEqual(shutdown, ['xcrun', 'simctl', 'shutdown', device])
+            self.assertEqual(
+                sorted(path.read_text() for path in emitted.glob('*.xcresult/device.txt')),
+                ['synthetic-phone', 'synthetic-tablet'],
+            )
 
 
 class DesktopArtifactTests(unittest.TestCase):
