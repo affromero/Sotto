@@ -375,7 +375,8 @@ describe('assessing the accepted lesson', () => {
   });
 
   it('reviews the exact published choices and accepted teaching without exposing the private answer key to blind review', async () => {
-    const questions = await generateSectionQuestions(params);
+    const note = 'The market closes before noon.';
+    const questions = await generateSectionQuestions({ ...params, note });
     expect(new Set(questions.map(({ correctIndex }) => correctIndex)).size).toBeGreaterThan(1);
     questions.forEach((question, index) =>
       expect(question.options[question.correctIndex]).toBe(authored[index].options[0])
@@ -386,9 +387,13 @@ describe('assessing the accepted lesson', () => {
       expect(input.lessonContext.teaching).toEqual(sampleTeaching);
       expect(input.lessonContext.grammarPoints).toEqual(['preterite']);
       if (options.jsonSchema.name === 'class_section_quality') {
+        expect(input.lessonContext).not.toHaveProperty('learnerContext');
         expect(input.questions[0].options).toEqual(questions[0].options);
         expect(input.questions[0]).not.toHaveProperty('correctIndex');
-      } else expect(input.items[0].content.options).toEqual(questions[0].options);
+      } else {
+        expect(input.lessonContext.learnerContext).toBe(note);
+        expect(input.items[0].content.options).toEqual(questions[0].options);
+      }
     }
   });
 

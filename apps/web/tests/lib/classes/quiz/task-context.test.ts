@@ -113,6 +113,15 @@ beforeEach(() => {
 });
 
 describe('compiled grammar and vocabulary task context', () => {
+  it('keeps directions intact and closes grammar gaps against commas and periods before review', async () => {
+    const directions = 'Ergänze den Satz .';
+    configure(base, directions, false, { question: 'Was du ___ , das _____ \t.' });
+    const [question] = await generateSectionQuestions(base);
+    expect(question.question).toBe(directions + '\nWas du ___, das _____.');
+    for (const { input } of requests.slice(1))
+      expect(JSON.stringify(input)).toContain(JSON.stringify(question.question));
+  });
+
   it.each([0, 1, 2, 3])(
     'inserts the exact authoritative lemma at the selected position %i',
     async (correctIndex) => {

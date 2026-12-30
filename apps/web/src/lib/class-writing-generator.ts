@@ -14,7 +14,7 @@ import { capturedLearningAiOptions, resolveCapturedLearningAi } from './learning
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { createAIProvider } from './providers/ai';
 import { loadAndRender } from './prompt-loader';
-import { formatNotesForPrompt } from './course-notes';
+import { formatNotesForPrompt, learnerContextForPrompt } from './course-notes';
 import { logUsage } from './usage-logger';
 import { logger } from './logger';
 import { classLanguagePolicy } from './classes/class-language-policy';
@@ -317,6 +317,7 @@ export async function composeWritingPrompts(
       lessonContext: {
         title: p.teaching?.title ?? p.objective,
         objective: p.objective,
+        learnerContext: learnerContextForPrompt(p.note),
         grammarPoints: [],
         targetVocab: p.targetVocab,
         ...(p.teaching ? { teaching: p.teaching } : {}),

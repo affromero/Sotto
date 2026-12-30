@@ -590,6 +590,17 @@ describe('shared fragment content', () => {
 });
 
 describe('generation templates', () => {
+  it.each([
+    ['class/generate-class-teaching.md', 'every hint', 'shared words'],
+    ['class/section-quiz/skill-grammar.md', 'paired conjunctions', 'modal verb'],
+    ['class/section-quiz/skill-reading.md', 'timeline', 'proposal'],
+    ['writing/generate-translation-prompts.md', 'worked example', 'deadline'],
+  ])('checks the lesson assumptions in %s', (file, instruction, example) => {
+    const prompt = readFileSync(join(PROMPTS_DIR, file), 'utf-8');
+    expect(prompt).toContain(instruction);
+    expect(prompt).toContain(example);
+  });
+
   it('teaches separable command forms before guided practice asks for them', () => {
     const prompt = readFileSync(join(PROMPTS_DIR, 'class/generate-class-teaching.md'), 'utf-8');
     expect(prompt).toContain('explain where its prefix goes in a different worked example first');

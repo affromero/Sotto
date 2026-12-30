@@ -50,10 +50,10 @@ export function selectSectionQuestionRepair(options: {
       if (item.acceptable && item.issues.length === 0 && blindApprovedIndices.has(item.index))
         approvedIndices.add(item.index);
     }
-  } else if (hasGlobalBlindDefect) {
-    return undefined;
-  } else if ((skill === 'GRAMMAR' && teachingApproved) || skill === 'READING') {
+  } else if (teachingApproved && !hasGlobalBlindDefect) {
     approvedIndices = new Set(blindApprovedIndices);
+  } else {
+    return undefined;
   }
 
   const rejectedIndices = questions

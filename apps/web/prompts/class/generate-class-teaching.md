@@ -50,5 +50,7 @@ Keep the whole unit focused on this objective, roughly 250–450 words. Use the 
 The following reading limit applies to the whole unit, including its title, prompts, answers, hints and explanations. Count whitespace-separated words. Allocate the available words where the teaching needs them; individual fields have no word quotas. Every sentence must finish grammatically and express its full thought. Never remove a required meaning, fact or reasoning step merely to shorten it. Simplify the situation and rewrite its dependent fields together when necessary. Check the complete replacement again after any rejection.
 {{READING_BUDGET}}
 
+Check every hint against the situation. For a compromise, for example, the learner should be able to name what each person gives up. Read each alternative in a paired construction as a full sentence with its shared words. Check that both verbs take the intended objects. On revision, keep sound examples and update each hint, answer and explanation affected by a correction.
+
 Return only a complete JSON object. Every text field contains ordinary learner-visible teaching in the required language. The incorrect sentence appears only in the explicitly labelled commonMistake.incorrect field; every model answer and correction must be correct.
 {{TEACHING_SCHEMA}}
