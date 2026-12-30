@@ -1,8 +1,10 @@
 # Manual releases
 
-Updated: 2026-09-26
+Updated: 2026-12-30
 
 Prepare a reviewed version, validate its tag and changelog, then explicitly publish the tag to build release artifacts.
+
+For the iPhone and iPad app, follow [Submit SottoFM for App Review](../apps/ios/RELEASING.md).
 
 Releases are manual. Merging to `main` does not create a release tag or GitHub release. The existing image workflow still builds and tests self-hosted images from `main`.
 
