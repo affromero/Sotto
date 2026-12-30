@@ -43,38 +43,40 @@ device — see [Audio](#audio).)
 
 ### Prebuilt binaries
 
-Grab the asset for your platform from the latest **`sotto-v*`** release on the
-[Releases page](https://github.com/affromero/Sotto/releases?q=sotto-v), then move
-it onto your `PATH`. The TUI ships on its own `sotto-v*` tag, so download from the
-explicit tagged URL — do **not** use the repo-wide `/releases/latest/` alias,
-which can point at an unrelated stream (e.g. `desktop-v*`).
+The terminal client has its own [releases](https://github.com/affromero/Sotto/releases?q=sotto-v)
+under `sotto-v*` tags. The repository’s latest release points to the app.
+Linux builds need the system ALSA library. See [Audio](#audio).
 
-Replace `sotto-v0.3.0` below with the latest `sotto-v*` tag:
+In an empty directory, run this block to download the build for your system,
+check its SHA-256 checksum and print the version.
 
 ```bash
-SOTTO_TAG=sotto-v0.3.0
-BASE="https://github.com/affromero/Sotto/releases/download/$SOTTO_TAG"
+(
+  set -e
+  SOTTO_TAG=sotto-v0.4.0
+  BASE="https://github.com/affromero/Sotto/releases/download/$SOTTO_TAG"
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64)  target=aarch64-apple-darwin ;;
+    Darwin-x86_64) target=x86_64-apple-darwin ;;
+    Linux-aarch64) target=aarch64-unknown-linux-gnu ;;
+    Linux-x86_64)  target=x86_64-unknown-linux-gnu ;;
+    *) echo "No prebuilt binary for this system" >&2; exit 1 ;;
+  esac
 
-# macOS (Apple Silicon)
-curl -LO "$BASE/sotto-aarch64-apple-darwin.tar.gz"
-tar xzf sotto-aarch64-apple-darwin.tar.gz && sudo mv sotto /usr/local/bin/
-
-# macOS (Intel)
-curl -LO "$BASE/sotto-x86_64-apple-darwin.tar.gz"
-tar xzf sotto-x86_64-apple-darwin.tar.gz && sudo mv sotto /usr/local/bin/
-
-# Linux (x86_64)
-curl -LO "$BASE/sotto-x86_64-unknown-linux-gnu.tar.gz"
-tar xzf sotto-x86_64-unknown-linux-gnu.tar.gz && sudo mv sotto /usr/local/bin/
-
-# Linux (ARM64)
-curl -LO "$BASE/sotto-aarch64-unknown-linux-gnu.tar.gz"
-tar xzf sotto-aarch64-unknown-linux-gnu.tar.gz && sudo mv sotto /usr/local/bin/
+  archive="sotto-$target.tar.gz"
+  curl -fsSLO "$BASE/$archive"
+  curl -fsSLO "$BASE/$archive.sha256"
+  case "$target" in
+    *-darwin) shasum -a 256 -c "$archive.sha256" ;;
+    *-linux-gnu) sha256sum -c "$archive.sha256" ;;
+  esac
+  tar -xzf "$archive" sotto
+  ./sotto --version
+)
 ```
 
-Each archive ships with a matching `.sha256` checksum on the release page. The
-Linux builds are **dynamically** linked against the system audio stack (ALSA),
-not fully static — see [Audio](#audio).
+Once you see `sotto 0.4.0`, move `sotto` to a directory on your `PATH`.
+For a system-wide installation, run `sudo mv sotto /usr/local/bin/`.
 
 ## Log in
 
