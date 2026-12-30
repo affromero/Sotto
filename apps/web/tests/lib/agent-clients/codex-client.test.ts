@@ -289,9 +289,10 @@ describe('Codex CLI execution', () => {
     }
   );
 
-  it.each([false, true])(
-    'delivers every original document page over explicit HTTP before dispatch (SSH %s)',
-    async (remote) => {
+  const versions = ['0.160.0', '0.177.4'];
+  it.each(versions.flatMap((version) => [false, true].map((remote) => ({ version, remote }))))(
+    'delivers every original document page over HTTP with Codex $version (SSH $remote)',
+    async ({ remote, version }) => {
       process.env.PATH = directory + ':/usr/bin:/bin';
       if (remote) {
         process.env.CODEX_SSH_HOST = 'fixture-host';
@@ -304,7 +305,9 @@ describe('Codex CLI execution', () => {
         'const files=args.flatMap((arg,index)=>arg==="--image"?[args[index+1]]:[]);' +
           'const info={args,files,images:files.map(file=>fs.readFileSync(file).toString("base64"))};' +
           'if(output)fs.writeFileSync(output,JSON.stringify(info));else console.log(JSON.stringify({type:"item.completed",item:{id:"answer",type:"agent_message",text:JSON.stringify(info)}}));' +
-          event(done)
+          event(done),
+        'codex',
+        version
       );
       const images = Array.from({ length: 65 }, (_, index) => ({
         type: 'image_url' as const,
@@ -329,7 +332,7 @@ describe('Codex CLI execution', () => {
         'requires_openai_auth=true',
         'supports_websockets=false',
         'supports_standalone_web_search=true',
-        'http_headers={version="0.160.0"}',
+        `http_headers={version="${version}"}`,
         '"OpenAI-Organization"="OPENAI_ORGANIZATION"',
         '"OpenAI-Project"="OPENAI_PROJECT"',
       ])

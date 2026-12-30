@@ -1,8 +1,8 @@
 Source: https://github.com/affromero/sidedoor
-Commit: a5ce634b7d5038e4eb739c8bce3aa21c13b937ec
-Package: thesidedoor-core 0.8.2
-Archive: thesidedoor-core-0.8.2.tgz
-SHA-256: 8c2df99314c74445402f8851fa2a18d89ddff26bfca6b71934361f6a90c0286d
+Commit: 556d900d8cf784ba909bfe5cde17d113ea7d1f59
+Package: thesidedoor-core 0.9.0
+Archive: thesidedoor-core-0.9.0.tgz
+SHA-256: e02fe8c98008d65c3b949d06b0289e41c63ee32f317341868475cdeb1579208c
 
-Retrieved from the npm registry with npm pack thesidedoor-core@0.8.2.
+Retrieved from the npm registry with npm pack thesidedoor-core@0.9.0.
 The license is included alongside the archive.
