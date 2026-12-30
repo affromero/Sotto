@@ -42,10 +42,17 @@ test('a sourced class rejects an unreadable link and lets the learner edit their
   const card = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: curriculum.title, exact: true }) });
+  const details = card.getByText('Materials, settings and class history');
+  await expect(card.getByRole('button', { name: /Class about/ })).toBeHidden();
+  await details.press('Enter');
   await card.getByRole('button', { name: /Class about/ }).click();
   const source = card.getByRole('textbox', { name: 'Paste an article, paper, or video link' });
   const url = `${process.env.SOTTO_BROWSER_PROVIDER}/unreadable-source-fixture`;
   await source.fill(url);
+  await details.click();
+  await expect(source).toBeHidden();
+  await details.click();
+  await expect(source).toHaveValue(url);
   const result = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&

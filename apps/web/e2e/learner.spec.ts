@@ -70,7 +70,9 @@ test('a learner configures local providers and creates a persistent course', asy
   await page.getByRole('button', { name: "Open today's session" }).click();
   await expect(page).toHaveURL(/\/learn$/);
   await page.reload();
-  await expect(page.getByText('Spanish', { exact: true }).first()).toBeVisible();
+  const card = page.getByRole('listitem').filter({ hasText: 'English → Spanish' });
+  await expect(card.getByText('English → Spanish', { exact: true })).toBeVisible();
+  await expect(card.getByText('A1', { exact: true })).toBeVisible();
   const course = await database.course.findFirstOrThrow({ include: { user: true, note: true } });
   expect(course).toMatchObject({
     nativeLang: 'en',
