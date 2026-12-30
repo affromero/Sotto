@@ -75,7 +75,14 @@ services:
     env_file: [.env]
     environment:
       NODE_ENV: production
+      SOTTO_WORKER_HEALTHCHECK: '1'
       SIDEDOOR_EXECUTION_DIR: /app/apps/web/.sotto/runtime/executions
+    healthcheck:
+      test: ['CMD', 'node', '--import', 'tsx', 'src/workers/health/check.ts']
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 40s
     volumes:
       - storage:/app/apps/web/.sotto/storage
       - executions:/app/apps/web/.sotto/runtime
