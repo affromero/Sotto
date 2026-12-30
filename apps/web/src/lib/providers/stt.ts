@@ -6,6 +6,8 @@ import {
   type SttProviderId,
 } from './stt-registry';
 import { infra } from '../server-config';
+import { GEMINI_INTERACTIONS } from './speech/gemini';
+import { GeminiTranscribeProvider } from './stt/gemini';
 import type { ProviderRequestRule, ProviderTransport } from 'thesidedoor-core/providers/transport';
 import {
   AssemblyAIProvider,
@@ -74,6 +76,8 @@ export function sttProviderRules(
 ): ProviderRequestRule[] {
   const transcription = (base: string) => `${base.replace(/\/$/, '')}/audio/transcriptions`;
   switch (provider) {
+    case 'google':
+      return [{ method: 'POST', url: GEMINI_INTERACTIONS }];
     case 'openai':
       return [{ method: 'POST', url: transcription('https://api.openai.com/v1') }];
     case 'together':
@@ -125,6 +129,8 @@ export function createSttProvider(
   const key = apiKey ?? '';
 
   switch (target) {
+    case 'google':
+      return new GeminiTranscribeProvider(key, transport, model);
     case 'elevenlabs':
       return new ElevenLabsScribeProvider(key, transport, model);
     case 'together': {

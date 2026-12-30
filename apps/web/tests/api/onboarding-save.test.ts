@@ -426,6 +426,34 @@ suite('Atomic onboarding with shared authority', () => {
     expect((await POST(captured)).status).toBe(200);
   });
 
+  it('enables listening and speaking with one Google key for all three capabilities', async () => {
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio-key');
+    const preferred = {
+      aiProvider: 'google',
+      aiModel: getAiProviderMeta('google').defaultModel,
+      ttsProvider: 'google',
+      ttsModel: 'gemini-3.8-flash-tts',
+      sttProvider: 'google',
+      sttModel: 'gemini-transcribe-1',
+    };
+    const captured = await request({ ...base, preferred }, identity.ownerToken);
+    const body = onboardingSaveSchema.parse(await captured.clone().json());
+    expect(body.credentials.selections).toEqual([
+      { endpoint: 'ai-keys', provider: 'google', expectedRevision: expect.any(String) },
+    ]);
+    const response = await POST(captured);
+    expect(response.status).toBe(200);
+    expect(await getSiteConfig()).toMatchObject({ ttsProvider: 'google', sttProvider: 'google' });
+    expect(await getAutoModelConfig()).toMatchObject({ model: preferred });
+    const { courseId } = await response.json();
+    const initial = await instance.database.learningLevelBinding.findUniqueOrThrow({
+      where: { courseId_level: { courseId, level: 'B1' } },
+    });
+    expect(initial.coverage).toMatchObject({
+      skills: { LISTENING: { state: 'REQUIRED' }, SPEAKING: { state: 'REQUIRED' } },
+    });
+  });
+
   it('accepts the shared speech credential slot for Cartesia transcription', async () => {
     const captured = await request(
       {

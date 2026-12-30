@@ -5,6 +5,7 @@
 import { prisma } from './prisma';
 import { selectVoiceSet, resolveVoiceId, type VoiceMatchMetadata } from './voice-pool';
 import {
+  type ProviderVoice,
   selectVoiceSetFromPool,
   CARTESIA_VOICE_POOL,
   FISH_VOICE_POOL,
@@ -12,6 +13,8 @@ import {
   FAL_VOICE_POOL,
   MINIMAX_VOICE_POOL,
   MISTRAL_VOICE_POOL,
+  GEMINI_VOICE_POOL,
+  QWEN_VOICE_POOL,
   kokoroVoicesForLanguage,
   DEEPGRAM_AURA_VOICE_POOL,
   RIME_VOICE_POOL,
@@ -103,6 +106,19 @@ async function assignDeterministicVoices(
   });
 }
 
+function selectCast(
+  pool: ProviderVoice[],
+  episodeId: string,
+  speakerCount: number,
+  metadata?: VoiceMatchMetadata
+) {
+  // Tone is a preference. It must not leave a speaker without a compatible voice.
+  const preferred = selectVoiceSetFromPool(pool, episodeId, speakerCount, metadata);
+  return preferred.length < Math.min(pool.length, speakerCount)
+    ? selectVoiceSetFromPool(pool, episodeId, speakerCount)
+    : preferred;
+}
+
 async function selectDeterministicVoiceIds(
   episodeId: string,
   speakerCount: number,
@@ -154,6 +170,12 @@ async function selectDeterministicVoiceIds(
       return voices.map((v) => v.id);
     }
 
+    case 'google':
+    case 'qwen': {
+      const pool = providerId === 'google' ? GEMINI_VOICE_POOL : QWEN_VOICE_POOL;
+      return selectCast(pool, episodeId, speakerCount, metadata).map((voice) => voice.id);
+    }
+
     case 'mistral': {
       const voices = selectVoiceSetFromPool(MISTRAL_VOICE_POOL, episodeId, speakerCount, metadata);
       return voices.map((v) => v.id);
@@ -164,12 +186,12 @@ async function selectDeterministicVoiceIds(
         where: { id: episodeId },
         select: { language: true },
       });
-      const pool = kokoroVoicesForLanguage(language);
-      const preferred = selectVoiceSetFromPool(pool, episodeId, speakerCount, metadata);
-      const voices =
-        preferred.length < Math.min(pool.length, speakerCount)
-          ? selectVoiceSetFromPool(pool, episodeId, speakerCount)
-          : preferred;
+      const voices = selectCast(
+        kokoroVoicesForLanguage(language),
+        episodeId,
+        speakerCount,
+        metadata
+      );
       // Reuse a compatible voice only after every available voice has been assigned.
       return Array.from({ length: speakerCount }, (_, i) => voices[i % voices.length].id);
     }

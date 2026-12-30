@@ -5,7 +5,7 @@ import { providerCompatibleConnection } from 'thesidedoor-core/providers/catalog
 export function captureApiEndpoint(provider: string): string {
   if (provider === 'anthropic') return 'https://api.anthropic.com';
   if (provider === 'openai') return 'https://api.openai.com/v1';
-  if (provider === 'google') return 'https://generativelanguage.googleapis.com/v1beta/openai/';
+  if (provider === 'google') return 'https://generativelanguage.googleapis.com/v1beta/openai';
   const connection = providerCompatibleConnection(provider);
   if (!connection) throw new Error(`No API endpoint configured for ${provider}`);
   return connection.baseURL;

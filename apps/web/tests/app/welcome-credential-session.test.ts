@@ -9,6 +9,11 @@ import {
   WelcomeCredentialContextError,
 } from '@/app/welcome/session/credential-session';
 import { createWelcomeCredentialBoundary } from '../helpers/setup/welcome-credentials';
+import {
+  welcomeCredentialDiscovery,
+  welcomeCredentialSelections,
+} from '@/app/welcome/session/credential-discovery';
+import { DEFAULT_AGENT, DEFAULT_VOICE } from '@/app/welcome/session/welcome-snapshot';
 
 afterEach(() => vi.unstubAllGlobals());
 const google = { endpoint: 'ai-keys' as const, provider: 'google', apiKey: 'test-google-key' };
@@ -194,6 +199,17 @@ it('reuses a saved receipt across placement and final retries without reposting 
   await session.load(signal);
   expect(await session.save([google], signal)).toEqual({ status: 'ready' });
   expect(await session.save([google, { ...google }], signal)).toEqual({ status: 'ready' });
+  const discovery = welcomeCredentialDiscovery(session, 'saved');
+  expect(discovery.tts).toContain('google');
+  expect(discovery.stt).toContain('google');
+  const choices = welcomeCredentialSelections(
+    { ...DEFAULT_AGENT, liveTranslationKey: google.apiKey },
+    { ...DEFAULT_VOICE, tts: 'google', stt: 'google', visualCueProvider: 'off' }
+  );
+  await session.verifySelections(choices, signal);
+  expect(session.captureSelections(choices).selections).toEqual([
+    { endpoint: 'ai-keys', provider: 'google', expectedRevision: expect.any(String) },
+  ]);
   expect(mutations).toEqual(['/api/v1/settings/ai-keys']);
   expect(boundary.saved.get('ai-keys:google')).toEqual({ apiKey: google.apiKey });
 });

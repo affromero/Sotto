@@ -143,6 +143,16 @@ async function importMistral() {
   return MistralProvider;
 }
 
+async function importGeminiSpeech() {
+  const { GeminiTtsProvider } = await import('@/lib/providers/tts/direct/gemini.provider');
+  return GeminiTtsProvider;
+}
+
+async function importQwenSpeech() {
+  const { QwenTtsProvider } = await import('@/lib/providers/tts/direct/qwen.provider');
+  return QwenTtsProvider;
+}
+
 async function importKokoro() {
   const { KokoroProvider } = await import('@/lib/providers/tts/kokoro.provider');
   return KokoroProvider;
@@ -395,6 +405,16 @@ async function createTtsProviderBare(
       const media = await createTtsMediaTransport(execution, ['fal.run', 'fal.media']);
       return new Cls(apiKey, transport, media, model);
     }
+    case 'google':
+    case 'qwen': {
+      if (!apiKey?.trim()) throw new Error(`${providerId} speech requires an API key`);
+      const Provider =
+        providerId === 'google' ? await importGeminiSpeech() : await importQwenSpeech();
+      const transport = await createSottoProviderTransport(execution, [
+        { method: 'POST', url: Provider.speechEndpoint },
+      ]);
+      return new Provider(apiKey, transport, model);
+    }
     case 'mistral': {
       if (!apiKey) throw new Error('Mistral requires an API key');
       const Cls = await importMistral();
@@ -509,13 +529,15 @@ export async function resolveTtsProvider(context: {
   ): string | undefined => {
     // Custom sidecars validate their own model names and language capabilities.
     if (providerId === 'local' && model?.trim()) return model.trim();
-    if (providerId === 'fish') {
+    const meta = getProviderMeta(providerId);
+    if (meta.preserveModel) {
       assertProviderActivated(providerId);
-      const meta = getProviderMeta(providerId);
       const selected = model ?? meta.defaultModel;
       assertTtsModelAvailable(providerId, selected);
       if (language && !supportsLanguage(providerId, selected, language))
-        throw new Error(`Fish Audio model "${selected}" does not support language "${language}".`);
+        throw new Error(
+          `${meta.displayName} model "${selected}" does not support language "${language}".`
+        );
       return selected;
     }
     if (!language) return model ?? undefined;
@@ -670,6 +692,7 @@ export async function canResolveTts(userId: string): Promise<boolean> {
   if (isSpeechDisabled(user)) return false;
   const selected = selectTtsProviderId(user?.preferredTtsProvider, getConfiguredTtsProviderId());
   // Keyless local sidecars require an explicit selection and a saved endpoint.
-  if ((selected === 'local' || selected === 'kokoro') && infra('ttsBaseUrl')) return true;
-  return hasSharedByokKey(userId);
+  if (!selected) return false;
+  if (selected === 'local' || selected === 'kokoro') return Boolean(infra('ttsBaseUrl')?.trim());
+  return hasSharedByokKey(userId, selected);
 }

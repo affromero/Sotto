@@ -513,18 +513,7 @@ function localUrlForKey(keyOrUrl: string): string {
   return `${LOCAL_STORAGE_URL_PREFIX}/${encoded}`;
 }
 
-/** Content type for a storage key, by extension. */
-export function contentTypeForKey(key: string): string {
-  if (key.endsWith('.mp3')) return 'audio/mpeg';
-  if (key.endsWith('.m4a')) return 'audio/mp4';
-  if (key.endsWith('.wav')) return 'audio/wav';
-  if (key.endsWith('.webm')) return 'audio/webm';
-  if (key.endsWith('.pdf')) return 'application/pdf';
-  if (key.endsWith('.png')) return 'image/png';
-  if (key.endsWith('.jpg') || key.endsWith('.jpeg')) return 'image/jpeg';
-  if (key.endsWith('.json')) return 'application/json';
-  return 'application/octet-stream';
-}
+export { contentTypeForStorageKey as contentTypeForKey } from './storage/sidedoor/local-object-read';
 
 function publicUrlForKey(
   config: ObjectStorageConfig,
@@ -804,8 +793,8 @@ export async function resolveAudioUrl(audioUrl: string | null): Promise<string |
  * Episode audio is the final stitched output — irreplaceable without re-generation.
  */
 const PROTECTED_PATH_PATTERNS = [
-  /^episodes\/[^/]+\/segments\/[^/]+\.mp3$/, // segment audio
-  /^episodes\/[^/]+\/audio\.mp3$/, // final episode audio
+  /^episodes\/[^/]+\/(?:segments|audio)\//, // includes nested keys from the storage journal
+  /^episodes\/[^/]+\/audio\.mp3$/, // legacy episode audio
 ];
 
 /**

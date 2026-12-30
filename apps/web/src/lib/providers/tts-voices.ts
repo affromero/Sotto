@@ -528,6 +528,38 @@ export const PLAYHT_VOICE_POOL: ProviderVoice[] = [
 
 import type { TtsProviderId } from './tts-registry';
 
+export const GEMINI_VOICE_POOL: ProviderVoice[] = [
+  { id: 'Kore', name: 'Kore', gender: 'female', character: 'firm professional' },
+  { id: 'Puck', name: 'Puck', gender: 'male', character: 'upbeat energetic' },
+  { id: 'Zephyr', name: 'Zephyr', gender: 'female', character: 'bright friendly' },
+  { id: 'Charon', name: 'Charon', gender: 'male', character: 'informative clear' },
+  { id: 'Aoede', name: 'Aoede', gender: 'female', character: 'breezy conversational' },
+  { id: 'Fenrir', name: 'Fenrir', gender: 'male', character: 'excitable lively' },
+];
+
+// All four multilingual voices support the same languages in Singapore.
+export const QWEN_VOICE_POOL: ProviderVoice[] = [
+  {
+    id: 'longanhuan_v3.1',
+    name: 'Longanhuan',
+    gender: 'female',
+    character: 'clear conversational',
+  },
+  { id: 'xunanchuan_v3.1', name: 'Xunanchuan', gender: 'male', character: 'calm conversational' },
+  {
+    id: 'longanlingxin_v3.1',
+    name: 'Longanlingxin',
+    gender: 'female',
+    character: 'bright friendly',
+  },
+  {
+    id: 'longanfengyue_v3.1',
+    name: 'Longanfengyue',
+    gender: 'female',
+    character: 'warm conversational',
+  },
+];
+
 const PROVIDER_VOICE_POOLS: Partial<Record<TtsProviderId, ProviderVoice[]>> = {
   fish: FISH_VOICE_POOL,
   cartesia: CARTESIA_VOICE_POOL,
@@ -536,6 +568,8 @@ const PROVIDER_VOICE_POOLS: Partial<Record<TtsProviderId, ProviderVoice[]>> = {
   replicate: FAL_VOICE_POOL,
   minimax: MINIMAX_VOICE_POOL,
   mistral: MISTRAL_VOICE_POOL,
+  google: GEMINI_VOICE_POOL,
+  qwen: QWEN_VOICE_POOL,
   kokoro: KOKORO_VOICE_POOL,
   deepgram: DEEPGRAM_AURA_VOICE_POOL,
   rime: RIME_VOICE_POOL,

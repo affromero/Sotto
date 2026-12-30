@@ -16,7 +16,10 @@ import {
   durableQueueOperationId,
   validateDurableAuthority,
 } from '@/lib/sidedoor/jobs/core/durable-queue';
-import { captureEpisodeStorage } from '@/lib/sidedoor/storage/core/episode-storage';
+import {
+  captureEpisodeStorage,
+  segmentAudioFile,
+} from '@/lib/sidedoor/storage/core/episode-storage';
 import {
   resolveStorageInput,
   storageInputSchema,
@@ -366,10 +369,7 @@ export async function publishAssessmentAudioAttempt(input: {
     database,
     signal,
     writer,
-    prefix: `episodes/${binding.episodeId}/segments`,
-    extension: 'mp3',
-    contentType: 'audio/mpeg',
-    body: bytes,
+    ...segmentAudioFile(binding.episodeId, bytes),
     captureAdmission: async (tx) => {
       const { captured } = await checkActive(tx);
       return {

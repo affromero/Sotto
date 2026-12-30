@@ -37,7 +37,17 @@ it('retains valid provider selection and metadata lookup', () => {
 it('offers the direct audio credit check only for adapters with a verifiable synchronous response', () => {
   for (const id of ['cartesia', 'openai', 'elevenlabs', 'fish'] as const)
     expect(getProviderMeta(id).availabilityCheck).toBe('direct_audio');
-  for (const id of ['fal', 'replicate', 'hume', 'minimax', 'mistral', 'local', 'kokoro'] as const)
+  for (const id of [
+    'fal',
+    'replicate',
+    'hume',
+    'minimax',
+    'mistral',
+    'google',
+    'qwen',
+    'local',
+    'kokoro',
+  ] as const)
     expect(getProviderMeta(id).availabilityCheck).toBeUndefined();
 });
 
@@ -107,6 +117,11 @@ describe('AI Provider Client DTO', () => {
 
 describe('TTS Provider Client DTO', () => {
   const meta = getAllTtsProviderClientMeta();
+
+  it('offers one Qwen key card and leaves Google in the AI key section', () => {
+    expect(meta.filter((entry) => entry.id === 'qwen')).toHaveLength(1);
+    expect(meta.some((entry) => entry.id === 'google')).toBe(false);
+  });
 
   it('includes Fish among BYOK TTS providers and excludes keyless locals', () => {
     expect(meta.map((m) => m.id)).toContain('fish');

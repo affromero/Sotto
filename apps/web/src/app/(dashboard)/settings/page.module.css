@@ -147,7 +147,9 @@
   border: 2px solid transparent;
   background: var(--color-surface-nested);
   cursor: pointer;
-  transition: border-color var(--transition-fast), transform var(--transition-fast);
+  transition:
+    border-color var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .animalTile:hover:not(:disabled) {
@@ -324,6 +326,7 @@
 
 .modelSelect {
   width: 100%;
+  min-height: 44px;
   padding: var(--spacing-sm) var(--spacing-md);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);

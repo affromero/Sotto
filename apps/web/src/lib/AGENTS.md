@@ -209,6 +209,19 @@ transaction. `learning/review/comparison.ts` replays recognition evidence offlin
 with fixed FSRS parameters and the canonical SM-2 scheduler. It never changes live
 review policy or calls a provider.
 
+`providers/tts/direct/` implements Gemini and Qwen speech. Keep Qwen speed
+in the saved model ID and pass only the registered API model and rate to
+the provider. `providers/stt/gemini.ts` reads transcription and word timings.
+Both Gemini capabilities use the existing Google key and the inline
+Interactions request in `providers/speech/gemini.ts`. The bounded transport
+in `providers/speech/inline.ts` never downloads audio from a response URL.
+Use `detectAudioFormat` for directly stored clips. Publish listening segments
+through `segmentAudioFile` to retain single clips and their media type.
+Workers use `concatenateTtsAudio` for multiple chunks and encrypted speaking
+repairs. Final episodes are MP3. Web requests must work without FFmpeg.
+`providers/speech/retry-window.ts` shares confirmed TTS retry deadlines by
+account. Return the remaining delay through `providers/speech/availability-response.ts`.
+
 `providers/tts/fish/fish.provider.ts` uses Fish Audio's captured JSON transport and
 verified official voice pool. Fish defaults to `s2.1-pro-free`; explicit paid
 models require a separate API balance. Unknown models and unsupported languages
@@ -1427,9 +1440,8 @@ native provider when the model cannot fit that HTTP contract.
 - [ ] `providers/tts-registry.ts` — add to `TtsProviderId` union + add full `TtsProviderMeta` entry (languages, models, costs)
 - [ ] `providers/tts/new.provider.ts` — create provider class implementing `TtsProvider`
 - [ ] `providers/tts.ts` — add async import, construction case, and captured credential resolution
-- [ ] `voice-pool.ts` → `findVoiceName()` — add pool to destructured import + `providerPools` array (otherwise UUIDs show in UI)
-- [ ] `voice-catalog.ts` → `getVoiceCatalog()` — add import + `case` in switch (otherwise falls to ElevenLabs catalog)
-- [ ] `voice-assigner.ts` → `getFallbackVoiceIds()` — add import + `case` in switch (otherwise assigns wrong ElevenLabs voice IDs)
+- [ ] In `voice-catalog.ts`, return the provider's voice IDs and names from `getVoiceCatalog()`.
+- [ ] In `voice-assigner.ts`, use the same pool in `selectDeterministicVoiceIds()`.
 
 ### Validation schemas & API routes
 
@@ -1447,4 +1459,4 @@ native provider when the model cannot fit that HTTP contract.
 ### Tests
 
 - [ ] `tests/smoke/connectivity.test.ts` — add provider smoke test block
-- [ ] `tests/api/v1/admin-test-model.test.ts` — add to voice pool mock + `getProviderIds` mock
+- [ ] Exercise the provider in `tests/api/admin-test-model.test.ts`.

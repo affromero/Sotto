@@ -24,6 +24,7 @@ import {
 import { writeStorageReference } from '@/lib/sidedoor/storage/core/storage-write';
 import { setSiteConfig } from '@/lib/site-config';
 import { processAudioStitching } from '@/workers/audio-stitching.worker';
+import { detectAudioFormat, isRecognizedAudio } from '@/lib/audio-format';
 import { processPdfGeneration } from '@/workers/pdf-generation.worker';
 import { processSegmentRegeneration } from '@/workers/segment-regeneration.worker';
 import type { Job } from 'bullmq';
@@ -287,6 +288,8 @@ suite('durable segment regeneration with PostgreSQL, Redis and local files', () 
       );
       expect(bytes.length).toBe(episode.fileSize);
       expect(bytes.length).toBeGreaterThan(100);
+      expect(isRecognizedAudio(bytes)).toBe(true);
+      expect(detectAudioFormat(bytes).mime).toBe('audio/mpeg');
       if (scenario === 'changed storage root')
         await expect(
           readFile(join(directory, episode.audioUrl!.replace(/^\/api\/v1\/storage\//, '')))

@@ -9,6 +9,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma, prismaUnfiltered } from './prisma';
+import { detectAudioFormat } from './audio-format';
+import { concatenateTtsAudio } from './audio/tts-media';
+import { isMediaCleanupFailure } from './audio/media-process';
 import { capturedLearningAiOptions, resolveCapturedLearningAi } from './learning-ai';
 import { formatNotesForPrompt, learnerContextForPrompt } from './course-notes';
 import type { ClassTeaching } from '@sotto/shared';
@@ -465,15 +468,28 @@ export async function composeSpeakingPrompts(
       });
       checkReview();
       const voiceId = provider.getVoiceId('HOST', p.refId, undefined, p.targetLang);
-      const audioBuffer = await provider.generateSpeech({
+      const audio = await provider.generateSpeech({
         text: phrases[i].targetPhrase,
         voiceId,
         language: p.targetLang,
+        signal: p.execution.signal,
       });
+      // Repaired references are sealed for the MP3 range endpoint. Convert on
+      // the class worker before review binds the final bytes to the prompt.
+      const audioBuffer = p.execution.speakingRepairSourceHash
+        ? await concatenateTtsAudio([audio], {
+            directory: p.execution.isolatedWorkspace?.directory,
+            signal: p.execution.signal,
+          })
+        : audio;
       p.execution.signal?.throwIfAborted();
       checkReview();
       referenceTtsAudio.push(acceptedProof ? Uint8Array.from(audioBuffer) : audioBuffer);
     } catch (err) {
+      if (isMediaCleanupFailure(err)) {
+        p.execution.isolatedWorkspace?.markCleanupUnconfirmed();
+        throw err;
+      }
       p.execution.signal?.throwIfAborted();
       checkReview();
       if (p.referenceAudioRequired) throw err;
@@ -537,13 +553,17 @@ export async function publishSpeakingPromptReferences(options: {
           key.fill(0);
         }
       }
+      const audio = composed.referenceTtsAudio;
+      const format = encryption
+        ? { ext: 'bin', mime: 'application/octet-stream' }
+        : detectAudioFormat(Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength));
       const reference = await writeStorageReference({
         database: prismaUnfiltered,
         signal: options.execution.signal ?? new AbortController().signal,
         prefix: `speaking-ref/${id}`,
-        extension: encryption ? 'bin' : 'mp3',
-        body: encryption?.ciphertext ?? composed.referenceTtsAudio,
-        contentType: encryption ? 'application/octet-stream' : 'audio/mpeg',
+        extension: format.ext,
+        body: encryption?.ciphertext ?? audio,
+        contentType: format.mime,
         captureAdmission: async (database) => {
           const recipient = await options.execution.authorize(database);
           if (recipient.userId !== options.userId)

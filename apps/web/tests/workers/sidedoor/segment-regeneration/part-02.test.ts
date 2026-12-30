@@ -203,6 +203,7 @@ suite('durable segment regeneration with PostgreSQL, Redis and local files', () 
     ]);
     const inserted = segments[1]!;
     expect(inserted.duration).toBeCloseTo(1);
+    expect(inserted.audioUrl).toMatch(/\.wav$/);
     expect(
       await readFile(join(directory, inserted.audioUrl!.replace(/^\/api\/v1\/storage\//, '')))
     ).toEqual(audio);

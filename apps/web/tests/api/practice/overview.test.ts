@@ -52,6 +52,7 @@ import { POST as submitPost } from '@/app/api/v1/practice/[sessionId]/submit/rou
 import { PracticeCourseNotFoundError, PracticeSessionNotFoundError } from '@/lib/practice-service';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
 import { ProviderCreditsExhaustedError } from '@/lib/providers/shared/speech-availability';
+import { SpeechRetryError } from '@/lib/providers/speech/retry-window';
 import { practicePreparationProgress } from '@/lib/practice/preparation';
 import { practicePreparationSchema } from '@/lib/practice/preparation-state';
 
@@ -141,6 +142,14 @@ describe('Practice HTTP contract', () => {
   ])('rejects an incomplete or unrecognized selection %j', async (body) => {
     expect((await startPost(jsonReq(body), courseParams)).status).toBe(400);
   });
+  it('returns the speech retry window before accepting work', async () => {
+    mocks.admit.mockRejectedValue(new SpeechRetryError(Date.now() + 60_000));
+    const response = await startPost(jsonReq({ kind: 'FULL' }), courseParams);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await response.json()).toMatchObject({ code: 'SPEECH_RATE_LIMITED', retryAfter: 60 });
+  });
+
   it('explains the explicit choices when credits prevent FULL generation', async () => {
     mocks.admit.mockRejectedValue(new ProviderCreditsExhaustedError('cartesia'));
     const response = await startPost(jsonReq({ kind: 'FULL' }), courseParams);

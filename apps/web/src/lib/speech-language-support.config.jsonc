@@ -145,6 +145,8 @@
     "humeV1": ["en", "es"],
     "qwen3": ["en", "es", "fr", "de", "ja", "ko", "zh", "it", "pt", "ru"],
     "mistral": ["en", "es", "fr", "de", "pt", "it", "ja", "ko", "zh"],
+    // Singapore, multilingual voices for Qwen Audio 3.1 Flash.
+    "qwenFlash": ["en", "zh", "ja", "ko", "fr", "de", "pt", "it", "vi", "id"],
     "inworld": [
       "en",
       "es",
@@ -239,6 +241,8 @@
     "tts": {
       "elevenlabs": "all",
       "hume": "humeV2",
+      "google": "all",
+      "qwen": "qwenFlash",
       "openai": "all",
       "cartesia": "cartesiaSonic3",
       "fish": "all",
@@ -250,6 +254,7 @@
     },
     "stt": {
       "whisper": "all",
+      "google": "all",
       "local": "all",
       "deepgram": "all",
       "elevenlabs": "all",
@@ -266,6 +271,38 @@
   // Outbound STT API language-code overrides. Example: Sotto stores Mandarin as
   // "zh", but Speechmatics expects "cmn" in transcription_config.language.
   "sttProviderLanguageCodeOverrides": {
+    "google": {
+      "en": "en-US",
+      "es": "es-419",
+      "fr": "fr-FR",
+      "de": "de-DE",
+      "pt": "pt-BR",
+      "it": "it-IT",
+      "ja": "ja-JP",
+      "ko": "ko-KR",
+      "zh": "cmn-Hans-CN",
+      "ar": "ar-EG",
+      "hi": "hi-IN",
+      "ru": "ru-RU",
+      "nl": "nl-NL",
+      "sv": "sv-SE",
+      "pl": "pl-PL",
+      "tr": "tr-TR",
+      "da": "da-DK",
+      "fi": "fi-FI",
+      "no": "nb-NO",
+      "cs": "cs-CZ",
+      "ro": "ro-RO",
+      "hu": "hu-HU",
+      "el": "el-GR",
+      "he": "he-IL",
+      "th": "th-TH",
+      "vi": "vi-VN",
+      "id": "id-ID",
+      "ms": "ms-MY",
+      "uk": "uk-UA",
+      "ca": "ca-ES",
+    },
     "speechmatics": {
       "zh": "cmn",
     },
@@ -274,5 +311,6 @@
   // responses. These are merged with standard ISO 639-3 aliases in code.
   "languageAliasesToSotto": {
     "cmn": "zh",
+    "nb": "no",
   },
 }

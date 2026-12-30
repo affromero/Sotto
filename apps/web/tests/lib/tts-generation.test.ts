@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { wave } from './providers/speech/responses';
 
 let chunkAudio: Buffer;
 beforeAll(async () => {
@@ -120,6 +121,18 @@ describe('generateTtsAudio', () => {
     mockSemaphoreRenew.mockResolvedValue(true);
     mockGenerateSpeech.mockResolvedValue(Buffer.from('audio-data'));
     mockGetAudioDuration.mockResolvedValue(5.0);
+  });
+
+  it('keeps a single Gemini WAV intact until final stitching', async () => {
+    const params = defaultParams({ providerId: 'google' });
+    params.provider = {
+      ...params.provider,
+      providerId: 'google',
+      getModelId: () => 'gemini-3.8-flash-tts',
+    };
+    mockGenerateSpeech.mockResolvedValueOnce(wave);
+    const result = await generateTtsAudio(params);
+    expect(result!.audioBuffer).toEqual(wave);
   });
 
   it('generates audio and returns buffer with duration', async () => {

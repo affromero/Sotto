@@ -111,6 +111,7 @@ export default async function SettingsPage() {
   ]);
   const speechTtsProviderMeta = getAllTtsProviderMeta().map((meta) => ({
     id: meta.id,
+    selectable: accessibleTtsProviders.has(meta.id) && meta.auth.fields.length > 0,
     displayName: meta.displayName,
     models: meta.models.map((model) => ({
       id: model.id,

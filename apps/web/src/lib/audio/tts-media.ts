@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getAudioDuration } from '../audio-stitcher';
+import { detectAudioFormat } from '../audio-format';
 import { executeMediaProcess, isMediaCleanupFailure, MediaCleanupError } from './media-process';
 
 export type TtsMediaExecution = { signal?: AbortSignal; directory?: string };
@@ -59,13 +60,13 @@ export async function measureTtsAudio(
 ): Promise<number> {
   const execution = { signal: options.signal, directory: options.directory };
   return withTtsDirectory(execution, async (directory) => {
-    const input = join(directory, 'input.mp3');
+    const input = join(directory, `input.${detectAudioFormat(audio).ext}`);
     await writeFile(input, audio, { signal: execution.signal, flag: 'wx' });
     return getAudioDuration(input, execution.signal);
   });
 }
 
-/** Preserve the existing mono MP3 encoding while owning FFmpeg and every temporary file. */
+/** Join speech chunks or encode a single clip for an MP3-only playback route. */
 export async function concatenateTtsAudio(
   buffers: readonly Buffer[],
   options: TtsMediaExecution = {}
@@ -73,9 +74,9 @@ export async function concatenateTtsAudio(
   const execution = { signal: options.signal, directory: options.directory };
   execution.signal?.throwIfAborted();
   if (buffers.length === 0) throw new Error('TTS concatenation needs audio');
-  if (buffers.length === 1) return buffers[0];
+  if (buffers.length === 1 && detectAudioFormat(buffers[0]).ext === 'mp3') return buffers[0];
   return withTtsDirectory(execution, async (directory) => {
-    const names = buffers.map((_, index) => `chunk-${index}.mp3`);
+    const names = buffers.map((bytes, index) => `chunk-${index}.${detectAudioFormat(bytes).ext}`);
     for (let index = 0; index < buffers.length; index++) {
       execution.signal?.throwIfAborted();
       await writeFile(join(directory, names[index]), buffers[index], {

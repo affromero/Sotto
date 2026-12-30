@@ -3,7 +3,8 @@ import { requireAdmin } from '@/lib/auth-guards';
 import { z } from 'zod';
 import { createAIProvider } from '@/lib/providers/ai';
 import { createSttProvider, sttProviderRules } from '@/lib/providers/stt';
-import { getProviderIds, type TtsProviderId } from '@/lib/providers/tts-registry';
+import type { TtsProviderId } from '@/lib/providers/tts-registry';
+import { detectAudioFormat } from '@/lib/audio-format';
 import type { SttProviderId } from '@/lib/providers/stt-registry';
 import type { AiProviderId } from '@/lib/providers/ai-registry';
 import { authenticateRequest } from '@/lib/api-keys';
@@ -25,7 +26,7 @@ import { BRAND } from '@sotto/shared';
 import { getTestVoiceId } from '@/lib/providers/tts-voices';
 import { getServerInfra, infra } from '@/lib/server-config';
 import { capturedLearningAiOptions, resolveCapturedLearningAiForProvider } from '@/lib/learning-ai';
-import { resolveTtsProvider } from '@/lib/providers/tts';
+import { getConfiguredTtsProviderId, resolveTtsProvider } from '@/lib/providers/tts';
 import { ProviderCreditsExhaustedError } from '@/lib/providers/shared/speech-availability';
 
 const requestSchema = z.object({
@@ -34,62 +35,28 @@ const requestSchema = z.object({
   model: z.string().min(1),
 });
 
-/**
- * Generate real "Hello" audio from the first available TTS provider.
- * Tries providers in order: cheapest/fastest first.
- * Returns null if no TTS provider is available.
- */
-/** All TTS providers. Auto-populated from registry. */
-const TTS_PROBE_ORDER: TtsProviderId[] = getProviderIds();
-
-async function generateTestAudio(
-  execution: SottoProviderExecution
-): Promise<{ audio: Buffer; provider: string } | null> {
-  for (const id of TTS_PROBE_ORDER) {
-    try {
-      const resolved = await resolveTtsProvider({
-        userId: execution.userId,
-        execution,
-        episodeId: 'admin-provider-test',
-        requestedProvider: id,
-      });
-      const tts = resolved.provider;
-      const voiceId = getTestVoiceId(id);
-      const audio = await withTimeout(
-        tts.generateSpeech({
-          text: `${BRAND.name}, ${BRAND.tagline}`,
-          voiceId,
-          signal: AbortSignal.any([
-            ...(execution.signal ? [execution.signal] : []),
-            AbortSignal.timeout(5_000),
-          ]),
-        }),
-        5_000
-      );
-      return { audio, provider: id };
-    } catch {
-      // Provider failed — try next
-    }
-  }
-  return null;
-}
-
-/** Detect audio MIME type from buffer magic bytes. */
-function detectAudioMime(buf: Buffer): string {
-  if (buf.length < 4) return 'audio/mpeg';
-  // WAV: RIFF header
-  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'audio/wav';
-  // OGG: OggS header
-  if (buf[0] === 0x4f && buf[1] === 0x67 && buf[2] === 0x67 && buf[3] === 0x53) return 'audio/ogg';
-  // FLAC: fLaC header
-  if (buf[0] === 0x66 && buf[1] === 0x4c && buf[2] === 0x61 && buf[3] === 0x43) return 'audio/flac';
-  // MP3: ID3 tag or sync word
-  if (
-    (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) ||
-    (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)
-  )
-    return 'audio/mpeg';
-  return 'audio/mpeg';
+/** An STT check may charge only the configured speech service for its sample. */
+async function generateTestAudio(execution: SottoProviderExecution) {
+  const id = getConfiguredTtsProviderId();
+  if (!id) return null;
+  const { provider } = await resolveTtsProvider({
+    userId: execution.userId,
+    execution,
+    episodeId: 'admin-provider-test',
+    requestedProvider: id,
+  });
+  const audio = await withTimeout(
+    provider.generateSpeech({
+      text: `${BRAND.name}, ${BRAND.tagline}`,
+      voiceId: getTestVoiceId(id),
+      signal: AbortSignal.any([
+        ...(execution.signal ? [execution.signal] : []),
+        AbortSignal.timeout(5_000),
+      ]),
+    }),
+    5_000
+  );
+  return { audio, provider: id };
 }
 
 function classifyError(error: Error): string {
@@ -235,7 +202,7 @@ export async function POST(request: NextRequest) {
       );
 
       const base64 = audioBuffer.toString('base64');
-      const mime = detectAudioMime(audioBuffer);
+      const mime = detectAudioFormat(audioBuffer).mime;
       return NextResponse.json({
         success: true,
         latencyMs: Date.now() - start,
@@ -272,7 +239,6 @@ export async function POST(request: NextRequest) {
       );
       const sttProvider = createSttProvider(sttProviderId, sttKey!, model, sttTransport);
 
-      // Generate real "Hello" audio from the first available TTS provider
       const testAudio = await generateTestAudio(execution);
       const audioBuffer = testAudio?.audio;
       const ttsSource = testAudio?.provider;
@@ -281,12 +247,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({
           success: false,
           latencyMs: Date.now() - start,
-          error: 'No TTS provider available to generate test audio',
+          error: 'Configure a speech provider to generate the transcription sample.',
         });
       }
 
       const result = await withTimeout(
-        sttProvider.transcribe(audioBuffer, { signal: request.signal }),
+        sttProvider.transcribe(audioBuffer, {
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
+        }),
         15_000
       );
       return NextResponse.json({

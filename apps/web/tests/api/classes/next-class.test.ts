@@ -23,6 +23,7 @@ vi.mock('@/lib/classes/preparation', () => ({
 import { POST as POSTNextClass } from '@/app/api/v1/courses/[courseId]/next-class/route';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
 import { ProviderCreditsExhaustedError } from '@/lib/providers/shared/speech-availability';
+import { SpeechRetryError } from '@/lib/providers/speech/retry-window';
 
 function makeRequest(url: string, method: string): NextRequest {
   return new NextRequest(url, { method });
@@ -71,6 +72,14 @@ describe('POST /api/v1/courses/[courseId]/next-class', () => {
     );
     expect(response.status).toBe(202);
     expect(mockRequestPreparation.mock.calls[0]?.[2]).toEqual(body);
+  });
+
+  it('returns the speech retry window before accepting work', async () => {
+    mockRequestPreparation.mockRejectedValue(new SpeechRetryError(Date.now() + 60_000));
+    const response = await next('?background=1');
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await response.json()).toMatchObject({ code: 'SPEECH_RATE_LIMITED', retryAfter: 60 });
   });
 
   it('alerts an exhausted-credit learner before accepting background generation', async () => {

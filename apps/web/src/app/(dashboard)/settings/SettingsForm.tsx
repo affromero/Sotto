@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useTransition } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -43,6 +43,7 @@ interface SttProviderClientMeta {
 
 interface SpeechTtsProviderClientMeta {
   id: string;
+  selectable?: boolean;
   displayName: string;
   models: SpeechProviderModel[];
 }
@@ -83,6 +84,12 @@ function compatibleModels(
   return models.filter((model) => model.supportedLanguages.includes(language));
 }
 
+function speechModelLabel(model: SpeechProviderModel, choices: SpeechProviderModel[]) {
+  return choices.some((choice) => choice.tier !== model.tier)
+    ? `${model.displayName} (${model.tier})`
+    : model.displayName;
+}
+
 function providerLabel(
   providerId: string | null,
   providers: Array<{ id: string; displayName: string }>
@@ -101,9 +108,9 @@ export function SettingsForm({
   role,
   preferredLanguage: initialPreferredLanguage,
   speechLanguage,
-  selectedTtsProvider,
+  selectedTtsProvider: initialTtsProvider,
   selectedSttProvider,
-  ttsProviderAvailable,
+  ttsProviderAvailable: initialTtsAvailable,
   sttProviderAvailable,
   interestCategories,
   selectedInterestTagIds,
@@ -148,6 +155,18 @@ export function SettingsForm({
   const isAdmin = role === 'ADMIN';
   const activeSpeechLanguage = speechLanguage ?? preferredLanguage;
   const activeSpeechLanguageName = languageName(activeSpeechLanguage);
+  const [selectedTtsProvider, setSelectedTtsProvider] = useState(initialTtsProvider);
+  const providerChanged = selectedTtsProvider !== initialTtsProvider;
+  const providerOptions = speechTtsProviderMeta.filter(
+    (provider) =>
+      provider.selectable && compatibleModels(provider.models, activeSpeechLanguage).length > 0
+  );
+  const canSwitchProvider =
+    initialTtsProvider !== 'disabled' &&
+    providerOptions.some((provider) => provider.id !== initialTtsProvider);
+  const ttsProviderAvailable = providerChanged
+    ? providerOptions.some((provider) => provider.id === selectedTtsProvider)
+    : initialTtsAvailable;
   const selectedTtsProviderMeta = speechTtsProviderMeta.find(
     (provider) => provider.id === selectedTtsProvider
   );
@@ -158,8 +177,12 @@ export function SettingsForm({
   const sttModels = compatibleModels(selectedSttProviderMeta?.models ?? [], activeSpeechLanguage);
   const [preferredTtsModel, setPreferredTtsModel] = useState(initialPreferredTtsModel ?? '');
   const [preferredSttModel, setPreferredSttModel] = useState(initialPreferredSttModel ?? '');
-  const [speechSaving, setSpeechSaving] = useState(false);
+  const savedSttModel = useRef(initialPreferredSttModel ?? '');
+  const [savingModels, setSpeechSaving] = useState(false);
+  const [refreshingSpeech, refreshSpeech] = useTransition();
+  const speechSaving = savingModels || refreshingSpeech;
   const [speechSaved, setSpeechSaved] = useState(false);
+  const [speechError, setSpeechError] = useState('');
 
   // AI model preference state
   const [preferredAiModel, setPreferredAiModel] = useState(initialPreferredAiModel ?? '');
@@ -232,23 +255,42 @@ export function SettingsForm({
   const handleSaveSpeechModels = async () => {
     setSpeechSaving(true);
     setSpeechSaved(false);
+    setSpeechError('');
     try {
       const response = await fetch('/api/v1/users/me', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(providerChanged && {
+            ttsProviderChange: {
+              provider: selectedTtsProvider,
+              expectedProvider: initialTtsProvider,
+            },
+          }),
           preferredTtsModel: ttsModels.some((model) => model.id === preferredTtsModel)
             ? preferredTtsModel
             : null,
-          preferredSttModel: sttModels.some((model) => model.id === preferredSttModel)
-            ? preferredSttModel
-            : null,
+          ...(sttProviderAvailable &&
+            preferredSttModel !== savedSttModel.current &&
+            sttModels.length > 0 && {
+              preferredSttModel: sttModels.some((model) => model.id === preferredSttModel)
+                ? preferredSttModel
+                : null,
+            }),
         }),
       });
-      if (response.ok) {
-        setSpeechSaved(true);
-        setTimeout(() => setSpeechSaved(false), 3000);
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(
+          typeof result?.error === 'string' ? result.error : 'Could not save speech models.'
+        );
       }
+      savedSttModel.current = preferredSttModel;
+      setSpeechSaved(true);
+      if (providerChanged) refreshSpeech(() => router.refresh());
+      setTimeout(() => setSpeechSaved(false), 3000);
+    } catch (error) {
+      setSpeechError(error instanceof Error ? error.message : 'Could not save speech models.');
     } finally {
       setSpeechSaving(false);
     }
@@ -508,8 +550,8 @@ export function SettingsForm({
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Speech models</h2>
         <p className={styles.sectionDesc}>
-          Choose speech models compatible with {activeSpeechLanguageName} for your selected
-          provider.
+          Choose speech models for {activeSpeechLanguageName}. Changes apply to new audio on your
+          profile.
         </p>
 
         {!ttsProviderAvailable && !isAdmin && selectedTtsProvider !== 'disabled' ? (
@@ -537,11 +579,43 @@ export function SettingsForm({
         <div className={styles.speechModelGrid}>
           <div className={styles.speechModelPanel}>
             <div className={styles.speechModelTopline}>Text to speech</div>
-            <div className={styles.speechModelProvider}>
-              {selectedTtsProvider === 'disabled'
-                ? 'Audio disabled'
-                : providerLabel(selectedTtsProvider, speechTtsProviderMeta)}
-            </div>
+            {canSwitchProvider ? (
+              <>
+                <select
+                  id="preferredTtsProvider"
+                  aria-label="Text-to-speech provider"
+                  className={styles.modelSelect}
+                  value={selectedTtsProvider ?? ''}
+                  disabled={speechSaving}
+                  onChange={(event) => {
+                    const provider = event.target.value || null;
+                    setSelectedTtsProvider(provider);
+                    setPreferredTtsModel(
+                      provider === initialTtsProvider ? (initialPreferredTtsModel ?? '') : ''
+                    );
+                    setSpeechSaved(false);
+                    setSpeechError('');
+                  }}
+                >
+                  {!providerOptions.some((provider) => provider.id === initialTtsProvider) && (
+                    <option value={initialTtsProvider ?? ''}>
+                      {providerLabel(initialTtsProvider, speechTtsProviderMeta)}
+                    </option>
+                  )}
+                  {providerOptions.map((provider) => (
+                    <option key={provider.id} value={provider.id}>
+                      {provider.displayName}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <div className={styles.speechModelProvider}>
+                {selectedTtsProvider === 'disabled'
+                  ? 'Audio disabled'
+                  : providerLabel(selectedTtsProvider, speechTtsProviderMeta)}
+              </div>
+            )}
             <label htmlFor="preferredTtsModel" className={styles.fieldLabel}>
               Model
             </label>
@@ -551,8 +625,11 @@ export function SettingsForm({
               value={
                 ttsModels.some((model) => model.id === preferredTtsModel) ? preferredTtsModel : ''
               }
-              onChange={(event) => setPreferredTtsModel(event.target.value)}
-              disabled={!ttsProviderAvailable || ttsModels.length === 0}
+              onChange={(event) => {
+                setPreferredTtsModel(event.target.value);
+                setSpeechSaved(false);
+              }}
+              disabled={speechSaving || !ttsProviderAvailable || ttsModels.length === 0}
               aria-label="Preferred text-to-speech model"
             >
               <option value="">
@@ -560,16 +637,18 @@ export function SettingsForm({
               </option>
               {ttsModels.map((model) => (
                 <option key={model.id} value={model.id}>
-                  {model.displayName} — {model.tier}
+                  {speechModelLabel(model, ttsModels)}
                 </option>
               ))}
             </select>
             <p className={styles.speechModelHint}>
-              {selectedTtsProvider === 'disabled'
-                ? 'Text learning continues; listening and speaking are skipped until you turn audio on.'
-                : ttsModels.length > 0
-                  ? `${ttsModels.length} model${ttsModels.length === 1 ? '' : 's'} available for ${activeSpeechLanguageName}.`
-                  : `No ${activeSpeechLanguageName} TTS model is available on this provider.`}
+              {selectedTtsProvider === 'qwen'
+                ? 'Choose 0.85× for slower speech, 1× for regular speed or 1.15× for faster speech.'
+                : selectedTtsProvider === 'disabled'
+                  ? 'Text learning continues; listening and speaking are skipped until you turn audio on.'
+                  : ttsModels.length > 0
+                    ? `${ttsModels.length} model${ttsModels.length === 1 ? '' : 's'} available for ${activeSpeechLanguageName}.`
+                    : `No ${activeSpeechLanguageName} TTS model is available on this provider.`}
             </p>
           </div>
 
@@ -587,8 +666,12 @@ export function SettingsForm({
               value={
                 sttModels.some((model) => model.id === preferredSttModel) ? preferredSttModel : ''
               }
-              onChange={(event) => setPreferredSttModel(event.target.value)}
+              onChange={(event) => {
+                setPreferredSttModel(event.target.value);
+                setSpeechSaved(false);
+              }}
               disabled={
+                speechSaving ||
                 selectedTtsProvider === 'disabled' ||
                 !sttProviderAvailable ||
                 sttModels.length === 0
@@ -598,7 +681,7 @@ export function SettingsForm({
               <option value="">Best compatible default</option>
               {sttModels.map((model) => (
                 <option key={model.id} value={model.id}>
-                  {model.displayName} — {model.tier}
+                  {speechModelLabel(model, sttModels)}
                 </option>
               ))}
             </select>
@@ -610,17 +693,16 @@ export function SettingsForm({
           </div>
         </div>
 
+        {speechError && (
+          <p role="alert" className={styles.errorText}>
+            {speechError}
+          </p>
+        )}
         <div className={styles.formActions}>
           <Button
             onClick={handleSaveSpeechModels}
             loading={speechSaving}
-            disabled={
-              speechSaving ||
-              !ttsProviderAvailable ||
-              !sttProviderAvailable ||
-              ttsModels.length === 0 ||
-              sttModels.length === 0
-            }
+            disabled={speechSaving || !ttsProviderAvailable || ttsModels.length === 0}
           >
             {speechSaved ? 'Saved' : 'Save Speech Models'}
           </Button>

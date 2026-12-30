@@ -36,6 +36,7 @@ import {
   type WelcomeSnapshot,
 } from '@/app/welcome/session/welcome-snapshot';
 import {
+  googleSpeechDraft,
   welcomeCredentialDiscovery,
   welcomeCredentialSelections,
 } from '@/app/welcome/session/credential-discovery';
@@ -766,6 +767,7 @@ export function WelcomeFlow({ initialConfig, modelMeta = EMPTY_MODEL_META }: Wel
           voice={voice}
           isOwner={config.isOwner}
           demoMode={demoMode}
+          googleDraft={googleSpeechDraft(agent, voice)}
           savedDetectedTts={welcomeCredentialDiscovery(credentialSession, 'saved').tts}
           savedDetectedStt={welcomeCredentialDiscovery(credentialSession, 'saved').stt}
           savedDetectedVisual={welcomeCredentialDiscovery(credentialSession, 'saved').visual}

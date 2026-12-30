@@ -1,4 +1,7 @@
-import { providerCredentialForm } from '@/lib/providers/shared/credential-fields';
+import {
+  providerCredentialForm,
+  ttsUsesAiCredentials,
+} from '@/lib/providers/shared/credential-fields';
 /**
  * Declarative TTS provider registry: capabilities, auth config, language
  * support and credential fields for every supported BYOK provider.
@@ -19,6 +22,8 @@ export type TtsProviderId =
   | 'replicate'
   | 'minimax'
   | 'mistral'
+  | 'google'
+  | 'qwen'
   | 'kokoro'
   | 'deepgram'
   | 'rime'
@@ -36,6 +41,8 @@ type TtsProviderUsageAllowance = ProviderUsageAllowance;
 
 interface TtsModelOption {
   id: string;
+  /** Native rate captured with the model choice and audio cache identity. */
+  synthesis?: { model: string; rate: number };
   displayName: string;
   tier: 'standard' | 'premium' | 'ultra';
   /** ISO 639-1 codes this model can produce speech for. */
@@ -53,6 +60,10 @@ export interface TtsProviderMeta {
   supportsStreaming: boolean;
   /** A paid check can verify the exact raw audio bytes returned by one HTTP200 POST. */
   availabilityCheck?: 'direct_audio';
+  /** Honor a confirmed 429 Retry-After across all workers using this speech key. */
+  honorRetryAfter?: boolean;
+  /** A different model could change the price or the selected speech rate. */
+  preserveModel?: boolean;
   maxSegmentChars: number;
   defaultModel: string;
   models: TtsModelOption[];
@@ -60,7 +71,7 @@ export interface TtsProviderMeta {
   /** URL to provider's text formatting docs (null = plain text, strip all tags). */
   docsUrl: string | null;
   qualityTier: 'standard' | 'premium' | 'ultra';
-  platformCostPerKChar: number;
+  platformCostPerKChar: number | null;
   /** Models that do NOT support `previous_text`/`next_text` context params. */
   modelsWithoutTextContext: string[];
   /** How the provider handles language: auto-detects, accepts optional hint, or recommends explicit param. */
@@ -92,6 +103,7 @@ const {
   humeV1: LANG_HUME_V1,
   qwen3: LANG_QWEN3,
   mistral: LANG_MISTRAL,
+  qwenFlash: LANG_QWEN_FLASH,
   inworld: LANG_INWORLD,
   kokoro: LANG_KOKORO,
   deepgramAura: LANG_DEEPGRAM_AURA,
@@ -99,6 +111,7 @@ const {
   playhtPlay3Mini: LANG_PLAYHT,
 } = TTS_LANGUAGE_SUPPORT_SETS;
 
+const QWEN_FLASH_MODEL = 'qwen-audio-3.1-tts-flash';
 const TTS_PROVIDERS: Record<TtsProviderId, TtsProviderMeta> = {
   elevenlabs: {
     id: 'elevenlabs',
@@ -221,6 +234,7 @@ const TTS_PROVIDERS: Record<TtsProviderId, TtsProviderMeta> = {
 
   fish: {
     id: 'fish',
+    preserveModel: true,
     availabilityCheck: 'direct_audio',
     displayName: 'Fish Audio',
     getApiKeyUrl: providerCredentialForm('fish', 'speech').getApiKeyUrl,
@@ -374,6 +388,63 @@ const TTS_PROVIDERS: Record<TtsProviderId, TtsProviderMeta> = {
     auth: {
       fields: providerCredentialForm('minimax', 'speech').fields,
     },
+  },
+
+  google: {
+    id: 'google',
+    preserveModel: true,
+    honorRetryAfter: true,
+    displayName: 'Google (Gemini)',
+    getApiKeyUrl: providerCredentialForm('google', 'speech').getApiKeyUrl,
+    supportsSfx: false,
+    supportsStreaming: false,
+    maxSegmentChars: 2000,
+    defaultModel: 'gemini-3.8-flash-tts',
+    models: [
+      {
+        id: 'gemini-3.8-flash-tts',
+        displayName: 'Gemini 3.8 Flash TTS',
+        tier: 'premium',
+        supportedLanguages: LANG_ALL,
+      },
+    ],
+    supportsAudioTags: false,
+    docsUrl: 'https://ai.google.dev/gemini-api/docs/speech-generation',
+    qualityTier: 'premium',
+    platformCostPerKChar: null,
+    modelsWithoutTextContext: [],
+    languageDetection: 'auto',
+    languageParam: null,
+    voicesAreCrossLingual: true,
+    auth: { fields: providerCredentialForm('google', 'speech').fields },
+  },
+
+  qwen: {
+    id: 'qwen',
+    preserveModel: true,
+    honorRetryAfter: true,
+    displayName: 'Qwen (Singapore)',
+    getApiKeyUrl: providerCredentialForm('qwen', 'speech').getApiKeyUrl,
+    supportsSfx: false,
+    supportsStreaming: true,
+    maxSegmentChars: 1000,
+    defaultModel: QWEN_FLASH_MODEL,
+    models: [1, 0.85, 1.15].map((rate) => ({
+      id: rate === 1 ? QWEN_FLASH_MODEL : `${QWEN_FLASH_MODEL}@${rate}`,
+      displayName: `Qwen 3.1 Flash (${rate}×)`,
+      synthesis: { model: QWEN_FLASH_MODEL, rate },
+      tier: 'standard',
+      supportedLanguages: LANG_QWEN_FLASH,
+    })),
+    supportsAudioTags: false,
+    docsUrl: 'https://www.alibabacloud.com/help/en/model-studio/qwen-audio-tts-http-api',
+    qualityTier: 'standard',
+    platformCostPerKChar: null,
+    modelsWithoutTextContext: [],
+    languageDetection: 'optional_hint',
+    languageParam: 'language_hints',
+    voicesAreCrossLingual: true,
+    auth: { fields: providerCredentialForm('qwen', 'speech').fields },
   },
 
   mistral: {
@@ -643,10 +714,13 @@ export function estimateTtsCost(
   model: string,
   text: string,
   now = new Date()
-): number {
+): number | null {
   const meta = getProviderMeta(provider);
   const selected = meta.models.find((option) => option.id === model);
-  if (selected?.costPerMByte === undefined) return (text.length / 1000) * meta.platformCostPerKChar;
+  if (selected?.costPerMByte === undefined)
+    return meta.platformCostPerKChar === null
+      ? null
+      : (text.length / 1000) * meta.platformCostPerKChar;
   const promotion = selected.promotionalPricing;
   const price =
     promotion && now.getTime() < Date.parse(promotion.endsAt)
@@ -700,7 +774,7 @@ export function getAllTtsProviderClientMeta(): TtsProviderClientMeta[] {
       // Keyless, server-configured local backends have no API-key fields and are
       // never surfaced in BYOK client metadata, mirroring how the AI registry
       // excludes the keyless `local` and `claude-code` providers.
-      .filter((p) => p.id !== 'kokoro' && p.id !== 'local')
+      .filter((p) => p.id !== 'kokoro' && p.id !== 'local' && !ttsUsesAiCredentials(p.id))
       .map((p) => ({
         id: p.id,
         displayName: p.displayName,

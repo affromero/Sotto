@@ -89,6 +89,26 @@ describe('AI Providers', () => {
 // TTS Providers (shared credential verification)
 // ---------------------------------------------------------------------------
 describe('TTS Providers', () => {
+  for (const [scope, provider, variable] of [
+    ['tts', 'google', 'SOTTO_TEST_GOOGLE_AI_API_KEY'],
+    ['stt', 'google', 'SOTTO_TEST_GOOGLE_AI_API_KEY'],
+    ['tts', 'qwen', 'SOTTO_TEST_QWEN_SINGAPORE_API_KEY'],
+  ] as const) {
+    const apiKey = process.env[variable];
+    it.skipIf(!apiKey)(
+      `verifies ${scope} authentication for ${provider} without sending audio`,
+      async () => {
+        const result = await validateSottoCredentialProbe(
+          captureSottoCredentialProbe(scope, provider, { apiKey: apiKey! })
+        );
+        expect(result).toMatchObject({
+          status: 'valid',
+          readiness: { authentication: 'verified' },
+        });
+      }
+    );
+  }
+
   describe('Fish Audio', () => {
     it.skipIf(!process.env.FISH_AUDIO_API_KEY)(
       'validates credentials without generating audio',

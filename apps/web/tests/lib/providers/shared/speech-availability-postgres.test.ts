@@ -14,6 +14,7 @@ import {
   createSottoProviderTransport,
 } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { captureSpeechAvailability } from '@/lib/providers/shared/speech-availability';
+import { SpeechRetryError } from '@/lib/providers/speech/retry-window';
 import { createTtsProviderAsync } from '@/lib/providers/tts';
 import { resolveSkillRequirementsInTransaction } from '@/lib/learning/skill-requirements';
 import { EMPTY_INFRA, getSiteConfig, setSiteConfig } from '@/lib/site-config';
@@ -44,13 +45,22 @@ suite(
     beforeEach(() => {
       vi.restoreAllMocks();
     });
-    async function selected(provider = 'cartesia', key = `speech-${randomUUID()}`) {
+    async function selected(
+      provider = 'cartesia',
+      key = `speech-${randomUUID()}`,
+      userId = 'alice'
+    ) {
       await fixture.transaction(async (tx) => {
         const storage = await sottoCredentialStorage(tx, 'tts', provider);
-        const owner = await captureSottoCredentialOwner(tx, 'alice');
-        const probe = await captureConfiguredSottoCredentialProbe(tx, 'tts', provider, {
-          apiKey: key,
-        });
+        const owner = await captureSottoCredentialOwner(tx, userId);
+        const probe = await captureConfiguredSottoCredentialProbe(
+          tx,
+          storage.slot.modality,
+          provider,
+          {
+            apiKey: key,
+          }
+        );
         if (probe.kind === 'unsupported') throw new Error('Unsupported fixture provider');
         await storage.owned.replace(
           storage.owned.prepareReplacement(
@@ -71,7 +81,7 @@ suite(
         });
         await setSiteConfig({ ttsProvider: provider }, 'alice', tx);
       });
-      const admission = await fixture.transaction((tx) => fixture.admission(tx));
+      const admission = await fixture.transaction((tx) => fixture.admission(tx, userId));
       const execution = sottoRequestExecution(admission.request, admission.identity);
       const credential = await fixture.transaction((tx) =>
         captureSottoExecutionCredential(tx, execution.authorize, 'tts', provider, true)
@@ -298,6 +308,58 @@ suite(
         });
       }
     );
+
+    it.each(['google', 'qwen'])(
+      'shares a consumed %s retry window before scheduling and dispatch, scoped to one account',
+      async (provider) => {
+        const account = await selected(provider);
+        const other = await selected(provider, `speech-${randomUUID()}`, 'bob');
+        await consume(
+          account,
+          new Response('slow down', {
+            status: 429,
+            headers: { 'Retry-After': '120' },
+          })
+        );
+        expect((await account.availability.status()).state).toBe('unobserved');
+        const limited = { code: 'SPEECH_RATE_LIMITED', retryAfter: expect.any(Number) };
+        await expect(
+          fixture.transaction((tx) =>
+            resolveSkillRequirementsInTransaction(tx, account.execution, context)
+          )
+        ).rejects.toMatchObject(limited);
+        vi.stubGlobal('fetch', async () => new Response('admitted'));
+        await expect(
+          account.transport.authenticatedFetch(`${account.origin}/fixture-generation`, {
+            method: 'POST',
+          })
+        ).rejects.toMatchObject(limited);
+        const poll = await account.transport.authenticatedFetch(`${account.origin}/fixture-status`);
+        expect(await poll.text()).toBe('admitted');
+        expect(await consume(other, new Response('independent'))).toBe('independent');
+      }
+    );
+
+    it('ignores an unconsumed or malformed 429 and never shortens a concurrent retry window', async () => {
+      const account = await selected('qwen');
+      const rejected = (seconds: string) =>
+        new Response('limited', { status: 429, headers: { 'Retry-After': seconds } });
+      const begin = async (seconds: string) => {
+        vi.stubGlobal('fetch', async () => rejected(seconds));
+        return account.transport.authenticatedFetch(`${account.origin}/fixture-generation`, {
+          method: 'POST',
+        });
+      };
+      await (await begin('180')).body?.cancel();
+      await consume(account, rejected('later'));
+      const long = await begin('300');
+      const short = await begin('30');
+      await long.text();
+      await short.text();
+      const failure = await account.availability.assertAvailable().catch((error: unknown) => error);
+      if (!(failure instanceof SpeechRetryError)) throw new Error('Expected a speech retry window');
+      expect(failure.retryAfter).toBeGreaterThan(200);
+    });
 
     it('preserves status, headers and response provenance and settles only a fully consumed body', async () => {
       const account = await selected();

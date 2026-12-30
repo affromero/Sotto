@@ -164,6 +164,9 @@ describe('resolveLiveTranslateKey', () => {
 describe('welcome provider ID normalization', () => {
   it('keeps welcome TTS IDs aligned with backend TTS provider IDs', () => {
     expect(resolveWelcomeTtsProviderId('cartesia')).toBe('cartesia');
+    expect(resolveWelcomeTtsProviderId('qwen')).toBe('qwen');
+    expect(resolveWelcomeTtsProviderId('google')).toBe('google');
+    expect(resolveWelcomeSttProviderId('google')).toBe('google');
     expect(resolveWelcomeTtsProviderId('kokoro')).toBe('kokoro');
     expect(resolveWelcomeTtsProviderId('unknown')).toBeNull();
   });
@@ -186,6 +189,21 @@ describe('welcome provider ID normalization', () => {
 });
 
 describe('resolveTts', () => {
+  it('shares the Google text credential across speech, transcription and live conversation', () => {
+    const shared = resolveLiveTranslateKey('studio');
+    expect(resolveTts('google', 'studio', '').keyPost).toEqual(shared);
+    expect(resolveStt('google', 'studio', '').keyPost).toEqual(shared);
+  });
+
+  it('keeps the selected Qwen rate with the speech model', () => {
+    const model = 'qwen-audio-3.1-tts-flash@0.85';
+    expect(resolveTts('qwen', 'region', '', model)).toMatchObject({
+      keyPost: { endpoint: 'byok', provider: 'qwen', apiKey: 'region' },
+      preferredTtsProvider: 'qwen',
+      preferredTtsModel: model,
+    });
+  });
+
   it('maps kokoro to the keyless local provider (infra + base URL, no key)', () => {
     const r = resolveTts('kokoro', '', 'http://localhost:8000');
     expect(r.keyPost).toBeNull();

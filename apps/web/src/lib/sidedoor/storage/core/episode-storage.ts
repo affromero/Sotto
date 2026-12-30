@@ -1,7 +1,14 @@
 import { StorageWriteJournal } from 'thesidedoor-core/storage';
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@/generated/prisma/client';
+import { detectAudioFormat } from '@/lib/audio-format';
 import { SIDEDOOR_STATE_ID, sottoStorageInstance } from '@/lib/sidedoor/access/state/store';
+
+/** Preserve the provider's clip. The stitcher encodes the finished episode as MP3. */
+export function segmentAudioFile(episodeId: string, body: Buffer) {
+  const { ext, mime } = detectAudioFormat(body);
+  return { prefix: `episodes/${episodeId}/segments`, extension: ext, contentType: mime, body };
+}
 
 export class EpisodeStorageChangedError extends Error {
   constructor() {

@@ -68,7 +68,7 @@ describe('assignVoicesForEpisode', () => {
     );
   });
 
-  it.each(['deepgram', 'rime', 'playht', 'fish'] as const)(
+  it.each(['deepgram', 'rime', 'playht', 'fish', 'google', 'qwen'] as const)(
     'assigns voices from the %s pool (no unsupported-provider throw)',
     async (provider) => {
       await assignVoicesForEpisode('pod-1', [{ name: 'HOST' }, { name: 'EXPERT' }], provider);
@@ -79,6 +79,16 @@ describe('assignVoicesForEpisode', () => {
         expect(row.provider).toBe(provider);
         expect(row.voiceId).toBeTruthy();
       }
+    }
+  );
+
+  it.each(['google', 'qwen'] as const)(
+    'keeps four distinct %s voices when the lesson tone favors one speaker',
+    async (provider) => {
+      const cast = ['HOST', 'EXPERT', 'SKEPTIC', 'GUEST'].map((name) => ({ name }));
+      await assignVoicesForEpisode('panel', cast, provider, { tone: 'comedic' });
+      const voices: { voiceId: string }[] = mockEpisodeVoiceCreateMany.mock.calls[0][0].data;
+      expect(new Set(voices.map((voice) => voice.voiceId)).size).toBe(cast.length);
     }
   );
 

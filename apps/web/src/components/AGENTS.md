@@ -127,6 +127,9 @@ Admin model-server settings use `settings/local-ai/useLocalAiController.ts` to
 coordinate configuration and credentials. Save the address and model before
 binding an optional key. Keep receipt handling in the shared credential editor.
 
+`ui/TtsProviderLogo` covers Google and Qwen. Google has one key editor for
+text, speech, Live and transcription. Qwen speech uses its own Singapore key.
+
 `settings/LocalSpeechSettings` lets each learner explicitly disable audio or return to
 configured speech. It also appears on Admin's Providers & models page, with recovery
 links from the TTS picker and credit test errors. Owners can select a local endpoint,

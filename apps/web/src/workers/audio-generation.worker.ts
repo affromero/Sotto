@@ -14,6 +14,7 @@ import {
 } from '@/lib/sidedoor/storage/core/storage-write';
 import {
   captureEpisodeStorage,
+  segmentAudioFile,
   validateEpisodeStorage,
   EpisodeStorageChangedError,
 } from '@/lib/sidedoor/storage/core/episode-storage';
@@ -590,10 +591,7 @@ async function processAudioGenerationWork(
       await writeStorageReference({
         database: prisma,
         signal,
-        prefix: `episodes/${episodeId}/segments`,
-        extension: 'mp3',
-        contentType: 'audio/mpeg',
-        body: result.audioBuffer,
+        ...segmentAudioFile(episodeId, result.audioBuffer),
         writer: storageWriter,
         captureAdmission: async (tx) => {
           await validateStorage(tx);

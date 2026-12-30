@@ -137,7 +137,8 @@ async function executeDurableStitching(
   }
   for (const [index, input] of payload.storageInputs.entries()) {
     signal.throwIfAborted();
-    const path = join(directory, `segment-${index}.mp3`);
+    // Let FFmpeg probe the bytes. Older segment keys can say MP3 even for WAV clips.
+    const path = join(directory, `segment-${index}`);
     await readers.get(input.backendId)!.downloadToFile(input.key, path, signal);
     paths.push(path);
   }

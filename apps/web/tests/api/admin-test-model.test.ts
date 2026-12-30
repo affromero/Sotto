@@ -5,6 +5,7 @@ import type { PrismaClient } from '@/generated/prisma/client';
 import { getAiProviderMeta } from '@/lib/providers/ai-registry';
 import { getProviderMeta } from '@/lib/providers/tts-registry';
 import { getSttProviderMeta } from '@/lib/providers/stt-registry';
+import { geminiOutput, qwenSentence, qwenStop, wave } from '../lib/providers/speech/responses';
 import {
   createSharedTestInstance,
   type SharedTestInstance,
@@ -61,6 +62,18 @@ suite('owner model testing with canonical credentials and actual provider transp
       const request = new Request(input, init);
       requests.push(request.clone());
       const url = new URL(request.url);
+      if (url.href === 'https://generativelanguage.googleapis.com/v1beta/interactions') {
+        const { model } = await request.json();
+        if (model === 'gemini-3.8-flash-tts')
+          return geminiOutput({ type: 'audio', data: wave.toString('base64') });
+        if (model === 'gemini-transcribe-1')
+          return geminiOutput({ type: 'text', text: transcript });
+      }
+      if (
+        url.href ===
+        'https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer'
+      )
+        return new Response(qwenSentence + qwenStop);
       if (url.pathname === '/v1/chat/completions')
         return Response.json({
           id: 'chat-test',
@@ -187,6 +200,51 @@ suite('owner model testing with canonical credentials and actual provider transp
       success: true,
       audioData: 'data:audio/mpeg;base64,SUQzAQI=',
     });
+  });
+  it('tests both speech directions with the saved Google text key', async () => {
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio');
+    await instance.configureInfrastructure({ ttsProvider: 'google' });
+    const tts = await route.POST(
+      request({ type: 'tts', provider: 'google', model: 'gemini-3.8-flash-tts' })
+    );
+    expect(await tts.json()).toMatchObject({
+      success: true,
+      audioData: `data:audio/wav;base64,${wave.toString('base64')}`,
+    });
+    const stt = await route.POST(
+      request({ type: 'stt', provider: 'google', model: 'gemini-transcribe-1' })
+    );
+    expect(await stt.json()).toMatchObject({ success: true, transcript });
+    for (const item of requests) expect(item.headers.get('x-goog-api-key')).toBe('studio');
+    expect(await requests.at(-1)?.json()).toMatchObject({
+      model: 'gemini-transcribe-1',
+      input: [{ mime_type: 'audio/wav', data: wave.toString('base64') }],
+    });
+  });
+
+  it('uses the requested Qwen preview pace with the saved Singapore key', async () => {
+    await instance.seedProfileCredential(identity.ownerId, 'tts', 'qwen', { apiKey: 'singapore' });
+    const result = await route.POST(
+      request({ type: 'tts', provider: 'qwen', model: 'qwen-audio-3.1-tts-flash@0.85' })
+    );
+    expect(await result.json()).toMatchObject({ success: true });
+    expect(requests[0].headers.get('authorization')).toBe('Bearer singapore');
+    expect(await requests[0].json()).toMatchObject({
+      input: { rate: 0.85, voice: 'longanhuan_v3.1' },
+    });
+  });
+
+  it('never charges a different account when sample generation fails', async () => {
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio');
+    await instance.configureInfrastructure({ ttsProvider: 'google' });
+    const destinations: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      destinations.push(new Request(input, init).url);
+      return new Response('private', { status: 503 });
+    });
+    const result = await route.POST(request(payload('stt')));
+    expect(await result.json()).toMatchObject({ success: false });
+    expect(destinations).toEqual(['https://generativelanguage.googleapis.com/v1beta/interactions']);
   });
   it('reports Fish API credit exhaustion with recovery status while its free model still works', async () => {
     await instance.seedProfileCredential(identity.ownerId, 'tts', 'fish', {

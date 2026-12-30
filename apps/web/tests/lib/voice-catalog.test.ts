@@ -39,6 +39,17 @@ describe('getVoiceCatalog', () => {
   });
 
   describe('fixed-set providers', () => {
+    it.each([
+      ['google', ['Kore', 'Puck', 'Zephyr', 'Charon', 'Aoede', 'Fenrir']],
+      ['qwen', ['longanhuan_v3.1', 'xunanchuan_v3.1', 'longanlingxin_v3.1', 'longanfengyue_v3.1']],
+    ] as const)('lists %s voices without a key or a network request', async (provider, ids) => {
+      vi.stubGlobal('fetch', () => {
+        throw new Error('Unexpected network access');
+      });
+      const voices = await getVoiceCatalog(provider);
+      expect(voices.map((voice) => voice.id).sort()).toEqual([...ids].sort());
+    });
+
     it('returns verified official Fish voices without requesting generation', async () => {
       const catalog = await getVoiceCatalog('fish');
       expect(catalog).toHaveLength(8);

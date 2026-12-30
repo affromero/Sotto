@@ -24,6 +24,8 @@ beforeEach(() => {
   credentialBoundary = createWelcomeCredentialBoundary();
 });
 import { StepVoice } from '@/app/welcome/steps/StepVoice';
+import { googleSpeechDraft } from '@/app/welcome/session/credential-discovery';
+import { DEFAULT_AGENT, DEFAULT_VOICE } from '@/app/welcome/session/welcome-snapshot';
 import { COMPOSE_LOG, MODULES } from '@/app/welcome/data';
 
 const mockPush = vi.fn();
@@ -211,6 +213,67 @@ describe('welcome hosted-demo mode', () => {
     vi.unstubAllGlobals();
     window.localStorage.clear();
     window.history.pushState({}, '', '/welcome');
+  });
+
+  function geminiOptions() {
+    const voice: VoiceState = {
+      ...DEFAULT_VOICE,
+      tts: 'google',
+      stt: 'google',
+      visualCueProvider: 'off',
+      keys: { google: 'speech-draft' },
+    };
+    return {
+      voice,
+      isOwner: true,
+      demoMode: false,
+      language: 'es',
+      setVoice: vi.fn(),
+      onNext: vi.fn(),
+      onBack: vi.fn(),
+    };
+  }
+
+  it('asks once for Gemini and keeps the Google key when only transcription uses it', () => {
+    const props = geminiOptions();
+    const { rerender } = render(<StepVoice {...props} />);
+    expect(screen.getByLabelText('Gemini API key')).toHaveValue('speech-draft');
+    expect(screen.queryByLabelText('Gemini Transcribe API key')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Qwen.*No Spanish/ })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /Gemini.*Spanish ready/ })).toHaveLength(2);
+
+    rerender(<StepVoice {...props} language="de" voice={{ ...props.voice, tts: 'qwen' }} />);
+    expect(screen.getByRole('button', { name: /Qwen.*German ready/ })).toBeEnabled();
+    expect(screen.getByLabelText('Gemini Transcribe API key')).toHaveValue('speech-draft');
+    expect(screen.getByLabelText('Qwen API key')).toHaveValue('');
+  });
+
+  it('keeps Live and speech on one Google key and makes conflicting drafts recoverable', () => {
+    const props = geminiOptions();
+    const step = (voice: VoiceState) => (
+      <StepVoice
+        {...props}
+        voice={voice}
+        googleDraft={googleSpeechDraft(
+          { ...DEFAULT_AGENT, liveTranslationKey: 'live-draft' },
+          voice
+        )}
+      />
+    );
+    const { rerender } = render(step(props.voice));
+    expect(screen.getByRole('alert')).toHaveTextContent(/clear the speech key/i);
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled();
+    expect(screen.getByLabelText('Gemini API key')).toHaveValue('speech-draft');
+
+    rerender(step({ ...props.voice, keys: {} }));
+    expect(screen.getByText(/Google key entered for Live/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Gemini.*API key/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeEnabled();
+
+    rerender(step({ ...props.voice, keys: { google: ' live-draft ' } }));
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeEnabled();
+    rerender(step({ ...props.voice, tts: 'openai', stt: 'openai' }));
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeEnabled();
   });
 
   it('checks the saved speech servers for a learner without asking for an address', async () => {

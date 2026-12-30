@@ -4,6 +4,11 @@ import {
   type ProviderModality,
 } from 'thesidedoor-core/providers/catalog';
 
+/** A single AI Studio key covers text, live conversation, speech and transcription. */
+export function ttsUsesAiCredentials(provider: string): provider is 'google' {
+  return provider === 'google';
+}
+
 /** Preserve the existing settings form shape while sharing provider credential definitions. */
 export function providerCredentialForm(provider: string, modality: ProviderModality) {
   const metadata = providerCredentials(provider, modality);

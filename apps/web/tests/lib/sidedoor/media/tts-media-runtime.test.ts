@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { concatenateTtsAudio, measureTtsAudio } from '@/lib/audio/tts-media';
+import { detectAudioFormat, isRecognizedAudio } from '@/lib/audio-format';
 
 vi.mock('@/lib/prisma', () => ({ prismaUnfiltered: {} }));
 
@@ -41,6 +42,34 @@ describe('TTS media resource ownership', () => {
     const duration = await measureTtsAudio(joined, { directory });
     expect(duration).toBeGreaterThan(0.6);
     expect(duration).toBeLessThan(0.9);
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  it('converts a single WAV once and preserves the duration and existing MP3 bytes', async () => {
+    const { stdout } = await promisify(execFile)(
+      'ffmpeg',
+      [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=24000:cl=mono',
+        '-t',
+        '0.5',
+        '-f',
+        'wav',
+        'pipe:1',
+      ],
+      { encoding: 'buffer' }
+    );
+    const encoded = await concatenateTtsAudio([stdout], { directory });
+    expect(isRecognizedAudio(encoded)).toBe(true);
+    expect(detectAudioFormat(encoded).mime).toBe('audio/mpeg');
+    const duration = await measureTtsAudio(encoded, { directory });
+    expect(duration).toBeGreaterThanOrEqual(0.5);
+    expect(duration).toBeLessThan(0.6);
+    expect(await concatenateTtsAudio([encoded], { directory })).toEqual(encoded);
     expect(await readdir(directory)).toEqual([]);
   });
 

@@ -19,6 +19,7 @@ vi.mock('@/lib/classes/preparation', () => ({
 import { GET, PATCH, POST } from '@/app/api/v1/courses/[courseId]/preparation/route';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
 import { ProviderCreditsExhaustedError } from '@/lib/providers/shared/speech-availability';
+import { SpeechRetryError } from '@/lib/providers/speech/retry-window';
 
 const schedule = {
   availableAt: '2026-09-28T08:00:00-05:00',
@@ -101,6 +102,14 @@ describe('class preparation recovery', () => {
 });
 
 describe('scheduled class preparation admission', () => {
+  it('returns the speech retry window before accepting work', async () => {
+    boundary.admit.mockRejectedValue(new SpeechRetryError(Date.now() + 60_000));
+    const response = await post();
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await response.json()).toMatchObject({ code: 'SPEECH_RATE_LIMITED', retryAfter: 60 });
+  });
+
   it('requires restored credits or an explicit audio choice before scheduling', async () => {
     boundary.admit.mockRejectedValue(new ProviderCreditsExhaustedError('openai'));
     const response = await post();

@@ -16,7 +16,10 @@ import {
 } from '@/lib/sidedoor/storage/core/storage-write';
 import { readIncorporationWork } from '@/lib/sidedoor/jobs/stitch/incorporation-work';
 import { requireIncorporationAttempt } from '@/lib/sidedoor/jobs/stitch/incorporation';
-import { validateEpisodeStorage } from '@/lib/sidedoor/storage/core/episode-storage';
+import {
+  segmentAudioFile,
+  validateEpisodeStorage,
+} from '@/lib/sidedoor/storage/core/episode-storage';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
 import { SIDEDOOR_STATE_ID } from '@/lib/sidedoor/access/state/store';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
@@ -302,10 +305,7 @@ async function executeDurableSegmentRegeneration(
       database: prisma,
       signal,
       writer: storageWriterForBackend(outputBackend),
-      prefix: `episodes/${episode.id}/segments`,
-      extension: 'mp3',
-      contentType: 'audio/mpeg',
-      body: result.audioBuffer,
+      ...segmentAudioFile(episode.id, result.audioBuffer),
       captureAdmission: async (database) => {
         await validate(database);
         return { ...payload.storage, consumer: `segment:${segmentId}:audio`, snapshot: null };
