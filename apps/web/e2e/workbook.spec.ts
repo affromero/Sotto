@@ -13,6 +13,7 @@ test('a learner prints their mobile workbook without the private grading explana
   });
   const lesson = await database.lesson.findFirstOrThrow({
     where: { curriculum: { nativeLang: 'en', targetLang: 'es' }, slug: 'greetings' },
+    include: { curriculum: { select: { title: true } } },
   });
   const course = await database.course.upsert({
     where: {
@@ -67,7 +68,11 @@ test('a learner prints their mobile workbook without the private grading explana
   });
   expect(profile.status()).toBe(200);
   await page.goto('/learn');
-  await page.getByRole('link', { name: /Open Workbook print practice workbook/ }).click();
+  const card = page.getByRole('listitem').filter({
+    has: page.getByRole('heading', { name: lesson.curriculum.title, exact: true }),
+  });
+  await card.getByText('Materials, settings and class history').click();
+  await card.getByRole('link', { name: /Open Workbook print practice workbook/ }).click();
   await expect(page).toHaveURL(new RegExp(`/classes/${cls.id}/worksheet$`));
   const workbook = page.getByRole('main', { name: 'iPad workbook' });
   await expect(workbook.getByRole('heading', { name: lesson.title, exact: true })).toBeVisible();
