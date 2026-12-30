@@ -839,7 +839,7 @@ suite('audio generation through real transactions, local storage and Redis', () 
     await processAudioGeneration(job);
     const stored = await instance.database.segment.findUniqueOrThrow({ where: { id: segment.id } });
     expect((await audioGenerationQueue.getJob(job.id!))?.progress).toBe(100);
-    expect(stored.audioUrl).toMatch(/^\/api\/v1\/storage\/episodes\//);
+    expect(stored.audioUrl).toMatch(/^\/api\/v1\/storage\/episodes\/[^/]+\/segments\/.+\.wav$/);
     expect(
       await readFile(join(directory, stored.audioUrl!.replace('/api/v1/storage/', '')))
     ).toEqual(audio);

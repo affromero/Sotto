@@ -483,8 +483,8 @@ export function StepAgent({
           <div className={`${c.locknote} ${c.liveKeyNote}`}>
             <Glyph name="lock" size={15} />
             <span className={c.locknoteText}>
-              Optional. Saves a Google key for live spoken translation; your course agent choice
-              stays separate.
+              Optional. This key replaces any saved Google key. Gemini speech and transcription
+              share it if you select them. Your course agent stays the same.
             </span>
             <a
               className={c.learnLink}

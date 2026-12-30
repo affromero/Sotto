@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { StorageReferenceRegistry } from 'thesidedoor-core/storage';
 import { prisma, prismaUnfiltered } from './prisma';
+import { detectAudioFormat } from './audio-format';
 import { getAutoModelConfig } from './auto-model-config';
 import {
   getConfiguredTtsProviderId,
@@ -537,14 +538,16 @@ export async function generateTargetPronunciation(
     voiceId,
     modelId: provider.getModelId(),
     language: target.course.targetLang,
+    signal: execution.signal,
   });
+  const format = detectAudioFormat(audioBuffer);
   const url = await writeStorageReference({
     database: prismaUnfiltered,
     signal: execution.signal ?? new AbortController().signal,
     prefix: `learning-targets/${target.id}`,
-    extension: 'mp3',
+    extension: format.ext,
     body: audioBuffer,
-    contentType: 'audio/mpeg',
+    contentType: format.mime,
     captureAdmission: async (database) => {
       const recipient = await execution.authorize(database);
       if (recipient.userId !== userId) throw new Error('Learning target recipient changed');

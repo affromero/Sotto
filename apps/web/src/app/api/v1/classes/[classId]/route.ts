@@ -24,10 +24,7 @@ import { lessonHelpTeachingHash } from '@/lib/classes/help/lesson-source';
 import { classProgressRevision } from '@/lib/learning/classes/progress/progress-revision';
 import { requestClassPreparation } from '@/lib/classes/preparation';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
-import {
-  ProviderCreditsExhaustedError,
-  speechCreditsMessage,
-} from '@/lib/providers/shared/speech-availability';
+import { speechAvailabilityResponse } from '@/lib/providers/speech/availability-response';
 import { classTargetsFromSeed } from '@/lib/classes/lesson/class-targets';
 import { CourseNotesUnavailableError, resolveClassLessonDisplay } from '@/lib/course-notes/scope';
 import { classIntroFromSeed } from '@/lib/classes/class-intro';
@@ -313,8 +310,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (error instanceof CourseNotesUnavailableError) return errorResponse(error.message, 422);
     if (error instanceof PristineRegenerationConflict || error instanceof PreparationConflictError)
       return errorResponse(error.message, 409);
-    if (error instanceof ProviderCreditsExhaustedError)
-      return errorResponse(speechCreditsMessage(error), 402, { code: error.code });
+    const unavailable = speechAvailabilityResponse(error);
+    if (unavailable) return unavailable;
     const message = error instanceof Error ? error.message : 'Failed to regenerate sections';
     logger.error('Failed to regenerate sections', { error: message });
     return errorResponse(message, 500);

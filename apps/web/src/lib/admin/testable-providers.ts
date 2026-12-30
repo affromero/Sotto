@@ -59,6 +59,7 @@ function hasByokKey(
   if (category === 'tts') return ttsSet.has(providerId);
   if (category === 'stt') {
     if (
+      providerId === 'google' ||
       providerId === 'openai' ||
       providerId === 'together' ||
       providerId === 'deepgram' ||

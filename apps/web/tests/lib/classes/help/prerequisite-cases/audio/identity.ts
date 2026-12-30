@@ -225,6 +225,7 @@ export async function checkAssessmentAudioIdentity({
           releaseSettlement();
         }
         expect(await staleSettlement).toBeInstanceOf(AssessmentFenceConflict);
+        expect(reference).toMatch(/\.mp3$/);
         expect(await readFile(join(root, reference.replace('/api/v1/storage/', '')))).toEqual(
           originalBytes
         );

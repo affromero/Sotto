@@ -1,5 +1,9 @@
+import { tmpdir } from 'node:os';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { registerSpeakingReferencePublicationCases } from './classes/speaking/reference-publication-cases';
+import { wave } from './providers/speech/responses';
+import { detectAudioFormat, isRecognizedAudio } from '@/lib/audio-format';
+import { MediaCleanupError } from '@/lib/audio/media-process';
 import type { SourceDocuments } from '@/lib/providers/ai';
 import { sampleTeaching } from '../helpers/learning/class-teaching';
 import { authorizedLearnerExecution } from '../helpers/runtime/provider-execution';
@@ -632,6 +636,59 @@ describe('generateClassSpeaking', () => {
       const firstPrompt = call.data[0];
       expect(firstPrompt.referenceTtsUrl).toBeNull();
       expect(mockWriteStorageReference).toHaveBeenCalledTimes(4);
+    });
+
+    it('stores a WAV speaking reference with the matching content type', async () => {
+      setupHappyPath();
+      mockGenerateSpeech.mockResolvedValueOnce(wave);
+      await generateClassSpeaking(PARAMS);
+      expect(mockWriteStorageReference).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prefix: 'speaking-ref/prompt-1',
+          extension: 'wav',
+          contentType: 'audio/wav',
+          body: wave,
+        })
+      );
+    });
+
+    it('encodes a repair reference as MP3 before sealing the audio for range playback', async () => {
+      setupHappyPath();
+      mockGenerateSpeech.mockResolvedValueOnce(wave);
+      const prompts = await composeSpeakingPrompts({
+        ...PARAMS,
+        refId: 'repair',
+        referenceAudioRequired: true,
+        execution: { ...PARAMS.execution, speakingRepairSourceHash: 'admitted' },
+      });
+      const audio = Buffer.from(prompts[0]!.referenceTtsAudio!);
+      expect(isRecognizedAudio(audio)).toBe(true);
+      expect(detectAudioFormat(audio).mime).toBe('audio/mpeg');
+    });
+
+    it('preserves unresolved media cleanup even for optional speaking audio', async () => {
+      setupHappyPath();
+      const failure = new MediaCleanupError({ cause: new Error('Unconfirmed process exit') });
+      mockGenerateSpeech.mockRejectedValueOnce(failure);
+      let retained = false;
+      await expect(
+        composeSpeakingPrompts({
+          ...PARAMS,
+          refId: 'repair',
+          referenceAudioRequired: false,
+          execution: {
+            ...PARAMS.execution,
+            speakingRepairSourceHash: 'admitted',
+            isolatedWorkspace: {
+              directory: tmpdir(),
+              markCleanupUnconfirmed: () => {
+                retained = true;
+              },
+            },
+          },
+        })
+      ).rejects.toBe(failure);
+      expect(retained).toBe(true);
     });
 
     it('publishes reference audio against the canonical prompt consumer', async () => {

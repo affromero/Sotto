@@ -3,6 +3,7 @@ import {
   blockedProviderExecution,
 } from '../helpers/runtime/provider-execution';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { wave } from './providers/speech/responses';
 
 const mockCourseFindFirst = vi.fn();
 const mockLearnerVocabUpsert = vi.fn();
@@ -345,6 +346,31 @@ describe('generateTargetPronunciation', () => {
     ).rejects.toThrow(/disabled/);
     expect(mockWriteStorageReference).not.toHaveBeenCalled();
     expect(mockResolveTtsProvider).not.toHaveBeenCalled();
+  });
+
+  it('stores a Gemini pronunciation as playable WAV audio', async () => {
+    mockLearnerFocusTargetFindFirst.mockResolvedValue({
+      ...TARGET_ROW,
+      course: { userId: 'u1', targetLang: 'de', user: { preferredTtsProvider: 'google' } },
+    });
+    mockResolveTtsProvider.mockResolvedValue({
+      provider: {
+        getVoiceId: () => 'Puck',
+        getModelId: () => 'gemini-3.8-flash-tts',
+        generateSpeech: async () => wave,
+      },
+    });
+    mockWriteStorageReference.mockResolvedValue('learning-targets/ft1/audio.wav');
+    const target = await generateTargetPronunciation(
+      'c1',
+      'u1',
+      'ft1',
+      blockedProviderExecution('u1')
+    );
+    expect(target.pronunciationAudioUrl).toBe('learning-targets/ft1/audio.wav');
+    expect(mockWriteStorageReference).toHaveBeenCalledWith(
+      expect.objectContaining({ extension: 'wav', contentType: 'audio/wav', body: wave })
+    );
   });
 
   it('uses the learner preferred TTS provider and model for pronunciation', async () => {

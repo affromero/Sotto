@@ -19,6 +19,7 @@ interface TtsProviderLogoProps {
     | 'local'
     | 'anthropic'
     | 'google'
+    | 'qwen'
     | 'together'
     | 'deepgram'
     | 'assemblyai'
@@ -225,6 +226,23 @@ export function TtsProviderLogo({ provider, size = 24, className }: TtsProviderL
             fontFamily="sans-serif"
           >
             AI
+          </text>
+        </svg>
+      );
+    case 'qwen':
+      return (
+        <svg {...props}>
+          <rect width="24" height="24" rx="5" fill="#5947c7" />
+          <text
+            x="12"
+            y="17"
+            textAnchor="middle"
+            fill="#fff"
+            fontSize="15"
+            fontWeight="700"
+            fontFamily="sans-serif"
+          >
+            Q
           </text>
         </svg>
       );
@@ -446,6 +464,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   local: 'Local TTS sidecar',
   anthropic: 'Anthropic',
   google: 'Google',
+  qwen: 'Qwen',
   together: 'Together AI',
   deepgram: 'Deepgram',
   assemblyai: 'AssemblyAI',

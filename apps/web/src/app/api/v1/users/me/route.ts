@@ -12,7 +12,10 @@ import {
   selectTtsProviderId,
   isSpeechDisabled,
 } from '@/lib/providers/tts';
-import { getProviderMeta } from '@/lib/providers/tts-registry';
+import { getProviderMeta, isValidProviderId } from '@/lib/providers/tts-registry';
+import { assertProviderActivated } from '@/lib/providers/shared/runtime-activation';
+import { captureSottoExecutionCredential } from '@/lib/sidedoor/credentials/runtime/credential-execution';
+import { getSiteConfig } from '@/lib/site-config';
 import { getSttProviderMeta, isValidSttProviderId } from '@/lib/providers/stt-registry';
 import { getServerInfra } from '@/lib/server-config';
 import { supportsLanguage } from '@/lib/tts-language-support';
@@ -64,6 +67,12 @@ const updateUserSchema = z
       .optional(),
     preferredLanguage: z.string().max(5).nullable().optional(),
     preferredAiModel: z.string().nullable().optional(),
+    ttsProviderChange: z
+      .strictObject({
+        provider: z.string().min(1).max(64),
+        expectedProvider: z.string().min(1).max(64).nullable(),
+      })
+      .optional(),
     preferredTtsModel: z.string().trim().min(1).max(120).nullable().optional(),
     preferredSttModel: z.string().nullable().optional(),
     emailNotifications: z.boolean().optional(),
@@ -154,6 +163,7 @@ export async function PATCH(request: NextRequest) {
       customTags,
       voicePreferences,
       preferredAiModel,
+      ttsProviderChange,
       preferredTtsModel,
       preferredSttModel,
       ...data
@@ -178,39 +188,64 @@ export async function PATCH(request: NextRequest) {
     }
 
     let validatedTtsProvider: string | null | undefined;
+    const nextProvider = ttsProviderChange?.provider;
+    if (
+      nextProvider !== undefined &&
+      (!isValidProviderId(nextProvider) ||
+        nextProvider === 'local' ||
+        nextProvider === 'kokoro' ||
+        !getProviderMeta(nextProvider).auth.fields.length ||
+        preferredTtsModel === undefined)
+    )
+      return errorResponse('Choose a cloud speech provider and its model together.', 400);
+
     if (preferredTtsModel !== undefined || preferredSttModel !== undefined) {
-      const [autoConfig, infra, currentUser] = await Promise.all([
+      const [autoConfig, infra, currentUser, course] = await Promise.all([
         getAutoModelConfig(),
         getServerInfra(),
         prisma.user.findUnique({
           where: { id: authResult.userId },
           select: { preferredLanguage: true, preferredTtsProvider: true },
         }),
+        prisma.course.findFirst({
+          where: { userId: authResult.userId },
+          orderBy: { updatedAt: 'desc' },
+          select: { targetLang: true },
+        }),
       ]);
-      const language = validation.data.preferredLanguage ?? currentUser?.preferredLanguage ?? null;
+      const language =
+        course?.targetLang ??
+        validation.data.preferredLanguage ??
+        currentUser?.preferredLanguage ??
+        null;
       if (preferredTtsModel !== undefined)
         validatedTtsProvider = currentUser?.preferredTtsProvider ?? null;
 
-      if (preferredTtsModel) {
+      if (preferredTtsModel || nextProvider) {
         if (isSpeechDisabled(currentUser))
           return errorResponse('Enable speech before choosing a speech model.', 400);
         const provider =
-          selectTtsProviderId(currentUser?.preferredTtsProvider, getConfiguredTtsProviderId()) ??
-          autoConfig.model.ttsProvider;
+          nextProvider && isValidProviderId(nextProvider)
+            ? nextProvider
+            : (selectTtsProviderId(
+                currentUser?.preferredTtsProvider,
+                getConfiguredTtsProviderId()
+              ) ?? autoConfig.model.ttsProvider);
         const meta = getProviderMeta(provider);
-        if (provider !== 'local' && !meta.models.some((model) => model.id === preferredTtsModel)) {
+        const selectedModel = preferredTtsModel ?? meta.defaultModel;
+        if (provider !== 'local' && !meta.models.some((model) => model.id === selectedModel)) {
           return errorResponse(
-            `TTS model "${preferredTtsModel}" is not available on provider "${provider}".`,
+            `TTS model "${selectedModel}" is not available on provider "${provider}".`,
             400
           );
         }
         if (
           provider !== 'local' &&
           language &&
-          !supportsLanguage(provider, preferredTtsModel, language)
+          !supportsLanguage(provider, selectedModel, language)
         ) {
           return errorResponse(
-            `TTS model "${preferredTtsModel}" does not support language "${language}".`,
+            `TTS model "${selectedModel}" does not support language "${language}".`,
             400
           );
         }
@@ -261,9 +296,37 @@ export async function PATCH(request: NextRequest) {
         if (!current || (current.preferredTtsProvider ?? null) !== validatedTtsProvider)
           throw new SpeechPreferenceConflictError('Speech selection changed. Reload Settings.');
       }
+      if (ttsProviderChange) {
+        const config = await getSiteConfig({ database: tx });
+        const configured =
+          config.ttsProvider && isValidProviderId(config.ttsProvider) ? config.ttsProvider : null;
+        if (
+          selectTtsProviderId(validatedTtsProvider, configured) !==
+          ttsProviderChange.expectedProvider
+        )
+          throw new SpeechPreferenceConflictError('Speech selection changed. Reload Settings.');
+        assertProviderActivated(ttsProviderChange.provider);
+        const selected = await captureSottoExecutionCredential(
+          tx,
+          async (database) => {
+            await requireOriginalSottoAdmission(database, request, authResult);
+            return { userId: authResult.userId };
+          },
+          'tts',
+          ttsProviderChange.provider,
+          true,
+          request.signal
+        );
+        if (!selected)
+          throw new SpeechPreferenceConflictError(
+            'The selected speech key is unavailable. Reload Settings.'
+          );
+      }
       const user = await tx.user.update({
         where: { id: authResult.userId },
-        data,
+        data: ttsProviderChange
+          ? { ...data, preferredTtsProvider: ttsProviderChange.provider }
+          : data,
         include: {
           voicePreferences: { select: { speaker: true, voiceId: true, sortOrder: true } },
         },

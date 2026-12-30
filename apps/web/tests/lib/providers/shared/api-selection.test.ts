@@ -25,6 +25,12 @@ it('captures a local binding before its required saved key exists', async () => 
   });
 });
 
+it('captures the exact Google text endpoint stored by Sidedoor', () => {
+  expect(captureApiEndpoint('google')).toBe(
+    'https://generativelanguage.googleapis.com/v1beta/openai'
+  );
+});
+
 it.each(['anthropic', 'openai', 'google'])(
   'does not dispatch with empty saved %s credentials',
   async (provider) => {

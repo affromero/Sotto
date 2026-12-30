@@ -52,6 +52,8 @@ async function buildModelMeta(selfHosted: boolean): Promise<ModelMeta> {
     },
     tts: {
       elevenlabs: opt(getProviderMeta('elevenlabs').models),
+      google: opt(getProviderMeta('google').models),
+      qwen: opt(getProviderMeta('qwen').models),
       openai: opt(getProviderMeta('openai').models),
       cartesia: opt(getProviderMeta('cartesia').models),
       fish: opt(getProviderMeta('fish').models),
@@ -62,6 +64,7 @@ async function buildModelMeta(selfHosted: boolean): Promise<ModelMeta> {
     },
     stt: {
       openai: opt(getSttProviderMeta('openai').models),
+      google: opt(getSttProviderMeta('google').models),
       deepgram: opt(getSttProviderMeta('deepgram').models),
       assemblyai: opt(getSttProviderMeta('assemblyai').models),
       elevenlabs: opt(getSttProviderMeta('elevenlabs').models),

@@ -53,6 +53,7 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
 }));
 
 import {
+  contentTypeForKey,
   deleteFile,
   captureStorageBackend,
   extractR2Key,
@@ -149,7 +150,27 @@ describe('shared storage runtime', () => {
     );
   });
 
+  it.each([
+    ['mp3', 'audio/mpeg'],
+    ['wav', 'audio/wav'],
+    ['m4a', 'audio/mp4'],
+    ['webm', 'audio/webm'],
+    ['flac', 'audio/flac'],
+    ['ogg', 'audio/ogg'],
+    ['aac', 'audio/aac'],
+  ])('retains the media type and deletion protection for %s segments', async (ext, type) => {
+    for (const name of ['sentence', 'attempt/sentence']) {
+      const key = `episodes/one/segments/${name}.${ext}`;
+      expect(contentTypeForKey(key)).toBe(type);
+      await expect(deleteFile(key)).rejects.toThrow('Refusing to delete protected file');
+    }
+  });
+
   it('requires explicit authorization before deleting protected audio', async () => {
+    const backend = await captureStorageBackend();
+    for (const key of ['episodes/one/segments/attempt/a.wav', 'episodes/one/audio/attempt/a.mp3']) {
+      await expect(backend.delete(key)).rejects.toThrow('requires explicit force');
+    }
     await expect(deleteFile('episodes/one/audio.mp3')).rejects.toThrow(
       'Refusing to delete protected file'
     );

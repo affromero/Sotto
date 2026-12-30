@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { PristineRegenerationConflict } from '@/lib/classes/regeneration/pristine';
 import { ProviderCreditsExhaustedError } from '@/lib/providers/shared/speech-availability';
+import { SpeechRetryError } from '@/lib/providers/speech/retry-window';
 const mockRequestPreparation = vi.fn();
 vi.mock('@/lib/classes/preparation', () => ({
   requestClassPreparation: (...args: unknown[]) => mockRequestPreparation(...args),
@@ -56,6 +57,20 @@ function classParams(classId: string) {
 }
 describe('pristine regeneration HTTP admission', () => {
   beforeEach(() => vi.resetAllMocks());
+  it('returns the speech retry window before accepting work', async () => {
+    mockRequestPreparation.mockRejectedValue(new SpeechRetryError(Date.now() + 60_000));
+    const response = await POST(
+      makeRequest('http://localhost/api/v1/classes/class-1', 'POST', {
+        scope: 'class',
+        expectedAttempt: 1,
+      }),
+      classParams('class-1')
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await response.json()).toMatchObject({ code: 'SPEECH_RATE_LIMITED', retryAfter: 60 });
+  });
+
   it('reports exhausted credits without accepting a class regeneration', async () => {
     mockRequestPreparation.mockRejectedValue(new ProviderCreditsExhaustedError('elevenlabs'));
     const response = await POST(

@@ -17,6 +17,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import type { AuthenticatedRequest } from '@/lib/api-keys';
 import { deriveOwnedCredentialKey } from '@/lib/credentials/byok-crypto';
 import { sttUsesTtsCredentials, type SttProviderId } from '@/lib/providers/stt-registry';
+import { ttsUsesAiCredentials } from '@/lib/providers/shared/credential-fields';
 import type { CredentialScope } from '@/lib/sidedoor/access/state/state';
 import {
   sidedoorStateStore,
@@ -34,17 +35,19 @@ function credentialModality(scope: CredentialScope, provider: string): ProviderM
   return scope;
 }
 
-/** Cloud transcription shares its service key. Local AI and speech use separate servers. */
+/** Google speech and transcription use the same AI Studio credential as text. */
 export function sottoCredentialSlot(scope: CredentialScope, provider: string) {
-  const modality =
-    scope === 'stt' && provider !== 'local'
-      ? sttUsesTtsCredentials(provider as SttProviderId)
-        ? 'tts'
-        : 'ai'
-      : scope;
   const selected = credentialModality(scope, provider);
   providerCredentials(provider, selected);
-  return { modality, provider };
+  if (scope === 'tts' && ttsUsesAiCredentials(provider))
+    return { modality: 'ai' as const, provider };
+  if (scope === 'stt' && provider !== 'local') {
+    const modality = sttUsesTtsCredentials(provider as SttProviderId)
+      ? ('tts' as const)
+      : ('ai' as const);
+    return { modality, provider };
+  }
+  return { modality: scope, provider };
 }
 
 export function sottoCredentialDescriptor(

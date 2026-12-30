@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-keys';
-import { getSharedAiKey, getSharedByokKey } from '@/lib/byok';
+import { listAiProviders, listByokProviders } from '@/lib/byok';
 import { getAutoModelConfig, resolveSttIncludedModels } from '@/lib/auto-model-config';
-import { getAllSttProviderMeta } from '@/lib/providers/stt-registry';
+import { getAllSttProviderMeta, sttUsesTtsCredentials } from '@/lib/providers/stt-registry';
 import { getServerInfra } from '@/lib/server-config';
 
 const CACHE_HEADERS = { 'Cache-Control': 'private, max-age=60, stale-while-revalidate=300' };
@@ -18,6 +18,11 @@ const STT_PROVIDERS: SttProviderInfo[] = [
     id: 'openai',
     displayName: 'OpenAI Whisper',
     description: 'Fast and accurate speech recognition',
+  },
+  {
+    id: 'google',
+    displayName: 'Gemini Transcribe',
+    description: 'Verbatim transcription and word timings with a Google AI Studio key',
   },
   {
     id: 'elevenlabs',
@@ -62,34 +67,22 @@ export async function GET(request: NextRequest) {
   if (authed) {
     const userId = authed.userId;
 
-    // Check all provider keys in parallel
-    const [openAiKey, elevenLabsKey, togetherKey, deepgramKey, assemblyAiKey, autoConfig, infra] =
-      await Promise.all([
-        getSharedAiKey(userId, 'openai'),
-        getSharedByokKey(userId, 'elevenlabs'),
-        getSharedAiKey(userId, 'together'),
-        getSharedAiKey(userId, 'deepgram'),
-        getSharedAiKey(userId, 'assemblyai'),
-        getAutoModelConfig(),
-        getServerInfra(),
-      ]);
-
+    // Discovery uses metadata only. Listing options must never record key usage.
+    const [ai, tts, autoConfig, infra] = await Promise.all([
+      listAiProviders(userId, true),
+      listByokProviders(userId, true),
+      getAutoModelConfig(),
+      getServerInfra(),
+    ]);
     const byokProviders = new Set<string>();
-
-    if (openAiKey) configuredProviders.push('openai');
-    if (openAiKey) byokProviders.add('openai');
-
-    if (elevenLabsKey) configuredProviders.push('elevenlabs');
-    if (elevenLabsKey) byokProviders.add('elevenlabs');
-
-    if (togetherKey) configuredProviders.push('together');
-    if (togetherKey) byokProviders.add('together');
-
-    if (deepgramKey) configuredProviders.push('deepgram');
-    if (deepgramKey) byokProviders.add('deepgram');
-
-    if (assemblyAiKey) configuredProviders.push('assemblyai');
-    if (assemblyAiKey) byokProviders.add('assemblyai');
+    for (const { id } of getAllSttProviderMeta()) {
+      if (id === 'local' || !STT_PROVIDERS.some((provider) => provider.id === id)) continue;
+      const keys = sttUsesTtsCredentials(id) ? tts : ai;
+      if (keys.some((key) => key.provider === id && key.isValid)) {
+        configuredProviders.push(id);
+        byokProviders.add(id);
+      }
+    }
 
     const hasLocal = infra.sttProvider === 'local' && !!infra.sttBaseUrl;
     if (hasLocal) configuredProviders.push('local');

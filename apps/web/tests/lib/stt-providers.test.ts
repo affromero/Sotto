@@ -82,6 +82,10 @@ describe('createSttProvider', () => {
 
   const adtsAudio = Buffer.from([0xff, 0xf1, 0x50, 0x80, 0x01, 0x1f, 0xfc, 0]);
 
+  it('requires a Google key even when another transcription service is configured', () => {
+    expect(() => createSttProvider('google', '')).toThrow(/Google.*key/);
+  });
+
   it.each(['openai', 'groq'] as const)('reports that %s needs AAC in M4A', async (id) => {
     const provider = createSttProvider(id, 'test-key');
     await expect(provider.transcribe(adtsAudio)).rejects.toThrow(

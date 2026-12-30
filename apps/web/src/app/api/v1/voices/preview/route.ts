@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-keys';
 import { voicePreviewSchema } from '@/lib/validations';
 import { checkRateLimit } from '@/lib/redis';
-import { estimateTtsCost, getProviderMeta, type TtsProviderId } from '@/lib/providers/tts-registry';
+import { estimateTtsCost, type TtsProviderId } from '@/lib/providers/tts-registry';
+import { detectAudioFormat } from '@/lib/audio-format';
+import { speechAvailabilityResponse } from '@/lib/providers/speech/availability-response';
 import { logUsage } from '@/lib/usage-logger';
 import { ProviderActivationPendingError } from '@/lib/providers/shared/runtime-activation';
 import {
@@ -16,7 +18,7 @@ import { prismaUnfiltered } from '@/lib/prisma';
 import type { Prisma } from '@/generated/prisma/client';
 import { isAccessError } from 'thesidedoor-core/access';
 import { accessErrorStatus } from 'thesidedoor-core/access/http';
-import { createTtsProviderAsync } from '@/lib/providers/tts';
+import { createTtsProviderAsync, selectedTtsModel } from '@/lib/providers/tts';
 import { errorResponse } from '@/lib/api-response';
 
 export async function POST(request: NextRequest) {
@@ -41,6 +43,7 @@ export async function POST(request: NextRequest) {
   const { voiceId, text, provider } = parsed.data;
 
   let audioBuffer: Buffer;
+  let model: string;
   const providerName: TtsProviderId = provider;
 
   try {
@@ -48,16 +51,24 @@ export async function POST(request: NextRequest) {
       await requireOriginalSottoAdmission(database, request, authed);
       return { userId };
     };
-    const saved = await sottoTransaction(prismaUnfiltered, (database) =>
-      captureSottoExecutionCredential(
+    const { saved, preferred } = await sottoTransaction(prismaUnfiltered, async (database) => {
+      const saved = await captureSottoExecutionCredential(
         database,
         authorize,
         'tts',
         providerName,
         true,
         request.signal
-      )
-    );
+      );
+      const user =
+        providerName === 'qwen'
+          ? await database.user.findUniqueOrThrow({
+              where: { id: userId },
+              select: { preferredTtsProvider: true, preferredTtsModel: true },
+            })
+          : null;
+      return { saved, preferred: selectedTtsModel(user, providerName) };
+    });
     const credentials = saved ? sottoExecutionCredentialFields(saved) : null;
     if (!credentials && providerName !== 'local' && providerName !== 'kokoro') {
       return errorResponse(`No ${providerName} API key available`, 400);
@@ -67,11 +78,15 @@ export async function POST(request: NextRequest) {
       providerName,
       { userId, authorize, credential: saved, signal: request.signal },
       credentials?.apiKey,
-      credentials?.extraData
+      credentials?.extraData,
+      preferred
     );
+    model = ttsProvider.getModelId();
     if (
       ![
         'playht',
+        'google',
+        'qwen',
         'openai',
         'deepgram',
         'rime',
@@ -96,6 +111,8 @@ export async function POST(request: NextRequest) {
     if (err instanceof ProviderActivationPendingError) return errorResponse(err.message, 409);
     if (isAccessError(err)) return errorResponse(err.code, accessErrorStatus(err));
     if (request.signal.aborted) return errorResponse('Preview cancelled.', 499);
+    const unavailable = speechAvailabilityResponse(err);
+    if (unavailable) return unavailable;
     const msg = err instanceof Error ? err.message : '';
     const isInvalidId =
       msg.includes('422') ||
@@ -107,12 +124,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const meta = getProviderMeta(providerName);
   await logUsage({
     service: providerName,
     category: 'voice_preview',
     inputTokens: text.length,
-    totalCost: estimateTtsCost(providerName, meta.defaultModel, text),
+    totalCost: estimateTtsCost(providerName, model, text),
     userId,
   });
 
@@ -120,7 +136,7 @@ export async function POST(request: NextRequest) {
 
   return new NextResponse(uint8, {
     headers: {
-      'Content-Type': 'audio/mpeg',
+      'Content-Type': detectAudioFormat(audioBuffer).mime,
       'Content-Length': audioBuffer.length.toString(),
     },
   });

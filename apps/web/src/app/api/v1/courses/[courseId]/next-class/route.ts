@@ -9,10 +9,7 @@ import { sourcedClassSchema } from '@/lib/validations';
 import { readClassPreparation, requestClassPreparation } from '@/lib/classes/preparation';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
 import { CourseNotesUnavailableError } from '@/lib/course-notes/scope';
-import {
-  ProviderCreditsExhaustedError,
-  speechCreditsMessage,
-} from '@/lib/providers/shared/speech-availability';
+import { speechAvailabilityResponse } from '@/lib/providers/speech/availability-response';
 
 type RouteParams = { params: Promise<{ courseId: string }> };
 export const runtime = 'nodejs';
@@ -89,8 +86,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
     return accepted();
   } catch (error) {
-    if (error instanceof ProviderCreditsExhaustedError)
-      return errorResponse(speechCreditsMessage(error), 402, { code: error.code });
+    const unavailable = speechAvailabilityResponse(error);
+    if (unavailable) return unavailable;
     if (error instanceof CourseNotesUnavailableError) return errorResponse(error.message, 422);
     if (error instanceof PreparationConflictError) return errorResponse(error.message, 409);
     return errorResponse('Could not admit or read class preparation.', 500);

@@ -1,5 +1,6 @@
 import { getAiProviderIds } from '@/lib/providers/ai-registry';
 import { getProviderIds } from '@/lib/providers/tts-registry';
+import { ttsUsesAiCredentials } from '@/lib/providers/shared/credential-fields';
 import type { CredentialScope } from '@/lib/sidedoor/access/state/state';
 import type { SottoCredentialEndpoint } from '@/lib/sidedoor/credentials/config/credential-selection-contract';
 
@@ -8,7 +9,7 @@ export function sottoCredentialEndpoint(endpoint: SottoCredentialEndpoint) {
     endpoint === 'ai-keys'
       ? getAiProviderIds()
       : endpoint === 'byok'
-        ? [...getProviderIds(), 'suno']
+        ? [...getProviderIds().filter((id) => !ttsUsesAiCredentials(id)), 'suno']
         : ['pexels'];
   return {
     providers,

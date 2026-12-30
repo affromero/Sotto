@@ -8,6 +8,7 @@ import type { CredentialScope } from '@/lib/sidedoor/access/state/state';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import type { TtsProviderId } from './providers/tts-registry';
 import type { AiProviderId } from './providers/ai-registry';
+import { ttsUsesAiCredentials } from './providers/shared/credential-fields';
 
 export interface ByokKeyInfo {
   provider: TtsProviderId;
@@ -107,17 +108,32 @@ async function listProviderKeys(
   allowSharing: boolean
 ) {
   return sottoTransaction(prismaUnfiltered, async (tx) => {
-    const keys = await listSottoProfileCredentials(tx, userId, scopes, allowSharing);
-    return keys.map(({ credential, shared }) => ({
-      provider: credential.provider,
-      isValid: credential.availability === 'enabled',
-      lastUsedAt:
-        credential.metadata.lastUsedAt === null ? null : new Date(credential.metadata.lastUsedAt),
-      label: credential.label,
-      revision: credential.credentialRevision,
-      verification: credential.verification,
-      shared,
-    }));
+    // Project the shared Google key into speech choices without creating a
+    // second editable credential or changing automatic provider selection.
+    const includeSpeech = scopes.includes('tts');
+    const keys = await listSottoProfileCredentials(
+      tx,
+      userId,
+      includeSpeech ? [...scopes, 'ai'] : scopes,
+      allowSharing
+    );
+    return keys
+      .filter(
+        ({ credential }) =>
+          !includeSpeech ||
+          credential.modality !== 'ai' ||
+          ttsUsesAiCredentials(credential.provider)
+      )
+      .map(({ credential, shared }) => ({
+        provider: credential.provider,
+        isValid: credential.availability === 'enabled',
+        lastUsedAt:
+          credential.metadata.lastUsedAt === null ? null : new Date(credential.metadata.lastUsedAt),
+        label: credential.label,
+        revision: credential.credentialRevision,
+        verification: credential.verification,
+        shared,
+      }));
   });
 }
 

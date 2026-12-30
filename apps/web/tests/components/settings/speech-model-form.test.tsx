@@ -35,6 +35,127 @@ const props = {
 };
 
 describe('profile speech model choices', () => {
+  it('leaves transcription alone on a voice edit and can restore its default after a save', async () => {
+    const updates: unknown[] = [];
+    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+      if (url === '/api/v1/ai-models') return Response.json({ models: [] });
+      if (url !== '/api/v1/users/me') throw new Error('Unexpected request');
+      updates.push(JSON.parse(String(options?.body)));
+      return Response.json({});
+    });
+    try {
+      render(
+        <SettingsForm
+          {...props}
+          selectedTtsProvider="cartesia"
+          ttsProviderAvailable
+          speechTtsProviderMeta={[
+            {
+              id: 'cartesia',
+              displayName: 'Cartesia',
+              models: [
+                { id: 'sonic', displayName: 'Sonic', tier: 'standard', supportedLanguages: ['de'] },
+                {
+                  id: 'sonic-plus',
+                  displayName: 'Sonic Plus',
+                  tier: 'premium',
+                  supportedLanguages: ['de'],
+                },
+              ],
+            },
+          ]}
+        />
+      );
+      const tts = screen.getByLabelText('Preferred text-to-speech model');
+      const stt = screen.getByLabelText('Preferred speech-to-text model');
+      const save = async () => {
+        await userEvent.click(screen.getByRole('button', { name: 'Save Speech Models' }));
+        await screen.findByRole('button', { name: 'Saved' });
+      };
+      await userEvent.selectOptions(tts, screen.getByRole('option', { name: 'Sonic (standard)' }));
+      await save();
+      await userEvent.selectOptions(stt, 'ink');
+      await save();
+      await userEvent.selectOptions(stt, '');
+      await save();
+      expect(updates).toEqual([
+        { preferredTtsModel: 'sonic' },
+        { preferredTtsModel: 'sonic', preferredSttModel: 'ink' },
+        { preferredTtsModel: 'sonic', preferredSttModel: null },
+      ]);
+    } finally {
+      http.mockRestore();
+    }
+  });
+
+  it('saves an accessible voice and pace without clearing unavailable transcription', async () => {
+    let changed = true;
+    const save = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/v1/ai-models') return Response.json({ models: [] });
+      if (url !== '/api/v1/users/me') throw new Error('Unexpected request');
+      return changed
+        ? Response.json({ error: 'Speech selection changed. Reload Settings.' }, { status: 409 })
+        : Response.json({ preferredTtsProvider: 'qwen' });
+    });
+    try {
+      const rate = 'qwen-audio-3.1-tts-flash@0.85';
+      render(
+        <SettingsForm
+          {...props}
+          selectedTtsProvider="google"
+          ttsProviderAvailable
+          sttProviderAvailable={false}
+          initialPreferredSttModel="ink"
+          speechTtsProviderMeta={[
+            {
+              id: 'google',
+              displayName: 'Gemini',
+              selectable: true,
+              models: [
+                {
+                  id: 'gemini-3.8-flash-tts',
+                  displayName: 'Gemini',
+                  tier: 'premium',
+                  supportedLanguages: ['de'],
+                },
+              ],
+            },
+            {
+              id: 'qwen',
+              displayName: 'Qwen',
+              selectable: true,
+              models: [
+                {
+                  id: rate,
+                  displayName: 'Qwen 0.85×',
+                  tier: 'standard',
+                  supportedLanguages: ['de'],
+                },
+              ],
+            },
+            { id: 'openai', displayName: 'OpenAI', selectable: false, models: [] },
+          ]}
+        />
+      );
+      expect(screen.queryByRole('option', { name: 'OpenAI' })).not.toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText('Text-to-speech provider'), 'qwen');
+      await userEvent.selectOptions(screen.getByLabelText('Preferred text-to-speech model'), rate);
+      const button = screen.getByRole('button', { name: 'Save Speech Models' });
+      await userEvent.click(button);
+      expect(await screen.findByText('Speech selection changed. Reload Settings.')).toBeVisible();
+      const patch = save.mock.calls.find(([url]) => url === '/api/v1/users/me');
+      expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+        ttsProviderChange: { provider: 'qwen', expectedProvider: 'google' },
+        preferredTtsModel: rate,
+      });
+      changed = false;
+      await userEvent.click(button);
+      expect(await screen.findByRole('button', { name: 'Saved' })).toBeVisible();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it('filters speech models by the German course rather than the English interface preference', () => {
     render(
       <SettingsForm
@@ -65,12 +186,8 @@ describe('profile speech model choices', () => {
         ]}
       />
     );
-    expect(
-      screen.getByRole('option', { name: 'German voice model — standard' })
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('option', { name: 'English voice model — standard' })
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'German voice model' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /English voice model/ })).not.toBeInTheDocument();
   });
   it('labels an absent provider truthfully and cannot save a speech model', () => {
     render(<SettingsForm {...props} selectedTtsProvider={null} />);

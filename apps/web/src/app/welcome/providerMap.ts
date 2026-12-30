@@ -15,6 +15,7 @@
  */
 
 import { providerCredentials } from 'thesidedoor-core/providers/catalog';
+import { ttsUsesAiCredentials } from '@/lib/providers/shared/credential-fields';
 
 export type AiMethod = 'cli' | 'key' | 'url' | null;
 
@@ -80,6 +81,8 @@ function clean(v: string | undefined | null): string {
 
 export function resolveWelcomeTtsProviderId(ttsId: string): string | null {
   if (
+    ttsId === 'google' ||
+    ttsId === 'qwen' ||
     ttsId === 'elevenlabs' ||
     ttsId === 'hume' ||
     ttsId === 'openai' ||
@@ -96,6 +99,7 @@ export function resolveWelcomeSttProviderId(sttId: string): string | null {
   if (sttId === 'whisper') return 'local';
   if (sttId === 'assembly') return 'assemblyai';
   if (
+    sttId === 'google' ||
     sttId === 'local' ||
     sttId === 'deepgram' ||
     sttId === 'elevenlabs' ||
@@ -242,7 +246,14 @@ export function resolveTts(
     cleanedExtra && Object.keys(cleanedExtra).length > 0 ? { extra: cleanedExtra } : {};
 
   return {
-    keyPost: key ? { endpoint: 'byok', provider: resolvedId, apiKey: key, ...usableExtra } : null,
+    keyPost: key
+      ? {
+          endpoint: ttsUsesAiCredentials(resolvedId) ? 'ai-keys' : 'byok',
+          provider: resolvedId,
+          apiKey: key,
+          ...usableExtra,
+        }
+      : null,
     preferredTtsProvider: resolvedId,
     preferredTtsModel: clean(model) || null,
     infra: { ttsProvider: resolvedId },

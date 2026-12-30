@@ -1,8 +1,62 @@
 # Provider Extension Guide
 
-Date: 2026-10-14
+Date: 2026-12-29
 
 > **Summary**: Add local LLM, STT, and TTS models to Sotto with the least possible code. Prefer OpenAI-compatible local servers for LLM and STT, and the Sotto local TTS sidecar contract for TTS. Only write a native provider adapter when a model or vendor cannot fit those simple HTTP shapes.
+
+## Gemini and Qwen speech
+
+Choose a provider separately for spoken lessons and transcription. Sotto
+only sends a request to the selected service. A successful key check does
+not guarantee that the account can run every model.
+
+| Service                                                                                  | Sotto model                | Credential                                                                                                           | Course languages                                                                                   |
+| ---------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [Gemini speech](https://ai.google.dev/gemini-api/docs/speech-generation)                 | `gemini-3.8-flash-tts`     | Google AI Studio                                                                                                     | All 30                                                                                             |
+| [Gemini transcription](https://ai.google.dev/gemini-api/docs/transcription)              | `gemini-transcribe-1`      | Google AI Studio                                                                                                     | All 30                                                                                             |
+| [Qwen speech](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-tts-http-api) | `qwen-audio-3.1-tts-flash` | [Model Studio in Singapore](https://www.alibabacloud.com/help/en/model-studio/singapore-regional-access-information) | Chinese, English, French, German, Indonesian, Italian, Japanese, Korean, Portuguese and Vietnamese |
+
+Save the Google key once. Gemini text, speech, transcription and Live share
+the same credential. Replacing it affects every selected Google service.
+Sotto sends lesson text or recordings inline to the
+[Interactions API](https://ai.google.dev/gemini-api/docs/interactions)
+with `store: false`. Transcription accepts recordings up to 14 MiB before
+encoding. Shorten a larger recording and try again.
+
+Qwen uses four [multilingual voices](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-tts-voice-list)
+in Singapore. Choose 0.85×, 1× or 1.15× in **Settings > Speech models**.
+Each speed selects the same upstream model with a different synthesis rate.
+Existing audio keeps its original speed.
+
+If either speech service returns HTTP 429 with a valid `Retry-After`, Sotto
+shares the wait across workers using that credential for up to 24 hours.
+Retry after the indicated delay. Other credentials remain available.
+Check the provider dashboard for charges. Sotto has no price estimate for
+these models.
+
+### Upgrade and verification
+
+Upgrade web and workers together. Wait for the old processes to exit before
+enabling either provider. Older versions may not understand the new keys,
+models or queued audio requests. Before rolling back, check saved selections
+and pending work against the older catalog. Established production stacks
+require a [runtime compatibility review](./03-self-host-deployment.md#reviewed-runtime-compatibility).
+
+Run these checks against recorded response shapes without a paid request.
+
+```bash
+npm run speech:config:check
+npm test --workspace=@sotto/web -- --run tests/lib/providers/speech/ tests/lib/tts-language-support.test.ts tests/app/welcome-provider-map.test.ts
+```
+
+For optional live authentication checks, supply `SOTTO_TEST_GOOGLE_AI_API_KEY`
+or `SOTTO_TEST_QWEN_SINGAPORE_API_KEY` to the test process only. The checks
+contact the selected provider without sending lesson text or recordings.
+Save runtime credentials in Sotto.
+
+```bash
+npm test --workspace=@sotto/web -- --run tests/smoke/connectivity.test.ts -t 'verifies .* authentication for (google|qwen)'
+```
 
 ## Fish Audio
 

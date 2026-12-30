@@ -195,12 +195,10 @@ describe('settings speech selection', () => {
     state.preferredLanguage = 'en';
     state.courseLanguage = 'de';
     render(await SettingsPage());
-    expect(
-      screen.getByText('Choose speech models compatible with German for your selected provider.')
-    ).toBeVisible();
+    expect(screen.getByText(/Choose speech models for German\./)).toBeVisible();
     expect(
       within(screen.getByLabelText('Preferred text-to-speech model')).getByRole('option', {
-        name: 'piper — standard',
+        name: 'piper',
       })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Use Cartesia default (Sonic 3.5)' })).toBeEnabled();

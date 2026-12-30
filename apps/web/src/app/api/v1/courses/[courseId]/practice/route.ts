@@ -29,10 +29,7 @@ import {
 } from '@/lib/practice/preparation';
 import { resumePractice } from '@/lib/practice/resume';
 import { PreparationConflictError } from '@/lib/classes/preparation-state';
-import {
-  ProviderCreditsExhaustedError,
-  speechCreditsMessage,
-} from '@/lib/providers/shared/speech-availability';
+import { speechAvailabilityResponse } from '@/lib/providers/speech/availability-response';
 import { introducedVocabularyWhere } from '@/lib/learning/vocabulary/memory';
 import {
   assertVocabularyStudyOwner,
@@ -78,8 +75,8 @@ async function start(request: NextRequest, { params }: RouteParams) {
     if (error instanceof LearningMapError) return errorResponse(error.message, error.status);
     if (error instanceof MaterialAnalysisConflict)
       return errorResponse(error.message, error.status);
-    if (error instanceof ProviderCreditsExhaustedError)
-      return errorResponse(speechCreditsMessage(error), 402, { code: error.code });
+    const unavailable = speechAvailabilityResponse(error);
+    if (unavailable) return unavailable;
     if (error instanceof PreparationConflictError) return errorResponse(error.message, 409);
     if (error instanceof PracticeCourseNotFoundError) return errorResponse('Course not found', 404);
     const message = error instanceof Error ? error.message : 'Failed to start practice';

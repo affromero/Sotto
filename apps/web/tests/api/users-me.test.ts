@@ -113,6 +113,7 @@ vi.mock('@/lib/prisma', () => {
       update: (...args: unknown[]) => mockUserUpdate(...args),
     },
     episode: { count: (...args: unknown[]) => mockEpisodeCount(...args) },
+    course: { findFirst: vi.fn().mockResolvedValue(null) },
     follow: { count: (...args: unknown[]) => mockFollowCount(...args) },
     $transaction: (fn: (tx: typeof txClient) => Promise<unknown>) => fn(txClient),
   };

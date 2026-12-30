@@ -6,6 +6,9 @@ import {
 } from 'thesidedoor-core/providers/availability';
 import { providerIdentity, providerCredentials } from 'thesidedoor-core/providers/catalog';
 import { sqlStateBackend } from 'thesidedoor-core/storage/sql';
+import type { AtomicStateBackend } from 'thesidedoor-core/storage/optimistic';
+import { speechRetryDeadline, SpeechRetryError, speechRetryWindow } from '../speech/retry-window';
+import { getProviderMeta, isValidProviderId } from '../tts-registry';
 import type { Prisma } from '@/generated/prisma/client';
 import { prismaUnfiltered } from '../../prisma';
 import { isRecognizedAudio } from '../../audio-format';
@@ -18,7 +21,8 @@ export { ProviderCreditsExhaustedError };
 
 type SpeechCheck = { identity: string; active: boolean; dispatched: boolean; audioHash?: string };
 const speechChecks = new AsyncLocalStorage<SpeechCheck>();
-const operationFailures = new AsyncLocalStorage<{ provider?: string }>();
+type SpeechFailure = { provider?: string; retryAt?: number };
+const operationFailures = new AsyncLocalStorage<SpeechFailure>();
 const MAX_ERROR_BYTES = 32 * 1024;
 
 export function speechCreditsMessage(error: ProviderCreditsExhaustedError): string {
@@ -30,13 +34,14 @@ export function withSpeechAvailabilityFailure<Result>(
   operation: () => Promise<Result>,
   signal?: AbortSignal
 ): Promise<Result> {
-  const observed: { provider?: string } = {};
+  const observed: SpeechFailure = {};
   return operationFailures.run(observed, async () => {
     try {
       return await operation();
     } catch (cause) {
       signal?.throwIfAborted();
       if (observed.provider) throw new ProviderCreditsExhaustedError(observed.provider, { cause });
+      if (observed.retryAt) throw new SpeechRetryError(observed.retryAt, { cause });
       throw cause;
     }
   });
@@ -65,33 +70,24 @@ export async function captureSpeechAvailability(
       ? authorized(database)
       : sottoTransaction(prismaUnfiltered, authorized, { signal: lifetime });
   };
+  const state = (transaction: Prisma.TransactionClient, id: string) =>
+    sqlStateBackend(
+      {
+        query: (sql, values) =>
+          transaction.$queryRawUnsafe<Record<string, unknown>[]>(sql, ...values),
+      },
+      'postgres',
+      id
+    );
+  const backend = (id: string): AtomicStateBackend => ({
+    read: () => query((transaction) => state(transaction, id).read()),
+    compareAndSwap: (previous, next) =>
+      query((transaction) => state(transaction, id).compareAndSwap(previous, next)),
+  });
   const registry = new ProviderAvailability({
     namespace: 'sotto-provider-availability-v1',
     instanceId: captured.selected.instanceId,
-    backend: (id) => ({
-      read: () =>
-        query((transaction) =>
-          sqlStateBackend(
-            {
-              query: (sql, values) =>
-                transaction.$queryRawUnsafe<Record<string, unknown>[]>(sql, ...values),
-            },
-            'postgres',
-            id
-          ).read()
-        ),
-      compareAndSwap: (previous, next) =>
-        query((transaction) =>
-          sqlStateBackend(
-            {
-              query: (sql, values) =>
-                transaction.$queryRawUnsafe<Record<string, unknown>[]>(sql, ...values),
-            },
-            'postgres',
-            id
-          ).compareAndSwap(previous, next)
-        ),
-    }),
+    backend,
   });
   const modality =
     captured.scope === 'tts'
@@ -117,8 +113,17 @@ export async function captureSpeechAvailability(
     credential,
     model: captured.scope === 'tts' ? execution.ttsModel : undefined,
   });
+  const retry =
+    captured.scope === 'tts' &&
+    isValidProviderId(captured.provider) &&
+    getProviderMeta(captured.provider).honorRetryAfter
+      ? speechRetryWindow(backend(`sotto-speech-retry-v1:${account.identity}`))
+      : null;
   const status = () => registry.status(account);
-  const assertAvailable = () => registry.assertAvailable(account);
+  const assertAvailable = async () => {
+    await registry.assertAvailable(account);
+    await retry?.assertAvailable();
+  };
   const admitRequest = async (method: string, signal?: AbortSignal) => {
     signal?.throwIfAborted();
     // Reads and polling settle existing work and never initiate a paid generation.
@@ -134,7 +139,19 @@ export async function captureSpeechAvailability(
     signal?.throwIfAborted();
   };
   const observeResponse = (response: Response, method: string, signal?: AbortSignal) => {
-    if (method !== 'POST' || !response.body) return response;
+    if (method !== 'POST') return response;
+    const deadline =
+      retry && response.status === 429
+        ? speechRetryDeadline(response.headers.get('Retry-After'))
+        : null;
+    const recordRetry = async () => {
+      if (!retry || !deadline) return;
+      signal?.throwIfAborted();
+      const retryAt = await retry.extend(deadline);
+      const operation = operationFailures.getStore();
+      if (retryAt && operation) operation.retryAt = retryAt;
+    };
+    if (!response.body) return deadline ? recordRetry().then(() => response) : response;
     const check = speechChecks.getStore();
     const verifyAudio =
       response.status === 200 &&
@@ -160,6 +177,7 @@ export async function captureSpeechAvailability(
         check.audioHash = hash.digest('hex');
         return;
       }
+      await recordRetry();
       if (response.ok || byteCount > MAX_ERROR_BYTES) return;
       const text = Buffer.concat(chunks).toString('utf8');
       let body: unknown = text;
@@ -173,37 +191,40 @@ export async function captureSpeechAvailability(
         if (operation) operation.provider = captured.provider;
       }
     };
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          const result = await reader.read();
-          if (result.done) {
-            if (canceled) return;
-            await complete();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          try {
+            const result = await reader.read();
+            if (result.done) {
+              if (canceled) return;
+              await complete();
+              release();
+              controller.close();
+              return;
+            }
+            const chunk = result.value;
+            hash?.update(chunk);
+            byteCount += chunk.byteLength;
+            if (!response.ok && byteCount <= MAX_ERROR_BYTES) chunks.push(Buffer.from(chunk));
+            else if (!response.ok) chunks = [];
+            controller.enqueue(chunk);
+          } catch (error) {
             release();
-            controller.close();
-            return;
+            controller.error(error);
           }
-          const chunk = result.value;
-          hash?.update(chunk);
-          byteCount += chunk.byteLength;
-          if (!response.ok && byteCount <= MAX_ERROR_BYTES) chunks.push(Buffer.from(chunk));
-          else if (!response.ok) chunks = [];
-          controller.enqueue(chunk);
-        } catch (error) {
-          release();
-          controller.error(error);
-        }
+        },
+        async cancel(reason) {
+          canceled = true;
+          try {
+            await reader.cancel(reason);
+          } finally {
+            release();
+          }
+        },
       },
-      async cancel(reason) {
-        canceled = true;
-        try {
-          await reader.cancel(reason);
-        } finally {
-          release();
-        }
-      },
-    });
+      { highWaterMark: 0 }
+    );
     const observed = new Response(body, {
       status: response.status,
       statusText: response.statusText,

@@ -1,4 +1,5 @@
 import { PROVIDERS, TTS_PROVIDERS, STT_PROVIDERS } from '@/app/welcome/data';
+import { ttsUsesAiCredentials } from '@/lib/providers/shared/credential-fields';
 import {
   aiModelProviderId,
   resolveWelcomeTtsProviderId,
@@ -18,9 +19,22 @@ function speechSelection(id: string, kind: 'tts' | 'stt'): Selection | null {
   if (!provider || provider === 'local' || provider === 'kokoro') return null;
   return {
     endpoint:
-      kind === 'tts' || provider === 'elevenlabs' || provider === 'cartesia' ? 'byok' : 'ai-keys',
+      (kind === 'tts' && !ttsUsesAiCredentials(provider)) ||
+      provider === 'elevenlabs' ||
+      provider === 'cartesia'
+        ? 'byok'
+        : 'ai-keys',
     provider,
   };
+}
+
+export function googleSpeechDraft(agent: AgentState, voice: VoiceState) {
+  if (voice.tts !== 'google' && voice.stt !== 'google') return;
+  const live = agent.liveTranslationKey?.trim();
+  if (!live) return;
+  const speech = voice.keys.google?.trim();
+  if (!speech) return 'live';
+  if (speech !== live) return 'conflict';
 }
 
 export function welcomeCredentialSelections(agent: AgentState, voice: VoiceState): Selection[] {

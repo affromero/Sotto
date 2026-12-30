@@ -14,10 +14,7 @@ import {
   preparationReviewEffortSchema,
   preparationReviewModeSchema,
 } from '@/lib/classes/preparation/review-policy';
-import {
-  ProviderCreditsExhaustedError,
-  speechCreditsMessage,
-} from '@/lib/providers/shared/speech-availability';
+import { speechAvailabilityResponse } from '@/lib/providers/speech/availability-response';
 
 export const runtime = 'nodejs';
 
@@ -133,8 +130,8 @@ export async function POST(
     );
   } catch (error) {
     if (error instanceof PreparationConflictError) return errorResponse(error.message, 409);
-    if (error instanceof ProviderCreditsExhaustedError)
-      return errorResponse(speechCreditsMessage(error), 402, { code: error.code });
+    const unavailable = speechAvailabilityResponse(error);
+    if (unavailable) return unavailable;
     return errorResponse('Could not schedule class preparation.', 500);
   }
 }

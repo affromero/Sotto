@@ -50,6 +50,13 @@ windows. Page processing and complete new text use their separate ledger routes.
 Analysis cancellation commits its stop fence before bounded proof verification;
 unknown provider outcomes remain visible and prevent another paid dispatch.
 
+`welcome/data/speech.ts` lists wizard choices. Gemini speech, transcription
+and Live share one Google credential. Keep drafts out of resume snapshots,
+surface conflicts before submitting and capture each saved revision once.
+In Settings, send `ttsProviderChange` with the provider the learner saw and
+their selected model. `PATCH /api/v1/users/me` verifies access and the current
+selection before saving. Omit unrelated transcription preferences.
+
 `settings/local-speech` atomically changes the authenticated selected profile's speech
 preference. Local endpoint/voice configuration and paid credit checks require owner
 authority. Browser origin checks and transactional identity revalidation precede writes.

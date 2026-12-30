@@ -45,12 +45,17 @@ describe('speech language normalization', () => {
     expect(toSttProviderLanguageCode('elevenlabs', 'zh')).toBe('zho');
     expect(toSttProviderLanguageCode('speechmatics', 'zh')).toBe('cmn');
     expect(fromSttProviderLanguageCode('speechmatics', 'cmn')).toBe('zh');
+    expect(toSttProviderLanguageCode('google', 'zh')).toBe('cmn-Hans-CN');
+    expect(toSttProviderLanguageCode('google', 'no')).toBe('nb-NO');
+    expect(fromSttProviderLanguageCode('google', 'nb-NO')).toBe('no');
+    expect(fromSttProviderLanguageCode('google', 'cmn-Hans-CN')).toBe('zh');
   });
 });
 
 describe('welcome STT provider language support', () => {
   const visibleSttProviders = [
     'whisper',
+    'google',
     'local',
     'deepgram',
     'elevenlabs',
@@ -79,6 +84,8 @@ describe('welcome TTS provider language support', () => {
     for (const providerId of [
       'elevenlabs',
       'hume',
+      'google',
+      'qwen',
       'openai',
       'cartesia',
       'fish',
@@ -92,10 +99,23 @@ describe('welcome TTS provider language support', () => {
     }
 
     expect(supportsWelcomeSpeechProviderLanguage('tts', 'kokoro', 'de')).toBe(false);
+    expect(getWelcomeSpeechProviderLanguageCount('tts', 'qwen')).toBe(10);
+    expect(supportsWelcomeSpeechProviderLanguage('tts', 'qwen', 'es')).toBe(false);
   });
 });
 
 describe('supportsLanguage', () => {
+  it('applies the same voice coverage to every Qwen pace', () => {
+    for (const id of [
+      'qwen-audio-3.1-tts-flash',
+      'qwen-audio-3.1-tts-flash@0.85',
+      'qwen-audio-3.1-tts-flash@1.15',
+    ]) {
+      expect(supportsLanguage('qwen', id, 'id')).toBe(true);
+      expect(supportsLanguage('qwen', id, 'es')).toBe(false);
+    }
+  });
+
   it('returns true when model supports the language', () => {
     expect(supportsLanguage('elevenlabs', 'eleven_v3', 'es')).toBe(true);
     expect(supportsLanguage('elevenlabs', 'eleven_v3', 'ja')).toBe(true);
@@ -164,6 +184,13 @@ describe('getProvidersForLanguage', () => {
 });
 
 describe('getDefaultModelForLanguage', () => {
+  it('respects an explicit Qwen pace and rejects an obsolete one', () => {
+    expect(getDefaultModelForLanguage('qwen', 'de', 'qwen-audio-3.1-tts-flash@1.15')).toBe(
+      'qwen-audio-3.1-tts-flash@1.15'
+    );
+    expect(getDefaultModelForLanguage('qwen', 'de', 'qwen-audio-3.1-tts-flash@2')).toBeNull();
+    expect(getDefaultModelForLanguage('qwen', 'de')).toBe('qwen-audio-3.1-tts-flash');
+  });
   it('preserves an explicit custom local model for server validation', () => {
     expect(getDefaultModelForLanguage('local', 'de', ' piper-de ')).toBe('piper-de');
   });

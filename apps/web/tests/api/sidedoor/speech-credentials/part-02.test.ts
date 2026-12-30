@@ -6,6 +6,14 @@ import { resetElevenLabsUsageCacheForTests } from '@/lib/agent-usage/providers/e
 import { captureSottoCredentialProbe } from '@/lib/providers/shared/credential-validation';
 import { CARTESIA_TTS_API_VERSION } from '@/lib/providers/shared/speech-contracts';
 import { createTtsProviderAsync } from '@/lib/providers/tts';
+import { listByokProviders } from '@/lib/byok';
+import {
+  geminiOutput,
+  mp3,
+  qwenSentence,
+  qwenStop,
+  wave,
+} from '../../../lib/providers/speech/responses';
 import { invalidateServerInfra } from '@/lib/server-config';
 import {
   requireOriginalSottoAdmission,
@@ -154,6 +162,156 @@ suite('speech tooling uses complete canonical credentials', () => {
     );
     return { userId: original.userId, authorize, credential, signal: originalRequest.signal };
   }
+
+  it('explains a Google retry window on the first rejection and before another preview', async () => {
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio-key');
+    const play = () =>
+      preview.POST(request('preview', { provider: 'google', voiceId: 'Puck', text: 'Hello' }));
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response('private failure', {
+          status: 429,
+          headers: { 'Retry-After': '120' },
+        })
+    );
+    const first = await play();
+    expect(first.status).toBe(429);
+    expect(Number(first.headers.get('Retry-After'))).toBeGreaterThan(60);
+    vi.stubGlobal('fetch', async () =>
+      geminiOutput({ type: 'audio', data: wave.toString('base64') })
+    );
+    const next = await play();
+    expect(next.status).toBe(429);
+    expect(await next.json()).toMatchObject({
+      code: 'SPEECH_RATE_LIMITED',
+      error: expect.stringContaining('Try again'),
+    });
+  });
+
+  it('previews a WAV with the Google AI key and keeps unrelated AI keys out of speech', async () => {
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio-key');
+    await instance.seedAiCredential(identity.ownerId, 'openai', 'text-only-key');
+    const providers = await listByokProviders(identity.ownerId, true);
+    expect(providers.map((provider) => provider.provider)).toEqual(['google']);
+    const outgoing: Request[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      outgoing.push(new Request(input, init));
+      return geminiOutput({ type: 'audio', data: wave.toString('base64') });
+    });
+    const response = await preview.POST(
+      request('preview', { provider: 'google', voiceId: 'Puck', text: 'Hello' })
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('audio/wav');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(wave);
+    expect(outgoing[0].headers.get('x-goog-api-key')).toBe('studio-key');
+    expect(
+      await instance.database.apiUsageLog.findFirst({
+        where: { userId: identity.ownerId, category: 'voice_preview' },
+      })
+    ).toMatchObject({ service: 'google', totalCost: null });
+  });
+
+  it('previews at the learner’s Qwen pace without changing the wire model', async () => {
+    await seed('enabled', 'qwen');
+    await instance.database.user.update({
+      where: { id: identity.ownerId },
+      data: { preferredTtsProvider: 'qwen', preferredTtsModel: 'qwen-audio-3.1-tts-flash@0.85' },
+    });
+    const outgoing: Request[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      outgoing.push(new Request(input, init));
+      return new Response(qwenSentence + qwenStop);
+    });
+    const response = await preview.POST(
+      request('preview', { provider: 'qwen', voiceId: 'xunanchuan_v3.1', text: 'Hello' })
+    );
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(mp3);
+    expect(await outgoing[0].json()).toMatchObject({
+      model: 'qwen-audio-3.1-tts-flash',
+      input: { voice: 'xunanchuan_v3.1', rate: 0.85 },
+    });
+  });
+
+  it('saves one accessible provider and pace together without touching transcription or the install', async () => {
+    const { PATCH } = await import('@/app/api/v1/users/me/route');
+    const { getSiteConfig } = await import('@/lib/site-config');
+    const { GET: listTranscription } = await import('@/app/api/v1/stt-providers/route');
+    await instance.configureInfrastructure({ ttsProvider: 'google', sttProvider: 'google' });
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio');
+    const auth = { cookie: `sotto_session=${boundary.token}` };
+    const listed = await listTranscription(
+      new NextRequest('http://localhost/api/v1/stt-providers', { headers: auth })
+    );
+    expect(await listed.json()).toMatchObject({
+      configuredProviders: ['google'],
+      includedModels: [expect.objectContaining({ id: 'google:gemini-transcribe-1' })],
+    });
+    const rate = 'qwen-audio-3.1-tts-flash@0.85';
+    const change = (provider: string, model: string | null, expectedProvider = 'google') =>
+      PATCH(
+        new NextRequest('http://localhost/api/v1/users/me', {
+          method: 'PATCH',
+          headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ttsProviderChange: { provider, expectedProvider },
+            preferredTtsModel: model,
+          }),
+        })
+      );
+    const where = { id: identity.ownerId };
+    await instance.database.user.update({
+      where,
+      data: {
+        preferredTtsProvider: 'google',
+        preferredLanguage: 'de',
+        preferredSttModel: 'gemini-transcribe-1',
+      },
+    });
+    expect((await change('qwen', rate)).status).toBe(409);
+    await seed('enabled', 'qwen');
+    expect((await change('qwen', 'gemini-3.8-flash-tts')).status).toBe(400);
+    expect((await change('local', 'custom')).status).toBe(400);
+    expect((await change('qwen', rate)).status).toBe(200);
+    expect((await change('google', 'gemini-3.8-flash-tts')).status).toBe(409);
+    expect(await instance.database.user.findUniqueOrThrow({ where })).toMatchObject({
+      preferredTtsProvider: 'qwen',
+      preferredTtsModel: rate,
+      preferredSttModel: 'gemini-transcribe-1',
+    });
+    expect((await getSiteConfig()).ttsProvider).toBe('google');
+    await instance.database.user.update({
+      where,
+      data: { preferredTtsProvider: 'google', preferredLanguage: 'es' },
+    });
+    expect((await change('qwen', null)).status).toBe(400);
+    await instance.database.user.update({
+      where,
+      data: { preferredTtsProvider: 'disabled', preferredLanguage: 'de' },
+    });
+    expect((await change('qwen', rate, 'disabled')).status).toBe(400);
+  });
+
+  it('revoking the Google key also blocks a previously constructed speech provider', async () => {
+    await instance.seedAiCredential(identity.ownerId, 'google', 'studio-key');
+    const captured = await execution('google');
+    const provider = await createTtsProviderAsync('google', captured);
+    await sottoTransaction(instance.database, async (tx) => {
+      const storage = await sottoCredentialStorage(tx, 'ai', 'google');
+      const slot = { ...storage.slot, owner: captured.credential!.selected.credential.owner };
+      const head = await storage.owned.head(slot);
+      await storage.owned.remove(slot, head.revision, randomUUID());
+    });
+    const outgoing: Request[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      outgoing.push(new Request(input));
+      return geminiOutput({ type: 'audio', data: wave.toString('base64') });
+    });
+    await expect(provider.generateSpeech({ voiceId: 'Kore', text: 'Hello' })).rejects.toThrow();
+    expect(outgoing).toEqual([]);
+  });
 
   it('checks saved media authority on redirects without recording provider usage', async () => {
     await seed();

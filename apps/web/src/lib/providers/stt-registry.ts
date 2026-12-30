@@ -5,6 +5,7 @@
 import { normalizeSottoLanguageCode, STT_LANGUAGE_SUPPORT_SETS } from '../speech-language-support';
 
 export type SttProviderId =
+  | 'google'
   | 'openai'
   | 'elevenlabs'
   | 'together'
@@ -36,7 +37,7 @@ export interface SttProviderMeta {
   displayName: string;
   defaultModel: string;
   models: SttModelOption[];
-  platformCostPerMinute: number;
+  platformCostPerMinute: number | null;
 }
 
 const {
@@ -192,6 +193,21 @@ const STT_PROVIDERS: Record<SttProviderId, SttProviderMeta> = {
       { id: 'standard', displayName: 'Standard', tier: 'balanced', supportedLanguages: LANG_ALL },
     ],
     platformCostPerMinute: 0.0,
+  },
+
+  google: {
+    id: 'google',
+    displayName: 'Google (Gemini)',
+    defaultModel: 'gemini-transcribe-1',
+    models: [
+      {
+        id: 'gemini-transcribe-1',
+        displayName: 'Gemini Transcribe 1',
+        tier: 'best',
+        supportedLanguages: LANG_ALL,
+      },
+    ],
+    platformCostPerMinute: null,
   },
 
   // Local OpenAI-compatible Whisper server (faster-whisper-server / Speaches /

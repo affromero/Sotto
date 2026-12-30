@@ -29,6 +29,8 @@ export const TTS_PROVIDER_DISPLAY: Record<string, { label: string; shortLabel: s
   replicate: { label: 'Replicate', shortLabel: 'Replicate' },
   minimax: { label: 'MiniMax', shortLabel: 'MiniMax' },
   mistral: { label: 'Mistral (Voxtral)', shortLabel: 'Mistral' },
+  google: { label: 'Google (Gemini)', shortLabel: 'Gemini' },
+  qwen: { label: 'Qwen (Singapore)', shortLabel: 'Qwen' },
   kokoro: { label: 'Kokoro (Local)', shortLabel: 'Kokoro' },
   deepgram: { label: 'Deepgram Aura', shortLabel: 'Aura' },
   rime: { label: 'Rime', shortLabel: 'Rime' },
@@ -38,6 +40,7 @@ export const TTS_PROVIDER_DISPLAY: Record<string, { label: string; shortLabel: s
 
 export const STT_PROVIDER_DISPLAY: Record<string, { label: string; shortLabel: string }> = {
   openai: { label: 'OpenAI Whisper', shortLabel: 'Whisper' },
+  google: { label: 'Gemini Transcribe', shortLabel: 'Gemini' },
   elevenlabs: { label: 'ElevenLabs Scribe', shortLabel: 'Scribe' },
   together: { label: 'Together AI Whisper', shortLabel: 'Together' },
   deepgram: { label: 'Deepgram', shortLabel: 'Deepgram' },
@@ -165,6 +168,10 @@ export const TTS_MODEL_DISPLAY: Record<string, string> = {
   'qwen3-tts-0.6b': 'Qwen3 0.6B',
   'qwen3-tts': 'Qwen3',
   'voxtral-mini-tts-2603': 'Voxtral Mini',
+  'gemini-3.8-flash-tts': 'Gemini 3.8 Flash TTS',
+  'qwen-audio-3.1-tts-flash': 'Qwen Audio 3.1 Flash (1×)',
+  'qwen-audio-3.1-tts-flash@0.85': 'Qwen Audio 3.1 Flash (0.85×)',
+  'qwen-audio-3.1-tts-flash@1.15': 'Qwen Audio 3.1 Flash (1.15×)',
   'speech-02-hd': 'Speech-02 HD',
   'speech-02-turbo': 'Speech-02 Turbo',
   'octave-v2': 'Octave V2',

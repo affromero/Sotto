@@ -56,6 +56,7 @@ interface VoicePickerProps {
   isOwner: boolean;
   demoMode: boolean;
   savedDetected: string[];
+  sharedGoogleKey?: 'live' | 'speech';
   /** Model options for the currently selected provider (empty for local/none). */
   modelOptions: ModelOption[];
   modelValue: string;
@@ -78,6 +79,7 @@ function VoicePicker({
   isOwner,
   demoMode,
   savedDetected,
+  sharedGoogleKey,
   modelOptions,
   modelValue,
   onModel,
@@ -89,7 +91,7 @@ function VoicePicker({
   const selectedSupported = supportsWelcomeSpeechProviderLanguage(kind, sel.id, languageCode);
   const selectedReason = languageLabel
     ? selectedSupported
-      ? `${sel.name} has a compatible ${kind === 'tts' ? 'speech' : 'transcription'} model for ${languageLabel}. Sotto keeps the configured model when it fits and swaps within ${sel.name} before calling the provider when it does not.`
+      ? `${sel.name} has a compatible ${kind === 'tts' ? 'speech' : 'transcription'} model for ${languageLabel}.`
       : `${sel.name} has no ${kind === 'tts' ? 'speech' : 'transcription'} model for ${languageLabel}. Choose another provider before continuing.`
     : 'Choose a course language first; Sotto checks model-language fit before any provider call.';
   const k = keys[sel.id] ?? '';
@@ -230,7 +232,13 @@ function VoicePicker({
             <span className={c.vkLabel}>
               <Glyph name="key" size={13} /> {sel.name} key
             </span>
-            {showDetectedKey ? (
+            {sharedGoogleKey ? (
+              <span className={c.vkNote}>
+                {sharedGoogleKey === 'live'
+                  ? 'Uses the Google key entered for Live. Go back to change it.'
+                  : 'Shares the Google key from Text to speech.'}
+              </span>
+            ) : showDetectedKey ? (
               <>
                 <span className={c.vkDetected}>
                   <Glyph name="check" size={13} />
@@ -386,15 +394,17 @@ function VoicePicker({
               ) : null}
             </details>
           ) : null}
-          <div className={c.vkNote}>
-            {k.trim()
-              ? `Saved to your config · ${sel.note} · edit anytime in admin providers`
-              : showDetectedKey
-                ? `Saved for your profile · ${sel.note} · nothing to paste`
-                : savedKeyDetected
-                  ? `Paste a key to replace the saved one, or leave blank to keep it · ${sel.note}`
-                  : `${sel.note} · paste now or add it later in admin providers`}
-          </div>
+          {!sharedGoogleKey && (
+            <div className={c.vkNote}>
+              {k.trim()
+                ? `Key entered · ${sel.note}`
+                : showDetectedKey
+                  ? `Saved for your profile · ${sel.note} · nothing to paste`
+                  : savedKeyDetected
+                    ? `Paste a key to replace the saved one, or leave blank to keep it · ${sel.note}`
+                    : `${sel.note} · paste now or add it later in admin providers`}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -565,6 +575,7 @@ interface Props {
   demoMode: boolean;
   language: string;
   savedDetectedTts?: string[];
+  googleDraft?: 'live' | 'conflict';
   savedDetectedStt?: string[];
   savedDetectedVisual?: string[];
   /** Registry TTS models keyed by provider id (elevenlabs, openai, cartesia, hume). */
@@ -601,6 +612,7 @@ export function StepVoice({
   demoMode,
   language,
   savedDetectedTts = [],
+  googleDraft,
   savedDetectedStt = [],
   savedDetectedVisual = [],
   ttsModels = {},
@@ -686,8 +698,11 @@ export function StepVoice({
   const localCheckFresh = localCheck.signature === localCheckSignature;
   const localCheckStatus =
     localCheck.status !== 'idle' && !localCheckFresh ? 'stale' : localCheck.status;
+  const googleConflict = !demoMode && googleDraft === 'conflict';
   const canContinue =
-    languageCompatible && (!needsLocalCheck || (localCheckStatus === 'ok' && localCheckFresh));
+    !googleConflict &&
+    languageCompatible &&
+    (!needsLocalCheck || (localCheckStatus === 'ok' && localCheckFresh));
 
   async function checkLocalSpeech() {
     setLocalCheck({
@@ -767,6 +782,7 @@ export function StepVoice({
         isOwner={isOwner}
         demoMode={demoMode}
         savedDetected={savedDetectedTts}
+        sharedGoogleKey={voice.tts === 'google' && googleDraft === 'live' ? 'live' : undefined}
         modelOptions={ttsModelOptions}
         modelValue={voice.ttsModel[ttsModelRegId] ?? ''}
         onModel={setTtsModel}
@@ -788,6 +804,15 @@ export function StepVoice({
         isOwner={isOwner}
         demoMode={demoMode}
         savedDetected={savedDetectedStt}
+        sharedGoogleKey={
+          voice.stt !== 'google'
+            ? undefined
+            : voice.tts === 'google'
+              ? 'speech'
+              : googleDraft === 'live'
+                ? 'live'
+                : undefined
+        }
         modelOptions={sttModelOptions}
         modelValue={voice.sttModel[sttModelRegId] ?? ''}
         onModel={setSttModel}
@@ -815,8 +840,15 @@ export function StepVoice({
         <Glyph name="spark" size={15} />
         {demoMode
           ? 'No credentials are requested or stored in the hosted demo; this is only a preview of the provider choices.'
-          : 'Keys are shared where it makes sense. Enter OpenAI, ElevenLabs, or a visual provider once and Sotto uses the selected provider for the matching learning action.'}
+          : 'Gemini uses one Google AI Studio key for text, speech and transcription. Enter it once. Each saved provider applies only to the tasks you choose.'}
       </div>
+
+      {googleConflict && (
+        <p role="alert" className={c.compatWarning}>
+          The Google keys differ. Clear the speech key to use the one from Live, or go back and
+          clear the Live key.
+        </p>
+      )}
 
       {needsLocalCheck && (
         <section className={c.localCheck} aria-live="polite">

@@ -1,6 +1,6 @@
 # User Flows - Sotto
 
-**Date:** 2026-10-20
+**Date:** 2026-12-29
 
 **Summary:** End-to-end learner and operator flows for starting a self-hosted Sotto instance, creating a course, taking classes, using iPad workbooks, connecting devices, and maintaining the private learning stack.
 
@@ -126,15 +126,29 @@ Detailed steps live in [02-hosting-infrastructure.md](./02-hosting-infrastructur
 
 Sotto requires an explicit saved provider for each capability.
 
-| Capability        | Required For                                                              | Saved selection examples                        |
-| ----------------- | ------------------------------------------------------------------------- | ----------------------------------------------- |
-| Learning AI       | Placement, class generation, writing grading, practice, memory extraction | OpenAI, Anthropic, Claude Code, Codex, or Local |
-| TTS               | Listening audio, reference pronunciation, spoken feedback                 | OpenAI, ElevenLabs, Kokoro, or Local            |
-| STT               | Speaking recordings and pronunciation feedback                            | OpenAI, ElevenLabs, Local, or another STT       |
-| Storage           | Audio, recordings, workbooks, media exports                               | Local filesystem, S3, or R2                     |
-| Live conversation | `/learn/live` only                                                        | Google credential with Gemini Live access       |
+| Capability        | Required For                                                              | Saved selection examples                          |
+| ----------------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
+| Learning AI       | Placement, class generation, writing grading, practice, memory extraction | OpenAI, Anthropic, Claude Code, Codex, or Local   |
+| TTS               | Listening audio, reference pronunciation, spoken feedback                 | OpenAI, Gemini, Qwen, ElevenLabs, Kokoro or Local |
+| STT               | Speaking recordings and pronunciation feedback                            | OpenAI, Gemini Transcribe, ElevenLabs or Local    |
+| Storage           | Audio, recordings, workbooks, media exports                               | Local filesystem, S3, or R2                       |
+| Live conversation | `/learn/live` only                                                        | Google credential with Gemini Live access         |
 
-The smallest hosted path selects OpenAI for AI, TTS, and STT and saves one OpenAI credential. A local-agent path selects Claude Code or Codex for AI, then saves the speech providers it needs. CLI model options come from saved setup selections and local CLI discovery.
+You can use one OpenAI credential for AI, TTS and STT. You can also choose
+Claude Code or Codex for AI and save separate speech providers. CLI model
+options come from saved setup selections and local CLI discovery.
+
+On the Voice step, select **Gemini** for spoken examples or **Gemini
+Transcribe** for recordings. Both share one Google AI Studio key, including
+any key you entered for Live. For adjustable speed, select **Qwen** and
+enter a Singapore Model Studio key. The language badge shows whether the
+provider supports your course.
+
+In **Settings > Speech models**, choose an available cloud speech provider
+and a model, then select **Save Speech Models**. The selection applies to
+new audio for your profile. Qwen offers slower, regular and faster speech.
+The installation determines which transcription provider you can use.
+See [speech setup and supported languages](./05-provider-extension-guide.md#gemini-and-qwen-speech).
 
 Fully local path:
 
