@@ -14,6 +14,32 @@ afterEach(() => {
 });
 
 describe('captured credential destinations', () => {
+  it.each([
+    ['tts', 'google', 'https://generativelanguage.googleapis.com'],
+    ['stt', 'google', 'https://generativelanguage.googleapis.com'],
+    ['tts', 'qwen', 'https://dashscope-intl.aliyuncs.com'],
+  ] as const)(
+    'binds %s for %s to the catalog service before adding a key',
+    (scope, provider, origin) => {
+      const destination = captureSottoCredentialDestination(
+        scope,
+        provider,
+        'https://other.example'
+      );
+      const probe = bindSottoCredentialProbe(destination, { apiKey: 'example' });
+      expect(probe).toMatchObject({
+        kind: 'service',
+        binding: { protocol: provider, endpoint: origin },
+        selection: { protocol: provider, origin, credentials: { apiKey: 'example' } },
+      });
+    }
+  );
+
+  it('preserves the Gemini text transport and rejects Qwen transcription', () => {
+    expect(captureSottoCredentialDestination('ai', 'google').kind).toBe('api');
+    expect(() => captureSottoCredentialDestination('stt', 'qwen')).toThrow(/does not support/);
+  });
+
   it.each(['', '/'])(
     'keeps a reviewed compatible route and captured key with suffix "%s"',
     async (suffix) => {

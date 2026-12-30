@@ -254,6 +254,11 @@ class SelfHostTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         web = json.loads((ROOT / "apps/web/package.json").read_text())
         version = web["dependencies"]["thesidedoor-core"]
+        self.assertEqual(web["dependencies"]["thesidedoor"], version)
+        self.assertEqual(
+            (ROOT / "apps/web/public/sotto-host").read_bytes(),
+            (ROOT / "scripts/sotto-host").read_bytes(),
+        )
         call, = self.commands()
         self.assertEqual(call["command"], "npx")
         self.assertEqual(
