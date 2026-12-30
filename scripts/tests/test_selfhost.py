@@ -61,6 +61,22 @@ if name == "curl":
         print('{\n  "sha": "' + os.environ["TEST_REVISION"] + '",\n}')
     sys.exit(0)
 if name == "docker":
+    if args[:2] == ["image", "ls"]:
+        if os.environ.get("TEST_LIST_FAIL"):
+            print("private-daemon-error", file=sys.stderr)
+            sys.exit(1)
+        print(os.environ.get("TEST_IMAGES", ""))
+        sys.exit(0)
+    if args[:2] == ["container", "ls"]:
+        if "--all" not in args or "--quiet" not in args:
+            sys.exit(1)
+        selected = args[args.index("--filter") + 1]
+        if selected == "ancestor=sha256:" + "d" * 64:
+            if os.environ.get("TEST_CONTAINER_FAIL"):
+                print("private-container-error", file=sys.stderr)
+                sys.exit(1)
+            print("stopped-container")
+        sys.exit(0)
     if args[0] == "pull":
         sys.exit(1 if os.environ.get("TEST_PULL_FAIL") else 0)
     if args[:2] == ["image", "inspect"]:
@@ -280,6 +296,109 @@ class SelfHostTests(unittest.TestCase):
                 ["compose", "run", "--rm", "--no-deps", "web", "node", "dist/access.cjs", "list"],
             ],
         )
+        self.assert_unchanged()
+
+    def test_images_marks_pins_by_id_and_respects_stopped_containers(self) -> None:
+        saved = self.install / "previous"
+        saved.mkdir()
+        (saved / ".env").write_text("SOTTO_IMAGE_TAG='33333333'\n")
+        web = "ghcr.io/affromero/sotto-web"
+        workers = "ghcr.io/affromero/sotto-workers"
+        images = "\n".join([
+            f"{web}|latest|sha256:{'a' * 64}|1.2GB",
+            f"{web}|87654321|sha256:{'a' * 64}|1.2GB",
+            f"{workers}|11111111|sha256:{'b' * 64}|900 MB",
+            f"{workers}|22222222|sha256:{'b' * 64}|900 MB",
+            f"{web}|33333333|sha256:{'c' * 64}|822MB",
+            f"{web}|44444444|sha256:{'d' * 64}|800MB",
+            f"{workers}|55555555|sha256:{'e' * 64}|750MB",
+            f"{web}|private-tag|sha256:{'f' * 64}|6GB",
+            f"example.invalid/private|87654321|sha256:{'f' * 64}|6GB",
+        ])
+        result = self.run_script("sotto-host", "images", TEST_IMAGES=images)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = result.stdout
+        self.assertIn("Current 87654321    Rollback 11111111    Saved 33333333", report)
+        self.assertRegex(report, r"web\s+latest\s+a{12}\s+1.2GB.*current")
+        self.assertRegex(report, r"workers\s+11111111\s+b{12}.*rollback")
+        self.assertRegex(report, r"workers\s+22222222\s+b{12}.*rollback")
+        self.assertRegex(report, r"33333333.*saved")
+        self.assertRegex(report, r"44444444.*container")
+        self.assertRegex(report, r"55555555.*other")
+        self.assertNotIn("private", report)
+        self.assertNotIn("stopped-container", report)
+        self.assertNotIn("fixture-key", report)
+        for call in self.commands():
+            self.assertEqual(call["command"], "docker")
+            self.assertIn(call["args"][:2], [["image", "ls"], ["container", "ls"]])
+        self.assert_unchanged()
+
+    def test_images_handles_an_empty_first_install(self) -> None:
+        (self.install / ".env").write_text('SOTTO_IMAGE_TAG="latest"\n')
+        result = self.run_script("sotto-host", "images")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No local Sotto release images", result.stdout)
+
+    def test_images_keeps_a_floating_pin_and_ignores_inherited_locks(self) -> None:
+        (self.install / ".env").write_text('SOTTO_IMAGE_TAG="latest"\n')
+        unrelated = self.directory / "another-lock"
+        unrelated.mkdir()
+        result = self.run_script(
+            "sotto-host",
+            "images",
+            TEST_IMAGES=f"ghcr.io/affromero/sotto-web|latest|sha256:{'c' * 64}|1GB",
+            INSTALL_LOCK_DIR=str(unrelated),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Current latest    Rollback none    Saved none", result.stdout)
+        self.assertRegex(result.stdout, r"latest\s+c{12}.*current")
+        self.assertTrue(unrelated.is_dir())
+
+    def test_images_does_not_accept_removal_options(self) -> None:
+        result = self.run_script("sotto-host", "images", "--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Usage", result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assert_unchanged()
+
+    def test_images_withholds_partial_or_invalid_reports(self) -> None:
+        web = "ghcr.io/affromero/sotto-web"
+        rows = f"{web}|87654321|sha256:{'a' * 64}|1GB\n"
+        rows += f"{web}|44444444|sha256:{'d' * 64}|2GB"
+        for options in (
+            {"TEST_LIST_FAIL": "1"},
+            {"TEST_IMAGES": rows, "TEST_CONTAINER_FAIL": "1"},
+            {"TEST_IMAGES": rows + f"\n{web}|33333333|invalid|3GB"},
+        ):
+            with self.subTest(options=options):
+                result = self.run_script("sotto-host", "images", **options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("87654321", result.stdout)
+                self.assertNotIn("private", result.stdout + result.stderr)
+                self.assertIn("inspect", result.stderr)
+        self.assert_unchanged()
+
+    def test_images_rejects_ambiguous_pins_without_evaluating_them(self) -> None:
+        for pin in (
+            "SOTTO_IMAGE_TAG=$(echo private)\n",
+            "SOTTO_IMAGE_TAG=12345678\nSOTTO_IMAGE_TAG=87654321\n",
+            "SOTTO_IMAGE_TAG=private\n",
+        ):
+            (self.install / ".env").write_text(pin)
+            result = self.run_script("sotto-host", "images")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("private", result.stdout + result.stderr)
+            self.assertIn("pin", result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_images_stops_when_the_update_is_in_progress(self) -> None:
+        lock = self.install / ".operation-lock"
+        lock.mkdir()
+        result = self.run_script("sotto-host", "images")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("operation", result.stderr)
+        self.assertTrue(lock.exists())
+        self.assertFalse(self.log.exists())
         self.assert_unchanged()
 
     def test_access_recovery_is_not_an_operator_command(self):

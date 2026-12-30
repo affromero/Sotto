@@ -32,4 +32,10 @@ grep -q "^SOTTO_IMAGE_TAG=${revision:0:8}$" "$install_dir/.env"
 test -x "$install_dir/bin/sotto-host"
 SOTTO_DIR="$install_dir" COMPOSE_PROJECT_NAME="$project" "$install_dir/bin/sotto-host" status
 
+inventory=$(SOTTO_DIR="$install_dir" "$install_dir/bin/sotto-host" images)
+printf '%s\n' "$inventory"
+for service in web workers; do
+  grep -Eq "^${service}[[:space:]]+${revision:0:8}[[:space:]].*current container" <<< "$inventory"
+done
+
 echo 'Published installer completed without a provider key or terminal prompt'
