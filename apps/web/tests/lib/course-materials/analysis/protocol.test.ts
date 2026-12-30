@@ -18,6 +18,7 @@ import {
   prepareMaterialFocusChunk,
   prepareMaterialFocusTextSnapshot,
   parseMaterialFocusChunk,
+  validateMaterialFocusCitation,
   materialFocusAnalysisCoverage,
   materialFocusAnalysisHash,
   type PreparedMaterialFocusAnalysis,
@@ -486,6 +487,58 @@ describe('complete private source analysis inputs', () => {
 });
 
 describe('bounded exact source analysis responses', () => {
+  it('locates unique verbatim provider quotes across chunks without repairing stored evidence', () => {
+    const source = paste('🌐Případ A😀Zürich', 'notes', 9);
+    const prepared = window(analysis([source.snapshot]), source.chunks, 1);
+    const previous = quote(prepared, 1, 9, prepared.unit.previousId!);
+    const current = quote(prepared, 0, 7);
+    const city = quote(prepared, 1, 7);
+    const misplaced = (citation: MaterialFocusCitation) => ({
+      ...citation,
+      codePointStart: 0,
+      codePointEnd: 1,
+      utf8ByteStart: 0,
+      utf8ByteEnd: 1,
+    });
+    const heading = {
+      title: 'Případ A😀Zürich',
+      citations: [misplaced(previous), misplaced(current)],
+    };
+    const output = result(prepared, [
+      focus(prepared, { citations: [misplaced(city)], heading, continuation: misplaced(previous) }),
+    ]);
+    output.headings = [heading];
+    const parsed = parseMaterialFocusChunk(prepared, JSON.stringify(output), {
+      completion: 'COMPLETE',
+      recoverUniqueQuotes: true,
+    });
+    expect(parsed.headings[0]?.citations).toEqual([previous, current]);
+    expect(parsed.focuses[0]?.heading).toEqual(parsed.headings[0]);
+    expect(parsed.focuses[0]?.continuation).toEqual(previous);
+    expect(parsed.focuses[0]?.citations).toEqual([city]);
+    expect(() => validateMaterialFocusCitation(prepared, misplaced(city))).toThrow('interval');
+    expect(() => parse(prepared, output)).toThrow();
+  });
+
+  it('requires exact supplied positions for ambiguous quotes and never changes source identity', () => {
+    const source = paste('aaa Zlín');
+    const prepared = window(analysis([source.snapshot]), source.chunks);
+    const receive = (citation: MaterialFocusCitation) =>
+      parseMaterialFocusChunk(
+        prepared,
+        JSON.stringify(result(prepared, [focus(prepared, { citations: [citation] })])),
+        { completion: 'COMPLETE', recoverUniqueQuotes: true }
+      );
+    const repeated = quote(prepared, 1, 3);
+    expect(receive(repeated).focuses[0]?.citations).toEqual([repeated]);
+    const city = quote(prepared, 4, 8);
+    expect(() => receive({ ...city, quote: 'aa' })).toThrow('exact source bytes');
+    expect(() => receive({ ...city, quote: 'Zlin' })).toThrow('exact source bytes');
+    expect(() => receive({ ...city, sourceId: 'other', codePointStart: 0 })).toThrow(
+      'another source'
+    );
+  });
+
   it('validates astral, RTL, BOM, NUL and decomposed Unicode with exact code-point and UTF-8 offsets', () => {
     const source = paste('\uFEFF😀 العربية é\0Passiv Präsens');
     const prepared = window(analysis([source.snapshot]), source.chunks);

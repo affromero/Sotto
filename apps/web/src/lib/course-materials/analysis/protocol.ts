@@ -427,9 +427,10 @@ export function validateMaterialFocusCitation(
 function validateHeading(
   prepared: PreparedMaterialFocusChunk,
   heading: MaterialFocusHeading,
-  primary: boolean
+  primary: boolean,
+  checkCitation: (citation: MaterialFocusCitation) => void
 ) {
-  for (const citation of heading.citations) validateMaterialFocusCitation(prepared, citation);
+  for (const citation of heading.citations) checkCitation(citation);
   for (let index = 1; index < heading.citations.length; index++) {
     const left = heading.citations[index - 1]!,
       right = heading.citations[index]!;
@@ -449,11 +450,26 @@ function validateHeading(
     throw new Error('An original heading must preserve its exact primary source text.');
 }
 
+// A provider can count UTF-16 units instead of code points. Never guess
+// between occurrences or look outside the source chunk the provider named.
+function locateUniqueQuote(prepared: PreparedMaterialFocusChunk, citation: MaterialFocusCitation) {
+  const chunk = prepared.window.find(({ unit }) => unit.id === citation.unitId);
+  if (!chunk) return;
+  const { text, unit } = chunk;
+  const index = text.indexOf(citation.quote);
+  if (index < 0 || text.indexOf(citation.quote, index + 1) >= 0) return;
+  const before = text.slice(0, index);
+  citation.codePointStart = unit.source.codePointStart + Array.from(before).length;
+  citation.codePointEnd = citation.codePointStart + Array.from(citation.quote).length;
+  citation.utf8ByteStart = unit.source.utf8ByteStart + Buffer.byteLength(before);
+  citation.utf8ByteEnd = citation.utf8ByteStart + Buffer.byteLength(citation.quote);
+}
+
 /** COMPLETE must come from a saved provider completion receipt, never an assumed default. */
 export function parseMaterialFocusChunk(
   prepared: PreparedMaterialFocusChunk,
   content: string,
-  options: { completion: 'COMPLETE' | 'TRUNCATED' | 'UNKNOWN' }
+  options: { completion: 'COMPLETE' | 'TRUNCATED' | 'UNKNOWN'; recoverUniqueQuotes?: boolean }
 ) {
   if (options.completion !== 'COMPLETE')
     throw new Error('Truncated or unknown output cannot complete source analysis.');
@@ -469,15 +485,19 @@ export function parseMaterialFocusChunk(
     result.coverage.codePointEnd !== prepared.unit.source.codePointEnd
   )
     throw new Error('A chunk result must account for the complete exact primary interval.');
-  for (const heading of result.headings) validateHeading(prepared, heading, true);
+  const checkCitation = (citation: MaterialFocusCitation) => {
+    if (options.recoverUniqueQuotes) locateUniqueQuote(prepared, citation);
+    validateMaterialFocusCitation(prepared, citation);
+  };
+  for (const heading of result.headings) validateHeading(prepared, heading, true, checkCitation);
   const nodes = new Map(prepared.analysis.catalog?.nodes.map((node) => [node.id, node]) ?? []);
   for (const focus of result.focuses) {
-    for (const citation of focus.citations) validateMaterialFocusCitation(prepared, citation);
+    for (const citation of focus.citations) checkCitation(citation);
     if (!focus.citations.some((citation) => citation.unitId === prepared.unit.id))
       throw new Error('Each focus requires actual primary source support.');
-    if (focus.heading) validateHeading(prepared, focus.heading, false);
+    if (focus.heading) validateHeading(prepared, focus.heading, false, checkCitation);
     if (focus.continuation) {
-      validateMaterialFocusCitation(prepared, focus.continuation);
+      checkCitation(focus.continuation);
       if (focus.continuation.unitId !== prepared.unit.previousId)
         throw new Error('A source class can continue only from the immediately preceding chunk.');
     }
