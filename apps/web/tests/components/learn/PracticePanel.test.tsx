@@ -166,6 +166,75 @@ describe('PracticePanel recent sessions', () => {
   });
 });
 
+describe('PracticePanel suggestions', () => {
+  it('lets learners choose a shorter plan and reread before starting any work', async () => {
+    render(<PracticePanel courseId="course-1" courseName="German" />);
+    await screen.findByText('Passed');
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        days: 2,
+        input: 1,
+        output: 0,
+        focus: 3,
+        passage: 'Der Zug kommt.',
+        targetLang: 'de',
+        steps: [
+          { kind: 'GRAMMAR', due: 3 },
+          { kind: 'WRITING', due: 0 },
+          { kind: 'READING', due: 0 },
+        ],
+      })
+    );
+    fireEvent.click(screen.getByText('Plan a short practice'));
+    expect(await screen.findByRole('button', { name: 'Start writing' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '1 activity' }));
+    expect(screen.queryByRole('button', { name: 'Start writing' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Read a familiar passage aloud'));
+    expect(screen.getByText('Der Zug kommt.')).toHaveAttribute('lang', 'de');
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+    fetchMock.mockResolvedValueOnce(jsonResponse(savedExercises('new-grammar')));
+    fireEvent.click(screen.getByRole('button', { name: 'Start grammar' }));
+    expect(await screen.findByText('Choose a greeting for Mia.')).toBeVisible();
+    const [url, options] = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(url).toBe('/api/v1/courses/course-1/practice');
+    expect(JSON.parse(options.body)).toMatchObject({ kind: 'GRAMMAR' });
+  });
+  it('does not offer a course plan in a limited materials scope', async () => {
+    render(<PracticePanel courseId="course-1" courseName="German" initialCourseNotesOnly />);
+    await screen.findByText('Passed');
+    expect(screen.queryByText('Plan a short practice')).not.toBeInTheDocument();
+  });
+  it('keeps the regular menu usable when planning is offline and lets the learner retry', async () => {
+    render(<PracticePanel courseId="course-1" courseName="German" />);
+    await screen.findByText('Passed');
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, 500));
+    const plan = screen.getByText('Plan a short practice');
+    fireEvent.click(plan);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reopen');
+    expect(screen.getByRole('button', { name: /Practice Grammar/ })).toBeEnabled();
+    fireEvent.click(plan);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        days: 0,
+        input: 0,
+        output: 0,
+        focus: 0,
+        passage: null,
+        targetLang: 'de',
+        steps: [
+          { kind: 'READING', due: 1 },
+          { kind: 'GRAMMAR', due: 0 },
+          { kind: 'WRITING', due: 0 },
+        ],
+      })
+    );
+    fireEvent.click(plan);
+    expect(await screen.findByText('1 due for review')).toBeVisible();
+    expect(screen.queryByText('Read a familiar passage aloud')).not.toBeInTheDocument();
+  });
+});
+
 describe('PracticePanel durable generation', () => {
   it('admits a focused lower-level selection once in StrictMode and returns from its saved result to the map', async () => {
     const selection = {

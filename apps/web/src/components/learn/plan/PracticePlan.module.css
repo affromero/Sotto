@@ -1,0 +1,118 @@
+.plan {
+  border-block: 1px solid var(--line);
+  color: var(--ink-soft);
+  font: 14px/1.5 var(--sans);
+  overflow-wrap: anywhere;
+}
+
+.plan summary {
+  padding-block: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plan summary::marker {
+  color: var(--accent);
+}
+
+.body {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0 10px;
+}
+
+.balance {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 5px;
+}
+
+.balance div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.balance dd {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.length {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.length span {
+  margin-right: 6px;
+}
+
+.plan button {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 5px 10px;
+  font: 600 13px var(--sans);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.plan button[aria-pressed='true'] {
+  color: var(--accent-fg);
+  background: var(--accent);
+}
+
+.plan button:hover {
+  border-color: var(--accent);
+}
+
+.steps {
+  margin-left: 1.25em;
+  color: var(--ink);
+}
+
+.steps li + li {
+  margin-top: 10px;
+}
+
+.steps button {
+  min-width: 132px;
+  margin-right: 10px;
+  color: var(--accent);
+}
+
+.steps span {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 600px) {
+  .balance {
+    flex-direction: row;
+  }
+
+  .steps span {
+    display: inline-block;
+    margin-top: 0;
+  }
+}
+
+.passage {
+  border-top: 1px solid var(--line);
+}
+
+.passage blockquote {
+  margin-top: 12px;
+  font: 19px/1.6 var(--serif);
+  color: var(--ink);
+  white-space: pre-line;
+}

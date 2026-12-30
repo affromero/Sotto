@@ -195,6 +195,11 @@ and clears its latch only after valid audio, without changing speech preferences
 | `/api/v1/classes/[classId]/worksheet`                                  | GET              | Yes   | Fetch or generate the worksheet PDF URL for a class                                                                                                                                                                                       |
 | `/api/v1/admin/*`                                                      | Various          | ADMIN | Admin endpoints (auto-models, model-pricing, queues, site-config, storage migration, voices, test-model)                                                                                                                                  |
 
+`GET /api/v1/courses/[courseId]/practice?view=plan` returns a private
+practice plan for the signed-in learner. The response includes session
+counts, up to three suggestions and an optional passage for rereading.
+It does not start a session or send content to providers.
+
 ## Route Groups
 
 `(dashboard)/` and `(admin)/` define layouts. Every admin page with server data calls `requireAdmin()` itself. Client pages use guarded APIs.

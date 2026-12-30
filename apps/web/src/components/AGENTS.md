@@ -70,6 +70,8 @@ old invitation commands and proofs retain their original session recovery.
   answered questions, conceal each unanswered question's feedback, and require
   every valid answer plus the exact section threshold before continuing. Keep
   each reading passage with the questions that supplied it.
+- `learn/plan/PracticePlan` opens from the course practice menu. It loads suggestions
+  on demand and uses the usual start actions only after a learner chooses one.
 - `PracticeRunner` groups full practice into native collapsible skill sections,
   keeps answer/draft state mounted, and shows one MC question at a time. Listening
   readiness appears in its summary; pending, failed, and playback-error states

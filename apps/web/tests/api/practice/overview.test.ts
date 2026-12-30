@@ -7,6 +7,7 @@ import { reviewFixture } from '../../lib/learning-map/adaptation/fixtures';
 
 const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(),
+  requirements: vi.fn(),
   admit: vi.fn(),
   resume: vi.fn(),
   submit: vi.fn(),
@@ -19,6 +20,10 @@ const mocks = vi.hoisted(() => ({
   states: vi.fn(),
 }));
 vi.mock('@/lib/api-keys', () => ({ authenticateRequest: mocks.authenticate }));
+vi.mock('@/lib/learning/skill-requirements', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/learning/skill-requirements')>()),
+  resolveSkillRequirements: mocks.requirements,
+}));
 vi.mock('@/lib/practice/preparation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/practice/preparation')>()),
   requestPracticePreparation: mocks.admit,
@@ -29,7 +34,7 @@ vi.mock('@/lib/practice-service', async (importOriginal) => ({
   submitPractice: mocks.submit,
 }));
 vi.mock('@/lib/prisma', () => ({
-  prismaUnfiltered: {},
+  prismaUnfiltered: { practiceSession: { findMany: mocks.sessions } },
   prisma: {
     course: { findFirst: mocks.course, findUnique: mocks.memoryCourse },
     learningLevelBinding: { findMany: mocks.bindings },
@@ -68,6 +73,43 @@ beforeEach(() => {
 });
 
 describe('Practice HTTP contract', () => {
+  it('keeps an optional plan private and checks oral access without starting practice', async () => {
+    const request = new NextRequest('http://localhost/api/v1/courses/c1/practice?view=plan');
+    mocks.course.mockResolvedValueOnce(null);
+    expect((await overviewGet(request, courseParams)).status).toBe(404);
+    mocks.course.mockResolvedValue({
+      id: 'c1',
+      currentLevel: 'A1',
+      nativeLang: 'en',
+      targetLang: 'es',
+      user: { timezone: 'UTC' },
+    });
+    mocks.requirements.mockResolvedValue({
+      skills: {
+        LISTENING: { state: 'EXEMPT_NO_PROVIDER' },
+        SPEAKING: { state: 'EXEMPT_NO_PROVIDER' },
+        GRAMMAR: { state: 'REQUIRED' },
+        READING: { state: 'REQUIRED' },
+        WRITING: { state: 'REQUIRED' },
+      },
+    });
+    mocks.vocab.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    mocks.grammar.mockResolvedValue(3);
+    mocks.sessions.mockResolvedValue([]);
+    const response = await overviewGet(request, courseParams);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toMatchObject({
+      days: 0,
+      passage: null,
+      steps: [
+        { kind: 'GRAMMAR', due: 3 },
+        { kind: 'READING', due: 0 },
+        { kind: 'WRITING', due: 0 },
+      ],
+    });
+    expect(mocks.admit).not.toHaveBeenCalled();
+  });
   it('passes the complete explicit lower-level selection to durable admission', async () => {
     const learningSelection = {
       catalogVersion: 1,
