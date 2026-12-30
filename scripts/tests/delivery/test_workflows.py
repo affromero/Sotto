@@ -433,18 +433,41 @@ class NativeResultBundleTests(unittest.TestCase):
 
 
 class DesktopArtifactTests(unittest.TestCase):
-    def test_release_retains_each_platform_manifest_and_website_copy(
-        self,
-    ) -> None:
+    def setUp(self) -> None:
         parsed = subprocess.run([
             'node', '-e',
             ("process.stdout.write(JSON.stringify(require('yaml').parse("
              "require('node:fs').readFileSync(process.argv[1], 'utf8'))))"),
             str(WORKFLOWS / 'desktop-release.yml'),
         ], cwd=ROOT, text=True, capture_output=True, check=True)
-        jobs = json.loads(parsed.stdout)['jobs']
-        normalize = next(step for step in jobs['build']['steps']
-                         if step.get('name') == 'Normalize desktop artifacts')
+        self.jobs = json.loads(parsed.stdout)['jobs']
+        steps = self.jobs['build']['steps']
+        self.normalize = next(
+            step['run'] for step in steps
+            if step.get('name') == 'Normalize desktop artifacts'
+        )
+        self.upload = next(step['run'] for step in steps
+                           if step.get('name') == 'Upload installers to R2')
+
+    def stage_installers(
+        self, workspace: Path, platform: str,
+    ) -> subprocess.CompletedProcess[str]:
+        command = self.normalize.replace(
+            '${{ matrix.slug }}', platform).replace(
+            '${{ needs.prepare.outputs.release_version }}', 'v0.2.0'
+        ).replace('${{ needs.prepare.outputs.short_sha }}', SHA[:8])
+        return subprocess.run(
+            ['bash', '-e', '-o', 'pipefail', '-c', command],
+            cwd=workspace, env={
+                **os.environ, 'RUNNER_TEMP': str(workspace / 'runner temp'),
+                'RELEASE_SHA': SHA,
+            }, text=True, capture_output=True, check=False,
+        )
+
+    def test_release_retains_each_platform_manifest_and_website_copy(
+        self,
+    ) -> None:
+        jobs = self.jobs
         upload = next(step for step in jobs['build']['steps']
                       if step.get('uses', '').startswith(
                           'actions/upload-artifact@'))
@@ -465,6 +488,10 @@ class DesktopArtifactTests(unittest.TestCase):
                 'Original Linux package.deb': b'linux deb',
             },
         }
+        folders = {'.AppImage': 'appimage', '.deb': 'deb',
+                   '.msi': 'msi', '.exe': 'nsis', '.dmg': 'dmg'}
+        primary_data = {'mac': b'mac installer', 'windows': b'windows msi',
+                        'linux': b'linux appimage'}
         github_names = {
             'mac': {'Original Mac installer.dmg':
                     'Original.Mac.installer.dmg'},
@@ -489,34 +516,55 @@ class DesktopArtifactTests(unittest.TestCase):
                     'apps/desktop/src-tauri/target/release/bundle'
                 )
                 bundle.mkdir(parents=True)
+                raw = {}
                 for filename, data in installers.items():
-                    (bundle / filename).write_bytes(data)
+                    path = Path(folders[Path(filename).suffix]) / filename
+                    raw[path] = data
+                    (bundle / path.parent).mkdir(exist_ok=True)
+                    (bundle / path).write_bytes(data)
+                if platform == 'linux':
+                    tools = bundle / 'appimage/tools'
+                    tools.mkdir()
+                    (tools / 'linuxdeploy.AppImage').write_bytes(b'helper')
+                    (tools / 'plugin.AppImage').write_bytes(b'plugin')
                 runner_temp = workspace / 'runner temp'
                 replacements = {
                     '${{ matrix.slug }}': platform,
                     '${{ needs.prepare.outputs.release_version }}': 'v0.2.0',
-                    '${{ needs.prepare.outputs.short_sha }}': SHA[:8],
                     '${{ runner.temp }}': str(runner_temp),
                 }
-                command = normalize['run']
                 upload_path = upload['with']['path']
                 artifact_name = upload['with']['name']
                 for expression, value in replacements.items():
-                    command = command.replace(expression, value)
                     upload_path = upload_path.replace(expression, value)
                     artifact_name = artifact_name.replace(expression, value)
-                result = subprocess.run(
-                    ['bash', '-e', '-o', 'pipefail', '-c', command],
-                    cwd=workspace, env={
-                        **os.environ, 'RUNNER_TEMP': str(runner_temp),
-                        'RELEASE_SHA': SHA,
-                    }, text=True, capture_output=True, check=False,
-                )
+                result = self.stage_installers(workspace, platform)
                 self.assertEqual(result.returncode, 0,
                                  result.stdout + result.stderr)
-                website = runner_temp / (
-                    'sotto-desktop-downloads/download/desktop'
+                # Capture the recursive uploads at the CLI boundary.
+                subprocess.run(
+                    ['bash', '-e', '-c', textwrap.dedent("""\
+                        aws() {
+                            test "$1 $2" = "s3 cp"
+                            local output="$RUNNER_TEMP/uploads/${4#s3://test/}"
+                            mkdir -p "$output"
+                            cp -R "$3/." "$output"
+                        }
+                    """) + self.upload.replace('${{ matrix.slug }}', platform)],
+                    cwd=workspace, check=True, env={
+                        'PATH': os.environ['PATH'],
+                        'RUNNER_TEMP': str(runner_temp),
+                        'R2_BUCKET': 'test', 'R2_ENDPOINT': 'https://r2.invalid',
+                        'R2_ACCESS_KEY_ID': 'test', 'R2_SECRET_ACCESS_KEY': 'test',
+                    },
                 )
+                uploads = runner_temp / 'uploads/download'
+                originals = uploads / platform
+                self.assertEqual({
+                    path.relative_to(originals): path.read_bytes()
+                    for path in originals.rglob('*') if path.is_file()
+                }, raw)
+                website = uploads / 'desktop'
                 version = website / 'v0.2.0' / platform
                 expected_files = {
                     path.name: path.read_bytes() for path in version.iterdir()
@@ -528,6 +576,10 @@ class DesktopArtifactTests(unittest.TestCase):
                     }, expected_files)
                 website_manifest = json.loads(expected_files['manifest.json'])
                 self.assertEqual(website_manifest['platform'], platform)
+                primary = website_manifest['primary']['filename']
+                self.assertEqual(expected_files[primary], primary_data[platform])
+                self.assertEqual(set(expected_files),
+                                 {*installers, primary, 'manifest.json'})
                 self.assertEqual(set(expected_files), {'manifest.json'} | {
                     item['filename'] for item in website_manifest['files']
                 })
@@ -558,7 +610,8 @@ class DesktopArtifactTests(unittest.TestCase):
             for manifest in manifests:
                 self.assertEqual(manifest['version'], 'v0.2.0')
                 self.assertEqual(manifest['commit']['sha'], SHA)
-                self.assertIn(manifest['primary']['filename'], published)
+                self.assertEqual(published[manifest['primary']['filename']],
+                                 primary_data[manifest['platform']])
                 originals = payloads[manifest['platform']]
                 for filename, data in originals.items():
                     expected_name = github_names[
@@ -571,16 +624,20 @@ class DesktopArtifactTests(unittest.TestCase):
                     self.assertEqual(item['size'], len(data))
                     self.assertIn(data, originals.values())
 
+    def test_linux_tools_alone_are_not_installers(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / (
+                'apps/desktop/src-tauri/target/release/bundle/appimage/tools'
+            )
+            tools.mkdir(parents=True)
+            (tools / 'linuxdeploy.AppImage').write_bytes(b'helper')
+            result = self.stage_installers(root, 'linux')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('No installer artifacts', result.stderr)
+            self.assertEqual(list(root.rglob('manifest.json')), [])
+
     def test_colliding_github_names_stop_before_upload_staging(self) -> None:
-        parsed = subprocess.run([
-            'node', '-e',
-            ("process.stdout.write(JSON.stringify(require('yaml').parse("
-             "require('node:fs').readFileSync(process.argv[1], 'utf8'))))"),
-            str(WORKFLOWS / 'desktop-release.yml'),
-        ], cwd=ROOT, text=True, capture_output=True, check=True)
-        steps = json.loads(parsed.stdout)['jobs']['build']['steps']
-        normalize = next(step for step in steps
-                         if step.get('name') == 'Normalize desktop artifacts')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bundle = root / 'apps/desktop/src-tauri/target/release/bundle'
@@ -588,17 +645,7 @@ class DesktopArtifactTests(unittest.TestCase):
             (bundle / 'Collision name.dmg').write_bytes(b'first installer')
             (bundle / 'Collision.name.dmg').write_bytes(b'second installer')
             runner_temp = root / 'runner temp'
-            command = normalize['run'].replace(
-                '${{ matrix.slug }}', 'mac').replace(
-                '${{ needs.prepare.outputs.release_version }}', 'v0.2.0'
-            ).replace('${{ needs.prepare.outputs.short_sha }}', SHA[:8])
-            result = subprocess.run(
-                ['bash', '-e', '-o', 'pipefail', '-c', command],
-                cwd=root, env={
-                    **os.environ, 'RUNNER_TEMP': str(runner_temp),
-                    'RELEASE_SHA': SHA,
-                }, text=True, capture_output=True, check=False,
-            )
+            result = self.stage_installers(root, 'mac')
             self.assertNotEqual(result.returncode, 0)
             staged = runner_temp / 'sotto-desktop-downloads/github/mac'
             self.assertEqual(list(staged.iterdir()), [])
