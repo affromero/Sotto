@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { z } from 'zod';
+import packageInfo from '../package.json' with { type: 'json' };
 import { SottoClient } from '../src/client.js';
 import { createServer } from '../src/server.js';
 
@@ -41,6 +42,7 @@ test('filters episodes and pages course vocabulary through the MCP protocol', as
     await server.close();
   });
   await Promise.all([client.connect(requester), server.connect(responder)]);
+  assert.equal(client.getServerVersion()?.version, packageInfo.version);
   const textResponse = z.object({ content: z.array(z.object({ text: z.string() })).min(1) });
   const call = async (name: string, args: Record<string, unknown>) =>
     textResponse.parse(await client.callTool({ name, arguments: args })).content[0]!.text;

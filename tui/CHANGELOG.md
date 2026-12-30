@@ -1,5 +1,16 @@
 # TUI changelog
 
+## [0.4.0] - 2026-12-30
+
+Use the terminal with a Sotto 0.4.0 server to study material you have already saved.
+
+### Course notes
+
+- Press `o` on the course screen to turn **Course notes only** on or off. The screen shows the active scope. Start a refresher class from your notes without advancing the curriculum. ([#499](https://github.com/affromero/Sotto/pull/499), closes [#498](https://github.com/affromero/Sotto/issues/498))
+- The same selection applies to skill practice and vocabulary. You can review vocabulary from your notes even when no regular reviews are due. ([#499](https://github.com/affromero/Sotto/pull/499))
+
+Run `sotto --version` to confirm 0.4.0. Linux requires ALSA.
+
 ## [0.3.0] - 2026-12-09
 
 First tagged binary release of the `sotto` terminal client (`sotto-tui`), aligned with Sotto `v0.3.0` and its current OpenAPI contract.
