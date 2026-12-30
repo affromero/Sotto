@@ -17,6 +17,7 @@
         "scripts/**/*.{ts,mjs}!",
         "public/**/*.js!",
         "src/workers/index.ts!",
+        "src/workers/health/check.ts!",
         "src/lib/course-materials/extraction/runtime/pdf-child.ts!",
         "prisma/seed*.ts!",
         "tests/**/*.{ts,tsx}",

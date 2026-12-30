@@ -56,6 +56,15 @@ keeps its source tables during the candidate health check. Finalization removes
 those tables only after health succeeds. Any preparation or finalization error
 rolls back its database transaction and stops the update.
 
+Run `docker compose ps workers` from `~/.sotto` to check the local worker.
+Compose sets `SOTTO_WORKER_HEALTHCHECK=1` inside that container. The check asks
+the worker process to ping Redis and verify the consumers selected by its queue
+filters. A maintenance-only worker can be healthy. A filter that selects no
+work is unhealthy. The probe uses a local Linux socket and opens no TCP port.
+If the worker stays unhealthy, check the queue filters and run
+`docker compose logs --tail 100 workers redis`. Docker reports the failure
+without restarting a running container.
+
 | Problem                                               | Action                                                                                                                             |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Docker is installed but unavailable                   | Start Docker Desktop or the Docker daemon. Confirm `docker info` works as your user.                                               |

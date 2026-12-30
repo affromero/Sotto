@@ -3,7 +3,9 @@ import { prismaUnfiltered as prisma } from '@/lib/prisma';
 import { startSottoJobReconciliation } from '@/lib/sidedoor/jobs/core/job-reconciliation';
 import { sottoJobFailureCode } from '@/lib/sidedoor/jobs/core/job-contracts';
 import { logger } from '@/lib/logger';
-import { closeRedis } from '@/lib/redis';
+import { closeRedis, getSharedQueueRedisClient } from '@/lib/redis';
+import { workerReady } from './health/readiness';
+import { serveWorkerHealth } from './health/socket';
 import { processContentExtraction } from '@/workers/content-extraction.worker';
 import { processClassPreparation } from '@/workers/classes/class-preparation.worker';
 import { runQueuedAssessmentWriting } from '@/lib/learning/classes/writing/assessment-writing-run';
@@ -194,9 +196,11 @@ function scheduleRecurring(label: string, delay: () => number, operation: () => 
   void run();
 }
 
-if (WORKER_PROFILE === 'all' || WORKER_PROFILE === 'light') {
+const schedulesMaintenance = WORKER_PROFILE === 'all' || WORKER_PROFILE === 'light';
+const playMaintenance = schedulesMaintenance && shouldRun('play-maintenance');
+if (schedulesMaintenance) {
   const day = 24 * 60 * 60 * 1000;
-  if (shouldRun('play-maintenance'))
+  if (playMaintenance)
     scheduleRecurring(
       'Play admission expiry',
       () => 60_000,
@@ -265,11 +269,17 @@ const uploadMaintenance = shouldRun('material-finalization')
     })
   : Promise.resolve();
 
+const health =
+  process.env.SOTTO_WORKER_HEALTHCHECK === '1'
+    ? serveWorkerHealth(() => workerReady(workers, playMaintenance, getSharedQueueRedisClient()))
+    : undefined;
+
 // Graceful shutdown
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  health?.close();
   for (const timer of recurringTimers) clearTimeout(timer);
   uploadMaintenanceController.abort();
   logger.info('Shutting down workers...');
