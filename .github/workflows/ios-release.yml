@@ -36,7 +36,7 @@ jobs:
       github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner &&
       inputs.revision == github.sha
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       RELEASE_VERSION: ${{ inputs.version }}
