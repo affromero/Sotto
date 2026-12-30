@@ -116,6 +116,7 @@ jobs:
           SHORT_SHA="${{ needs.prepare.outputs.short_sha }}"
           BUNDLE_DIR="apps/desktop/src-tauri/target/release/bundle"
           ARTIFACT_ROOT="$RUNNER_TEMP/sotto-desktop-downloads"
+          ORIGINAL_DIR="$ARTIFACT_ROOT/original"
           VERSION_DIR="$ARTIFACT_ROOT/download/desktop/$RELEASE_VERSION/${{ matrix.slug }}"
           SHA_DIR="$ARTIFACT_ROOT/download/desktop/$SHORT_SHA/${{ matrix.slug }}"
           LATEST_DIR="$ARTIFACT_ROOT/download/desktop/latest/${{ matrix.slug }}"
@@ -131,7 +132,10 @@ jobs:
               while IFS= read -r file; do files+=("$file"); done < <(find "$BUNDLE_DIR" -type f \( -name '*.msi' -o -name '*.exe' \) | sort)
               ;;
             linux)
-              while IFS= read -r file; do files+=("$file"); done < <(find "$BUNDLE_DIR" -type f \( -name '*.AppImage' -o -name '*.deb' \) | sort)
+              # Tauri also stores packaging tools under appimage/tools/.
+              for file in "$BUNDLE_DIR"/appimage/*.AppImage "$BUNDLE_DIR"/deb/*.deb; do
+                if [[ -f "$file" && ! -L "$file" ]]; then files+=("$file"); fi
+              done
               ;;
           esac
 
@@ -187,6 +191,10 @@ jobs:
           esac
 
           for file in "${files[@]}"; do
+            # Preserve the original R2 paths using the same installer selection.
+            relative="${file#"$BUNDLE_DIR"/}"
+            mkdir -p "$ORIGINAL_DIR/$(dirname "$relative")"
+            cp "$file" "$ORIGINAL_DIR/$relative"
             cp "$file" "$VERSION_DIR/$(basename "$file")"
           done
           cp "$primary" "$VERSION_DIR/$fixed_name"
@@ -277,11 +285,8 @@ jobs:
             exit 0
           fi
 
-          BUNDLE_DIR="apps/desktop/src-tauri/target/release/bundle"
-          aws s3 cp "$BUNDLE_DIR" "s3://$R2_BUCKET/download/${{ matrix.slug }}/" \
-            --recursive --endpoint-url "$R2_ENDPOINT" \
-            --exclude "*" --include "*.dmg" --include "*.msi" --include "*.exe" \
-            --include "*.AppImage" --include "*.deb"
+          aws s3 cp "$RUNNER_TEMP/sotto-desktop-downloads/original" "s3://$R2_BUCKET/download/${{ matrix.slug }}/" \
+            --recursive --endpoint-url "$R2_ENDPOINT"
           aws s3 cp "$RUNNER_TEMP/sotto-desktop-downloads/download/desktop" "s3://$R2_BUCKET/download/desktop/" \
             --recursive --endpoint-url "$R2_ENDPOINT"
 
