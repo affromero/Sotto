@@ -61,8 +61,42 @@ def check_revision(sha: str) -> None:
         print(f"Verified {job} in run {run['id']}")
 
 
+def check_device_sdk(name: object) -> None:
+    sdk = re.fullmatch(r'iphoneos([0-9]+)\.[0-9]+(?:\.[0-9]+)?', str(name))
+    if sdk is None or int(sdk[1]) < 27:
+        raise SystemExit(f'Expected the iOS 27 device SDK or later, got {name!r}')
+
+
+def archive_app(archive: Path) -> None:
+    subprocess.run(['xcodebuild', '-version'], check=True)
+    sdk = subprocess.check_output(
+        ['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'], text=True
+    ).strip()
+    check_device_sdk(f'iphoneos{sdk}')
+    subprocess.run(
+        [
+            'xcodebuild', '-quiet', 'archive',
+            '-project', 'apps/ios/Sotto.xcodeproj',
+            '-scheme', 'Sotto',
+            '-configuration', 'Release',
+            '-destination', 'generic/platform=iOS',
+            '-archivePath', str(archive),
+            'CODE_SIGNING_ALLOWED=NO',
+        ],
+        check=True,
+    )
+    app = archive / 'Products/Applications/Sotto.app'
+    info = plistlib.loads((app / 'Info.plist').read_bytes())
+    check_device_sdk(info.get('DTSDKName'))
+    print(
+        f"Release archive built with {info['DTSDKName']}, "
+        f"minimum iOS {info['MinimumOSVersion']}"
+    )
+
+
 def check_app(app: Path, version: str, build: str) -> None:
     info = plistlib.loads((app / 'Info.plist').read_bytes())
+    check_device_sdk(info.get('DTSDKName'))
     if (info['CFBundleIdentifier'], info['CFBundleShortVersionString'],
             info['CFBundleVersion']) != (BUNDLE, version, build):
         raise SystemExit('Wrong app identifier, marketing version or build')
@@ -360,6 +394,8 @@ def distribute(directory: Path, archive: Path, upload: bool) -> None:
 if __name__ == '__main__':
     if sys.argv[1:] == ['check']:
         check_revision(os.environ['GITHUB_SHA'])
+    elif sys.argv[1:] == ['archive']:
+        archive_app(Path(os.environ['RUNNER_TEMP']) / 'Sotto.xcarchive')
     elif sys.argv[1:] == ['distribute']:
         os.umask(0o077)
         root = Path(os.environ['RUNNER_TEMP'])
@@ -370,4 +406,4 @@ if __name__ == '__main__':
         finally:
             shutil.rmtree(work)
     else:
-        raise SystemExit('Expected check or distribute')
+        raise SystemExit('Expected check, archive or distribute')

@@ -44,7 +44,10 @@ try {
         path === '.github/workflows/desktop-release.yml' ||
         path === 'scripts/ci/test-desktop-appimage.sh' ||
         path === 'apps/web/public/brand/sotto-mark.svg';
-      ios ||= path.startsWith('apps/ios/');
+      ios ||=
+        path.startsWith('apps/ios/') ||
+        path === '.github/workflows/ios-release.yml' ||
+        path === 'scripts/ci/ios_release.py';
       android ||=
         path.startsWith('apps/android/') ||
         path.startsWith('e2e/android/') ||

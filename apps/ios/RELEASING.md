@@ -6,6 +6,13 @@ Confirm the build number is still unused in App Store Connect. The source
 checks and both iPhone and iPad tests must pass at that SHA. If a workflow
 skipped its tests, dispatch **CI** or **Release surfaces** on the same commit.
 
+Both workflows for iOS use GitHub's `xcode-27` runner. **Release surfaces**
+builds an unsigned Release archive and runs the iPhone and iPad tests without
+signing credentials. Check the archive log for the device SDK and minimum
+iOS version. The app supports iOS 18 and later. **iOS App Store build** checks
+that the archive and exported IPA use the iOS 27 device SDK or later before
+sending the build to Apple.
+
 ## Choose a signing method
 
 Restrict the `ios-app-store` GitHub environment to the `main` branch. Both

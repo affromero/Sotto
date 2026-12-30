@@ -9,6 +9,8 @@ on:
     paths:
       - 'apps/desktop/**'
       - 'apps/ios/**'
+      - '.github/workflows/ios-release.yml'
+      - 'scripts/ci/ios_release.py'
       - 'apps/android/**'
       - 'e2e/android/**'
       - 'e2e/native/**'
@@ -30,6 +32,8 @@ on:
     paths:
       - 'apps/desktop/**'
       - 'apps/ios/**'
+      - '.github/workflows/ios-release.yml'
+      - 'scripts/ci/ios_release.py'
       - 'apps/android/**'
       - 'e2e/android/**'
       - 'e2e/native/**'
@@ -246,9 +250,11 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - name: Check the unsigned iOS Release archive
+        run: python3 scripts/ci/ios_release.py archive
       - name: Select available iPhone and iPad simulators
         run: |
           xcrun simctl list runtimes

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import glob
 import fnmatch
+import glob
 import json
 import os
 import subprocess
@@ -12,6 +12,7 @@ import tempfile
 import textwrap
 import unittest
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -213,20 +214,31 @@ class WorkflowScopeTests(unittest.TestCase):
         })
 
 
-class AndroidWorkflowTests(unittest.TestCase):
-    def setUp(self) -> None:
-        parsed = subprocess.run([
-            'node', '-e',
-            ("process.stdout.write(JSON.stringify(require('yaml').parse("
-             "require('node:fs').readFileSync(process.argv[1], 'utf8'))))"),
-            str(WORKFLOWS / 'release-surfaces-ci.yml'),
-        ], cwd=ROOT, text=True, capture_output=True, check=True)
-        self.workflow = json.loads(parsed.stdout)
+def workflow_json(workflow: str) -> str:
+    return subprocess.check_output([
+        'node', '-e',
+        ("process.stdout.write(JSON.stringify(require('yaml').parse("
+         "require('node:fs').readFileSync(process.argv[1], 'utf8'))))"),
+        str(WORKFLOWS / workflow),
+    ], cwd=ROOT, text=True)
 
-    def test_shared_inputs_and_android_recovery_trigger_native_workflow(self) -> None:
+
+class NativeWorkflowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.workflow = json.loads(workflow_json('release-surfaces-ci.yml'))
+
+    def test_ios_tests_and_distribution_use_the_xcode_27_runner(self) -> None:
+        release = json.loads(workflow_json('ios-release.yml'))
+        for workflow, job in ((self.workflow, 'ios'), (release, 'distribute')):
+            with self.subTest(job=job):
+                self.assertEqual(workflow['jobs'][job]['runs-on'], 'xcode-27')
+
+    def test_mobile_build_inputs_trigger_native_workflow(self) -> None:
         for event in ('push', 'pull_request'):
             patterns = self.workflow['on'][event]['paths']
             for path in ('apps/android/app/MainActivity.kt',
+                         '.github/workflows/ios-release.yml',
+                         'scripts/ci/ios_release.py',
                          'e2e/android/process.mjs',
                          'scripts/ci/android-results.py',
                          'e2e/native/run.mjs', 'e2e/run.mjs', 'e2e/provider.mjs',
@@ -324,7 +336,7 @@ class AndroidToolSelectionTests(unittest.TestCase):
                 'release-surfaces-ci.yml',
                 'Select pinned Android tools for emulator creation',
             ),
-        ], env=self.environment, text=True, capture_output=True)
+        ], env=self.environment, text=True, capture_output=True, check=False)
 
     def test_runner_latest_path_selects_pinned_devices_and_preserves_old_tools(self) -> None:
         self.manager('pixel_9 pixel_tablet')
@@ -361,13 +373,8 @@ class NativeResultBundleTests(unittest.TestCase):
     def test_ios_runs_both_destinations_serially_and_preserves_failures(
         self,
     ) -> None:
-        parsed = subprocess.run([
-            'node', '-e',
-            ("process.stdout.write(JSON.stringify(require('yaml').parse("
-             "require('node:fs').readFileSync(process.argv[1], 'utf8'))))"),
-            str(WORKFLOWS / 'release-surfaces-ci.yml'),
-        ], cwd=ROOT, text=True, capture_output=True, check=True)
-        steps = json.loads(parsed.stdout)['jobs']['ios']['steps']
+        workflow = json.loads(workflow_json('release-surfaces-ci.yml'))
+        steps = workflow['jobs']['ios']['steps']
         test = next(step for step in steps
                     if step.get('name') == 'Run app tests on iPhone and iPad')
         upload = next(
@@ -434,13 +441,7 @@ class NativeResultBundleTests(unittest.TestCase):
 
 class DesktopArtifactTests(unittest.TestCase):
     def setUp(self) -> None:
-        parsed = subprocess.run([
-            'node', '-e',
-            ("process.stdout.write(JSON.stringify(require('yaml').parse("
-             "require('node:fs').readFileSync(process.argv[1], 'utf8'))))"),
-            str(WORKFLOWS / 'desktop-release.yml'),
-        ], cwd=ROOT, text=True, capture_output=True, check=True)
-        self.jobs = json.loads(parsed.stdout)['jobs']
+        self.jobs = json.loads(workflow_json('desktop-release.yml'))['jobs']
         steps = self.jobs['build']['steps']
         self.normalize = next(
             step['run'] for step in steps
@@ -612,8 +613,8 @@ class DesktopArtifactTests(unittest.TestCase):
                 self.assertEqual(manifest['commit']['sha'], SHA)
                 self.assertEqual(published[manifest['primary']['filename']],
                                  primary_data[manifest['platform']])
-                originals = payloads[manifest['platform']]
-                for filename, data in originals.items():
+                installers = payloads[manifest['platform']]
+                for filename, data in installers.items():
                     expected_name = github_names[
                         manifest['platform']][filename]
                     self.assertEqual(published[expected_name], data)
@@ -622,7 +623,7 @@ class DesktopArtifactTests(unittest.TestCase):
                     data = published[item['filename']]
                     self.assertEqual(item['href'], item['filename'])
                     self.assertEqual(item['size'], len(data))
-                    self.assertIn(data, originals.values())
+                    self.assertIn(data, installers.values())
 
     def test_linux_tools_alone_are_not_installers(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -711,7 +712,7 @@ class ReleaseAdmissionTests(unittest.TestCase):
                     (self.root / 'output').read_text(), 'run_id=123\n')
 
     def test_failed_or_untrusted_source_runs_are_rejected(self) -> None:
-        changes = [
+        changes: list[dict[str, object]] = [
             {'head_sha': 'b' * 40},
             {'head_branch': 'feature'},
             {'head_repository': {'full_name': 'contributor/Sotto'}},
@@ -742,7 +743,7 @@ class ReleaseAdmissionTests(unittest.TestCase):
         self.assertEqual((self.root / 'output').read_text(), 'run_id=123\n')
 
     def check_artifact(
-        self, record: dict[str, object],
+        self, record: Mapping[str, object],
     ) -> subprocess.CompletedProcess[str]:
         (self.root / 'delivery/verified/source-validation.json').write_text(
             json.dumps(record))
