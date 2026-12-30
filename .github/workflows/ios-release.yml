@@ -1,0 +1,78 @@
+name: iOS App Store build
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full tested main commit
+        required: true
+        type: string
+      version:
+        description: Marketing version
+        required: true
+        type: string
+      build:
+        description: Build number
+        required: true
+        type: string
+      upload:
+        description: Upload the validated build to App Store Connect
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-app-store
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    if: >-
+      github.repository == 'affromero/Sotto' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      inputs.revision == github.sha
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_BUILD: ${{ inputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require source and iPhone and iPad checks at this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/ci/ios_release.py check
+      - name: Archive the universal app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          test "${sdk%%.*}" -ge 26
+          archive="$RUNNER_TEMP/Sotto.xcarchive"
+          xcodebuild -quiet archive -project apps/ios/Sotto.xcodeproj -scheme Sotto \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$archive" CODE_SIGNING_ALLOWED=NO
+          # Carry the app's associated domains into automatic distribution signing.
+          codesign --force --sign - --entitlements apps/ios/Sotto.entitlements \
+            "$archive/Products/Applications/Sotto.app"
+      - name: Sign, check the exported IPA and validate with Apple
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          UPLOAD: ${{ inputs.upload }}
+        run: python3 scripts/ci/ios_release.py distribute
+      - name: Remove the archive and signing files
+        if: always()
+        run: rm -rf "${RUNNER_TEMP:?}/Sotto.xcarchive" "$RUNNER_TEMP/Sotto-distribution"
