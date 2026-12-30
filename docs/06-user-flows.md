@@ -553,6 +553,14 @@ sequenceDiagram
 
 Use `/learn/practice` for ungated sessions.
 
+Open **Plan a short practice** to pick one, two or three activities.
+Sotto puts due reviews first and suggests skills based on your last seven
+active days of single-skill practice in this course. The counts show
+completed sessions. Pronunciation drills count toward language form, and
+open-ended speaking counts toward expression. A short reading you answered
+perfectly may also be available to read aloud for fluency. Rereading is
+ungraded and leaves your review schedule alone.
+
 1. Select the course.
 2. Choose vocab, grammar, reading, listening, speaking, writing, or full catch-up.
 3. Complete the session.

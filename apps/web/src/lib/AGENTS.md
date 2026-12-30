@@ -377,6 +377,12 @@ captured authority and request journals across class, practice, and writing work
 receipt; `writing-submission.ts` binds it to the latest prompt and learner text.
 Unknown provider or cleanup outcomes remain fenced rather than replaying paid work.
 
+`practice/plan/history.ts` counts completed single-skill sessions across the
+last seven active days in the learner's timezone. `practice/plan/steps.ts`
+prioritizes due reviews, then suggests less practiced skills. Rereading
+uses a short passage from a perfect reading at or below the course level
+and leaves grades, memory and the activity history unchanged.
+
 `practice/material.ts` validates preserved FULL material before completion.
 `practice/preparation-state.ts` and `preparation.ts` admit durable queued generation,
 visible status, cancellation, and explicit recovery. `practice/submission.ts` seals

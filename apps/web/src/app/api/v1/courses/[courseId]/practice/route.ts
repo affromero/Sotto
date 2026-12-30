@@ -1,13 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sottoRequestExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
-import { startPracticeRequestSchema } from '@sotto/shared';
+import { requiredLearningSkills, startPracticeRequestSchema } from '@sotto/shared';
+import { resolveTimezone } from '@/lib/activity/heatmap';
+import { resolveSkillRequirements } from '@/lib/learning/skill-requirements';
+import { readPracticeHistory } from '@/lib/practice/plan/history';
+import {
+  planSteps,
+  practiceBalance,
+  type PracticePlan,
+  type PlanKind,
+} from '@/lib/practice/plan/steps';
 import { LearningMapError } from '@/lib/learning-map/read';
 import { MaterialAnalysisConflict } from '@/lib/course-materials/analysis/inventory';
 import { learningMapJson } from '@/lib/learning-map/http';
 import { accessOperation } from '@/lib/sidedoor/access/core/http';
 import { RequestBodyTooLargeError } from 'thesidedoor-core/runtime/request';
 import { authenticateRequest } from '@/lib/api-keys';
-import { prisma } from '@/lib/prisma';
+import { prisma, prismaUnfiltered } from '@/lib/prisma';
 import { readCourseObjectiveMemory } from '@/lib/learning-map/objective-memory';
 import { objectiveReviewCounts } from '@/lib/learning-map/adaptation/review';
 import { errorResponse } from '@/lib/api-response';
@@ -86,9 +95,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (!authed) return errorResponse('Unauthorized', 401);
     const { courseId } = await params;
 
+    const planning = request.nextUrl.searchParams.get('view') === 'plan';
     const course = await prisma.course.findFirst({
       where: { id: courseId, userId: authed.userId },
-      select: { id: true, currentLevel: true, targetLang: true },
+      select: {
+        id: true,
+        currentLevel: true,
+        targetLang: true,
+        nativeLang: true,
+        user: planning ? { select: { timezone: true } } : false,
+      },
     });
     if (!course) return errorResponse('Course not found', 404);
 
@@ -116,23 +132,61 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         },
       }),
       prisma.learnerVocab.count({ where: { courseId } }),
-      prisma.practiceSession.findMany({
-        where: { courseId },
-        orderBy: { startedAt: 'desc' },
-        take: 10,
-        select: {
-          id: true,
-          courseId: true,
-          kind: true,
-          vocabularyStudy: true,
-          practiceLevel: true,
-          status: true,
-          score: true,
-          startedAt: true,
-          completedAt: true,
-        },
-      }),
+      planning
+        ? []
+        : prisma.practiceSession.findMany({
+            where: { courseId },
+            orderBy: { startedAt: 'desc' },
+            take: 10,
+            select: {
+              id: true,
+              courseId: true,
+              kind: true,
+              vocabularyStudy: true,
+              practiceLevel: true,
+              status: true,
+              score: true,
+              startedAt: true,
+              completedAt: true,
+            },
+          }),
     ]);
+
+    if (planning) {
+      const requirements = await resolveSkillRequirements(sottoRequestExecution(request, authed), {
+        scope: 'FULL',
+        nativeLang: course.nativeLang,
+        targetLang: course.targetLang,
+        level: course.currentLevel,
+      });
+      const skills: PlanKind[] = requiredLearningSkills(requirements);
+      if (totalVocab > 0) skills.push('VOCAB');
+      const history = await readPracticeHistory(
+        prismaUnfiltered,
+        {
+          courseId,
+          userId: authed.userId,
+          timeZone: resolveTimezone(course.user?.timezone),
+          level: course.currentLevel,
+        },
+        now
+      );
+      const due = {
+        ...objectiveDue.bySkill,
+        GRAMMAR: grammarDue + (objectiveDue.bySkill.GRAMMAR ?? 0),
+        VOCAB: vocabDue,
+      };
+      return NextResponse.json(
+        {
+          ...practiceBalance(history),
+          days: history.days,
+          steps: planSteps(history, due, skills),
+          passage: history.passage,
+          targetLang: course.targetLang,
+        } satisfies PracticePlan,
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
 
     return NextResponse.json({
       due: { vocab: vocabDue, grammar: grammarDue, ...objectiveDue },

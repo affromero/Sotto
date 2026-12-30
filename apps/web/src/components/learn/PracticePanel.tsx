@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SottoSpinner } from '@/components/ui/SottoSpinner';
 import { PracticeRunner, type PracticeStart } from './PracticeRunner';
+import { PracticePlan } from './plan/PracticePlan';
 import styles from './PracticePanel.module.css';
 import type { PracticePreparing, LearningSkill } from '@sotto/shared';
 import {
@@ -516,6 +517,10 @@ export function PracticePanel({
         <p className={styles.error} role="alert">
           {error}
         </p>
+      )}
+
+      {phase === 'overview' && canToggleScope && !courseNotesOnly && (
+        <PracticePlan courseId={courseId} start={(kind) => void startKind(kind)} />
       )}
 
       <ul className={styles.kindList} role="list">
