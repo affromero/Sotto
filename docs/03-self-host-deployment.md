@@ -1,6 +1,6 @@
 # Self-Host Deployment Guide
 
-**Date:** 2026-10-16
+**Date:** 2026-12-30
 
 **Summary:** Install Sotto on your computer with Docker, or deploy it to a VPS with explicit settings and private storage.
 
@@ -50,11 +50,36 @@ a finished build. Failed downloads and pulls preserve your configuration.
 update. Database migrations are forward-only; image rollback does not restore the
 database. Keep the backup created before an update.
 
+### Check local images after an update
+
+Run `sotto-host images` to see which public web and worker images are on disk.
+The command reads the local Docker inventory and the installer’s release pins.
+It leaves images, containers, build caches and volumes untouched.
+
+| Reference   | What it means                                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------------------------- |
+| `current`   | The installed configuration pins this image.                                                                   |
+| `rollback`  | The updater recorded this release for `sotto-host rollback`.                                                   |
+| `saved`     | The configuration in `previous/.env` references this release.                                                  |
+| `container` | A running or stopped container uses this image or a derivative.                                                |
+| `other`     | None of these references matched. Check other installations and custom Compose files before removing anything. |
+
+Rows with the same image ID share the same references. Docker counts shared
+layers in each image’s size, so adding the sizes can overstate the space you
+could recover. Use `docker system df -v` to check shared and unique sizes.
+After an update, confirm `sotto-host status` reports the expected release
+and keep the rollback images available. The installer pulls published images
+and needs no local build cache.
+
+### Sidedoor conversion
+
 The Sidedoor conversion prepares canonical provider, model, storage, learner,
 and encrypted credential state before switching releases. The active release
 keeps its source tables during the candidate health check. Finalization removes
 those tables only after health succeeds. Any preparation or finalization error
 rolls back its database transaction and stops the update.
+
+### Troubleshoot a local installation
 
 Run `docker compose ps workers` from `~/.sotto` to check the local worker.
 Compose sets `SOTTO_WORKER_HEALTHCHECK=1` inside that container. The check asks

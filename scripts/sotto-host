@@ -16,6 +16,7 @@ SOTTO_REF="${SOTTO_REF:-main}"
 RAW_BASE="${SOTTO_RAW_BASE:-https://raw.githubusercontent.com/${SOTTO_REPOSITORY}/${SOTTO_REF}}"
 API_BASE="${SOTTO_API_BASE:-https://api.github.com/repos/${SOTTO_REPOSITORY}}"
 STAGING_DIR=""
+INSTALL_LOCK_DIR=""
 cleanup() {
   [ -z "${INSTALL_LOCK_DIR:-}" ] || rmdir "$INSTALL_LOCK_DIR"
   [ -z "$STAGING_DIR" ] || rm -rf "$STAGING_DIR"
@@ -55,6 +56,9 @@ sotto-host — manage a self-hosted Sotto
 
   sotto-host status
       Show the pinned image tag, what the stack reports, and its health.
+
+  sotto-host images
+      List local Sotto release images, saved pins and container references.
 
   sotto-host access list
       List profiles to find the first Admin's principal ID.
@@ -401,6 +405,80 @@ running_version() {
   printf '%s' "$response" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | cut -c1-8
 }
 
+# Read installer pins without sourcing secrets or accepting expressions.
+image_pin() {
+  local raw
+  raw=$(strict_env_assignment "$1" "$2") || return 1
+  [ "$raw" != absent ] || return 0
+  raw=${raw#present:}
+  case "$raw" in \"*\"|\'*\') raw=${raw:1:${#raw}-2} ;; esac
+  [[ -z "$raw" || "$raw" == latest || "$raw" =~ ^[a-f0-9]{8}$ ]] || return 1
+  printf '%s' "$raw"
+}
+
+cmd_images() {
+  require_install
+  [ "$#" -eq 0 ] || fail "Usage: sotto-host images"
+  [ ! -e "$SOTTO_DIR/.operation-lock" ] || fail "Wait for the current Sotto operation to finish."
+  local current previous saved='' rows service tag id size pins containers line report=''
+  local inspected=' ' referenced=' '
+  current=$(image_pin "$SOTTO_DIR/.env" SOTTO_IMAGE_TAG) || fail "Cannot read the current image pin."
+  previous=$(image_pin "$SOTTO_DIR/.env" SOTTO_PREVIOUS_IMAGE_TAG) || fail "Cannot read the rollback pin."
+  if [ -d "$SOTTO_DIR/previous" ]; then
+    saved=$(image_pin "$SOTTO_DIR/previous/.env" SOTTO_IMAGE_TAG) || fail "Cannot read the saved image pin."
+    saved=${saved:-latest}
+  fi
+
+  # Tags may alias the same image. Collect all pins by the full ID before
+  # displaying any rows, even when the alias appears first.
+  rows=$(docker image ls --no-trunc \
+    --filter 'reference=ghcr.io/affromero/sotto-web:*' \
+    --filter 'reference=ghcr.io/affromero/sotto-workers:*' \
+    --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.Size}}' 2>/dev/null |
+    awk -F'|' -v current="${current:-latest}" -v rollback="$previous" -v saved="$saved" '
+      $1 !~ /^ghcr[.]io\/affromero\/sotto-(web|workers)$/ { next }
+      $2 != "latest" && (length($2) != 8 || $2 ~ /[^a-f0-9]/) { next }
+      NF != 4 || length($3) != 71 || $3 !~ /^sha256:[a-f0-9]+$/ ||
+        $4 !~ /^[0-9]+([.][0-9]+)? *[kKMGTPE]?i?B$/ { exit 1 }
+      {
+        sub(/^ghcr[.]io\/affromero\/sotto-/, "", $1)
+        item[++n] = $1 "|" $2 "|" $3 "|" $4
+        id[n] = $3
+        if ("t" $2 == "t" current) pinned[$3] = 1
+        if ("t" $2 == "t" rollback) prior[$3] = 1
+        if ("t" $2 == "t" saved) backup[$3] = 1
+      }
+      END {
+        for (i = 1; i <= n; i++) {
+          key = id[i]
+          print item[i] "|" (pinned[key] ? "current " : "") (prior[key] ? "rollback " : "") (backup[key] ? "saved " : "")
+        }
+      }
+    ') || fail "Cannot inspect the local Sotto images. Check Docker and retry."
+  if [ -z "$rows" ]; then
+    echo "No local Sotto release images found."
+    return
+  fi
+  # The ancestor filter also protects derived images and stopped containers.
+  while IFS='|' read -r service tag id size pins; do
+    if [[ "$inspected" != *" $id "* ]]; then
+      containers=$(docker container ls --all --quiet --filter "ancestor=$id" 2>/dev/null) ||
+        fail "Cannot inspect container references. Check Docker and retry."
+      inspected+="$id "
+      [ -z "$containers" ] || referenced+="$id "
+    fi
+    if [[ "$referenced" == *" $id "* ]]; then pins+="container "; fi
+    pins=${pins% }
+    printf -v line '%-9s %-10s %-14s %-10s %s' "$service" "$tag" "${id:7:12}" "$size" "${pins:-other}"
+    report+="$line"$'\n'
+  done <<< "$rows"
+  [ ! -e "$SOTTO_DIR/.operation-lock" ] || fail "A Sotto operation started. Retry after it finishes."
+  printf 'Current %s    Rollback %s    Saved %s\n\n' "${current:-latest}" "${previous:-none}" "${saved:-none}"
+  printf '%-9s %-10s %-14s %-10s %s\n' SERVICE TAG IMAGE SIZE REFERENCES
+  printf '%s' "$report"
+  echo "Other installations or Compose overrides may still need these images."
+}
+
 cmd_status() {
   require_install
   echo "install:  ${SOTTO_DIR}"
@@ -672,6 +750,10 @@ BACKUP=1
 TO_REF=""
 command=${1:-help}
 shift || true
+if [ "$command" = images ]; then
+  cmd_images "$@"
+  exit
+fi
 if [ "$command" = access ]; then
   cmd_access "$@"
   exit
