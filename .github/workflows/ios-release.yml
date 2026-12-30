@@ -15,6 +15,12 @@ on:
         description: Build number
         required: true
         type: string
+      signing:
+        description: Choose cloud signing or the supplied App Store identity
+        type: choice
+        options: [automatic, manual]
+        default: automatic
+        required: true
       upload:
         description: Upload the validated build to App Store Connect
         type: boolean
@@ -37,6 +43,7 @@ jobs:
       github.triggering_actor == github.repository_owner &&
       inputs.revision == github.sha
     runs-on: macos-latest
+    environment: ios-app-store
     timeout-minutes: 40
     env:
       RELEASE_VERSION: ${{ inputs.version }}
@@ -63,7 +70,7 @@ jobs:
           xcodebuild -quiet archive -project apps/ios/Sotto.xcodeproj -scheme Sotto \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$archive" CODE_SIGNING_ALLOWED=NO
-          # Carry the app's associated domains into automatic distribution signing.
+          # Carry the app's associated domains into distribution signing.
           codesign --force --sign - --entitlements apps/ios/Sotto.entitlements \
             "$archive/Products/Applications/Sotto.app"
       - name: Sign, check the exported IPA and validate with Apple
@@ -71,6 +78,10 @@ jobs:
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          IOS_SIGNING: ${{ inputs.signing }}
+          SOTTO_IOS_P12_BASE64: ${{ inputs.signing == 'manual' && secrets.SOTTO_IOS_P12_BASE64 || '' }}
+          SOTTO_IOS_P12_PASSWORD: ${{ inputs.signing == 'manual' && secrets.SOTTO_IOS_P12_PASSWORD || '' }}
+          SOTTO_IOS_PROFILE_BASE64: ${{ inputs.signing == 'manual' && secrets.SOTTO_IOS_PROFILE_BASE64 || '' }}
           UPLOAD: ${{ inputs.upload }}
         run: python3 scripts/ci/ios_release.py distribute
       - name: Remove the archive and signing files
