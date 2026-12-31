@@ -4391,6 +4391,9 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "hasStudyWords": {
+                "type": "boolean"
+              },
               "unseen": {
                 "type": "integer",
                 "minimum": 0,

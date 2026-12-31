@@ -9,7 +9,9 @@ const boundary = vi.hoisted(() => ({
   activity: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({ auth: boundary.auth }));
-vi.mock('@/lib/prisma', () => ({ prisma: { course: { findMany: boundary.courses } } }));
+vi.mock('@/lib/prisma', () => ({
+  prisma: { course: { findMany: boundary.courses }, $queryRaw: async () => [] },
+}));
 vi.mock('@/lib/practice/series', () => ({ readPracticeSeries: boundary.series }));
 vi.mock('@/lib/activity/heatmap', () => ({ getActivityData: boundary.activity }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -135,7 +137,7 @@ it('keeps the active class, due count and numbered practice scoped to each cours
   expect(screen.getByRole('link', { name: 'German' })).toBeVisible();
 });
 
-it('invites learners to study without marking fresh imports as due', async () => {
+it('invites learners to study without marking incomplete words or fresh imports as due', async () => {
   boundary.courses.mockResolvedValue([{ ...spanish, _count: { vocab: 0 } }]);
   render(await LearnPage());
   await screen.findByText('No class is being prepared.');

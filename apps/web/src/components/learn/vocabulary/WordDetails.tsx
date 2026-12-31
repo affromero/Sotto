@@ -14,20 +14,27 @@ export function formatReviewDate(value: string) {
   });
 }
 
-export function WordDetails({
+export type MeaningWord = Pick<DictionaryWord, 'id' | 'lemma' | 'translation' | 'acceptedMeanings'>;
+
+export function canStudy(word: MeaningWord) {
+  return Boolean(word.lemma.trim() && word.translation.trim());
+}
+
+type MeaningProps = {
+  base: string;
+  profileId: string;
+  onSaved: () => void;
+};
+
+export function MeaningEditor({
   word,
   base,
   profileId,
   onSaved,
-}: {
-  word: DictionaryWord;
-  base: string;
-  profileId: string;
-  onSaved: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [meaning, setMeaning] = useState('');
-  const [aliases, setAliases] = useState('');
+  onCancel,
+}: MeaningProps & { word: MeaningWord; onCancel: () => void }) {
+  const [meaning, setMeaning] = useState(word.translation.trim());
+  const [aliases, setAliases] = useState(word.acceptedMeanings.join('\n'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -45,7 +52,7 @@ export function WordDetails({
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json', 'x-sotto-expected-profile-id': profileId },
         body: JSON.stringify({
-          translation: meaning,
+          translation: meaning.trim(),
           acceptedMeanings: aliases
             .split('\n')
             .map((line) => line.trim())
@@ -55,7 +62,6 @@ export function WordDetails({
       const data = await response.json();
       if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(data.error ?? 'Meaning could not be saved.');
-      setEditing(false);
       onSaved();
     } catch (cause) {
       if (!controller.signal.aborted)
@@ -65,6 +71,60 @@ export function WordDetails({
     }
   }
 
+  return (
+    <section className={styles.editor} aria-label={`Edit ${word.lemma}`}>
+      <p>
+        These meanings apply to future recall checks. Existing sessions keep their original answers.
+      </p>
+      <label>
+        Primary meaning
+        <input
+          value={meaning}
+          onChange={(event) => setMeaning(event.target.value)}
+          maxLength={2000}
+          disabled={busy}
+        />
+      </label>
+      <label>
+        Other accepted meanings, one per line
+        <textarea
+          value={aliases}
+          onChange={(event) => setAliases(event.target.value)}
+          rows={3}
+          disabled={busy}
+        />
+      </label>
+      <div className={styles.actions}>
+        <button
+          className={styles.primary}
+          onClick={() => void saveMeaning()}
+          disabled={busy || !meaning.trim()}
+        >
+          {busy ? 'Saving…' : 'Save meanings'}
+        </button>
+        <button className={styles.textButton} onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function WordDetails({
+  word,
+  base,
+  profileId,
+  onSaved,
+  editingAbove,
+}: MeaningProps & { word: DictionaryWord; editingAbove: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const editLabel = word.translation.trim() ? 'Edit meanings' : 'Add meaning';
+  const endpoint = `${base}/${encodeURIComponent(word.id)}`;
   return (
     <div className={styles.details}>
       {word.partOfSpeech && <p>{word.partOfSpeech}</p>}
@@ -77,66 +137,40 @@ export function WordDetails({
           {formatReviewDate(word.lastReviewed)}
         </p>
       )}
-      {word.dueAt && <p>Next review {formatReviewDate(word.dueAt)}</p>}
-      <div className={styles.actions}>
-        <LocalPronunciation profileId={profileId} endpoint={`${endpoint}/audio`} />
-        {!editing && (
-          <button
-            className={styles.textButton}
-            aria-label={`Edit meanings for ${word.lemma}`}
-            onClick={() => {
-              setEditing(true);
-              setMeaning(word.translation);
-              setAliases(word.acceptedMeanings.join('\n'));
-              setError('');
-            }}
-          >
-            Edit meanings
-          </button>
-        )}
-      </div>
-      {editing && (
-        <section className={styles.editor} aria-label={`Edit ${word.lemma}`}>
-          <p>
-            These meanings apply to future recall checks. Existing sessions keep their original
-            answers.
-          </p>
-          <label>
-            Primary meaning
-            <input
-              value={meaning}
-              onChange={(event) => setMeaning(event.target.value)}
-              maxLength={2000}
-              disabled={busy}
-            />
-          </label>
-          <label>
-            Other accepted meanings, one per line
-            <textarea
-              value={aliases}
-              onChange={(event) => setAliases(event.target.value)}
-              rows={3}
-              disabled={busy}
-            />
-          </label>
-          <div className={styles.actions}>
-            <button
-              className={styles.primary}
-              onClick={() => void saveMeaning()}
-              disabled={busy || !meaning.trim()}
-            >
-              {busy ? 'Saving…' : 'Save meanings'}
-            </button>
-            <button className={styles.textButton} onClick={() => setEditing(false)} disabled={busy}>
-              Cancel
-            </button>
-          </div>
-          {error && (
-            <p role="alert" className={styles.error}>
-              {error}
-            </p>
+      {word.dueAt && canStudy(word) && <p>Next review {formatReviewDate(word.dueAt)}</p>}
+      {word.lemma.trim() ? (
+        <div className={styles.actions}>
+          <LocalPronunciation profileId={profileId} endpoint={`${endpoint}/audio`} />
+          {editingAbove ? (
+            <a className={styles.textButton} href="#add-meaning">
+              Add meaning
+            </a>
+          ) : (
+            !editing && (
+              <button
+                className={styles.textButton}
+                aria-label={`${editLabel} for ${word.lemma}`}
+                onClick={() => setEditing(true)}
+              >
+                {editLabel}
+              </button>
+            )
           )}
-        </section>
+        </div>
+      ) : (
+        <p>This entry has no word to practice.</p>
+      )}
+      {editing && (
+        <MeaningEditor
+          word={word}
+          base={base}
+          profileId={profileId}
+          onSaved={() => {
+            setEditing(false);
+            onSaved();
+          }}
+          onCancel={() => setEditing(false)}
+        />
       )}
       {word.sourceCount > 0 && (
         <details className={styles.sources}>

@@ -9,7 +9,6 @@ import {
   dictionaryResponseSchema,
   vocabularyStudyRequestSchema,
   vocabularyStudySessionSchema,
-  type DictionaryWord,
   type VocabularyStudyMode,
   type VocabularyStudySession,
   type VocabularySupport,
@@ -17,7 +16,13 @@ import {
 import { recommendedVocabularyMode } from '@/lib/vocabulary/study-state';
 import { STUDY_MODES, VocabularyStudyRunner } from './VocabularyStudyRunner';
 import { VocabularySupportSettings } from './VocabularySupportSettings';
-import { WordDetails, formatReviewDate } from './WordDetails';
+import {
+  MeaningEditor,
+  WordDetails,
+  canStudy,
+  formatReviewDate,
+  type MeaningWord,
+} from './WordDetails';
 import { VocabularyImports } from './VocabularyImports';
 import { VocabularyRefill } from './VocabularyRefill';
 import styles from './VocabularyStudio.module.css';
@@ -32,7 +37,7 @@ type StudioProps = Scope & {
   support: VocabularySupport | null;
   sessionId?: string;
   initialCourseNotesOnly?: boolean;
-  initialWord?: Pick<DictionaryWord, 'id' | 'lemma'>;
+  initialWord?: MeaningWord;
 };
 
 const STATES = {
@@ -102,7 +107,7 @@ function CourseVocabulary(props: StudioProps) {
   const [support, setSupport] = useState(props.support);
   const [choices, setChoices] = useState<Choices>(() => ({
     mode: recommendedVocabularyMode(props.support),
-    selected: props.initialWord ? [props.initialWord.id] : [],
+    selected: props.initialWord && canStudy(props.initialWord) ? [props.initialWord.id] : [],
   }));
   const [route, setRoute] = useState({ sessionId, initialCourseNotesOnly });
   const [active, setActive] = useState<string | VocabularyStudySession | undefined>(sessionId);
@@ -292,8 +297,12 @@ function VocabularyHome({
   const [state, setState] = useState('all');
   const [page, setPage] = useState(1);
   const [courseNotesOnly, setCourseNotesOnly] = useState(initialCourseNotesOnly);
+  const [linkedWord, setLinkedWord] = useState(
+    initialWord && !canStudy(initialWord) ? initialWord : undefined
+  );
   const { mode } = choices;
-  const selected = courseNotesOnly ? [] : choices.selected;
+  const counts = dictionary?.counts;
+  const selected = courseNotesOnly || counts?.hasStudyWords === false ? [] : choices.selected;
   const preferred = recommendedVocabularyMode(support);
   const [customOpen, setCustomOpen] = useState(
     initialCourseNotesOnly || selected.length > 0 || mode !== preferred
@@ -306,13 +315,11 @@ function VocabularyHome({
   const reload = useCallback(() => setRefresh((value) => value + 1), []);
   const base = `/api/v1/courses/${encodeURIComponent(courseId)}/vocabulary`;
   const filtered = Boolean(search || state !== 'all');
-  const counts = dictionary?.counts;
   const total = counts?.total;
   const importing = dictionary?.materials.some((material) =>
     ['PENDING', 'ACTIVE'].includes(material.status)
   );
   const locked = pending !== null;
-  const scoped = courseNotesOnly || selected.length > 0;
   const resumeSessionId =
     dictionary?.notesOnly === courseNotesOnly ? dictionary.resumeSessionId : undefined;
 
@@ -406,7 +413,17 @@ function VocabularyHome({
   const due = counts?.due ?? 0;
   const reviewSize = Math.min(due, 8);
   const delayed = counts?.delayedRecall;
-  const empty = total === 0 && !scoped;
+  const empty = total === 0 && !selected.length;
+  const needsMeanings = !empty && counts?.hasStudyWords === false;
+  const addingMeaning = courseNotesOnly ? undefined : linkedWord;
+  const onlyWord = needsMeanings && total === 1 ? dictionary?.words[0] : undefined;
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const defineButton = useRef<HTMLButtonElement>(null);
+  const showingEditor = Boolean(addingMeaning && dictionary);
+  useEffect(() => {
+    if (showingEditor) editorHeading.current?.focus();
+  }, [showingEditor]);
+  const showSelectionHelp = !selected.length && dictionary?.words.some(canStudy);
   const selectedWord = initialWord && selected.length === 1 && selected[0] === initialWord.id;
 
   return (
@@ -446,6 +463,41 @@ function VocabularyHome({
       {!dictionary && !loadError && <p role="status">Loading your dictionary…</p>}
       {(dictionary || courseNotesOnly) && (
         <section className={styles.practice} aria-label="Vocabulary practice">
+          {addingMeaning && (
+            <div className={styles.overview} id="add-meaning" tabIndex={-1}>
+              <div>
+                {addingMeaning.lemma.trim() ? (
+                  <>
+                    <h2 ref={editorHeading} tabIndex={-1}>
+                      Add a meaning for <bdi>{addingMeaning.lemma}</bdi>
+                    </h2>
+                    <MeaningEditor
+                      word={addingMeaning}
+                      base={base}
+                      profileId={profileId}
+                      onCancel={() => {
+                        setLinkedWord(undefined);
+                        requestAnimationFrame(() =>
+                          (defineButton.current ?? heading.current)?.focus()
+                        );
+                      }}
+                      onSaved={() => {
+                        setLinkedWord(undefined);
+                        if (initialWord?.id === addingMeaning.id) {
+                          onChoicesChange({ mode, selected: [addingMeaning.id] });
+                          setCustomOpen(true);
+                        }
+                        reload();
+                        heading.current?.focus();
+                      }}
+                    />
+                  </>
+                ) : (
+                  <p>This entry has no word to practice.</p>
+                )}
+              </div>
+            </div>
+          )}
           {resumeSessionId && !locked && !selectedWord && (
             <Link
               href={vocabularyHref(courseId, resumeSessionId, courseNotesOnly)}
@@ -469,17 +521,40 @@ function VocabularyHome({
               </button>
             </div>
           ) : (
-            !courseNotesOnly && (
+            !courseNotesOnly &&
+            !addingMeaning && (
               <div className={styles.overview}>
                 <div>
-                  {empty ? (
+                  {empty || needsMeanings ? (
                     <>
-                      <h2>{importing ? 'Adding your words' : 'Your first words'}</h2>
+                      <h2>
+                        {importing
+                          ? 'Adding your words'
+                          : needsMeanings
+                            ? 'Add a meaning to start'
+                            : 'Your first words'}
+                      </h2>
                       {importing ? (
                         <p>We’re looking for vocabulary in your course materials.</p>
                       ) : (
                         <>
-                          <p>Start a set here or add words from your course materials.</p>
+                          {onlyWord?.lemma.trim() ? (
+                            <div className={styles.actions}>
+                              <button
+                                className={styles.secondary}
+                                ref={defineButton}
+                                onClick={() => setLinkedWord(onlyWord)}
+                              >
+                                Define <bdi>{onlyWord.lemma}</bdi>
+                              </button>
+                            </div>
+                          ) : (
+                            <p>
+                              {needsMeanings
+                                ? 'Choose a word in your dictionary below, or prepare a new set.'
+                                : 'Start a set here or add words from your course materials.'}
+                            </p>
+                          )}
                           <VocabularyRefill
                             courseId={courseId}
                             profileId={profileId}
@@ -590,24 +665,29 @@ function VocabularyHome({
                 disabled={locked}
                 onChange={(event) => {
                   setCourseNotesOnly(event.target.checked);
+                  setLinkedWord(undefined);
                   onChoicesChange({ mode, selected: [] });
                 }}
               />
               Course notes only
             </label>
             <p>
-              {courseNotesOnly
-                ? 'Practice a set from your saved course notes and uploaded materials.'
-                : selected.length
-                  ? `Practice only the ${selected.length} ${selected.length === 1 ? 'word' : 'words'} you checked.`
-                  : mode === 'FLASHCARDS'
-                    ? `Swipe through new words first. ${SWIPE_NOTICE}`
-                    : 'Practice a mix of due and new words, or check individual words below.'}
+              {empty || needsMeanings
+                ? courseNotesOnly
+                  ? 'Practice needs a word from your course notes with a meaning.'
+                  : 'Practice needs a word and its meaning.'
+                : courseNotesOnly
+                  ? 'Practice a set from your saved course notes and uploaded materials.'
+                  : selected.length
+                    ? `Practice only the ${selected.length} ${selected.length === 1 ? 'word' : 'words'} you checked.`
+                    : mode === 'FLASHCARDS'
+                      ? `Swipe through new words first. ${SWIPE_NOTICE}`
+                      : 'Practice a mix of due and new words, or check individual words below.'}
             </p>
             {!selected.length && (
               <button
                 className={styles.primary}
-                disabled={locked || empty}
+                disabled={locked || empty || needsMeanings || !dictionary}
                 onClick={() => void begin(custom)}
               >
                 {courseNotesOnly ? 'Practice course notes' : 'Start practice'}
@@ -678,7 +758,7 @@ function VocabularyHome({
                 <ChevronDown size={16} aria-hidden="true" />
               </label>
             </div>
-            {dictionary.words.length > 0 && !selected.length && (
+            {showSelectionHelp && (
               <p id="word-selection-help" className={styles.scopeNotice}>
                 {courseNotesOnly
                   ? 'Select words to switch from course notes to a custom set.'
@@ -737,20 +817,25 @@ function VocabularyHome({
             ) : (
               <ul
                 className={styles.words}
-                aria-describedby={selected.length ? undefined : 'word-selection-help'}
+                aria-describedby={showSelectionHelp ? 'word-selection-help' : undefined}
               >
                 {dictionary.words.map((word) => (
                   <li key={word.id} className={styles.row}>
                     <label className={styles.check}>
                       <input
                         type="checkbox"
-                        aria-label={`Select ${word.lemma}`}
+                        aria-label={`Select ${word.lemma.trim() || 'entry without a word'}`}
                         checked={selected.includes(word.id)}
-                        disabled={locked || (!selected.includes(word.id) && selected.length >= 24)}
+                        disabled={
+                          locked ||
+                          !canStudy(word) ||
+                          (!selected.includes(word.id) && selected.length >= 24)
+                        }
                         onChange={(event) => {
                           const checked = event.target.checked;
                           if (checked) {
                             setCourseNotesOnly(false);
+                            setLinkedWord(undefined);
                             setCustomOpen(true);
                           }
                           onChoicesChange({
@@ -765,15 +850,25 @@ function VocabularyHome({
                     <details className={styles.word}>
                       <summary>
                         <span className={styles.entry}>
-                          <strong>{word.lemma}</strong>
-                          <span>{word.translation}</span>
+                          <strong>{word.lemma.trim() || 'Word missing'}</strong>
+                          <span>
+                            {word.translation.trim() || (word.lemma.trim() && 'Meaning needed')}
+                          </span>
                         </span>
-                        <span className={styles.wordState} data-state={word.state}>
-                          {STATE_LABELS[word.state]}
-                        </span>
+                        {canStudy(word) && (
+                          <span className={styles.wordState} data-state={word.state}>
+                            {STATE_LABELS[word.state]}
+                          </span>
+                        )}
                         <ChevronDown size={18} aria-hidden="true" />
                       </summary>
-                      <WordDetails word={word} base={base} profileId={profileId} onSaved={reload} />
+                      <WordDetails
+                        word={word}
+                        base={base}
+                        profileId={profileId}
+                        editingAbove={addingMeaning?.id === word.id}
+                        onSaved={reload}
+                      />
                     </details>
                     {word.id === selected.at(-1) && (
                       <a href="#selection" className={styles.selectionLink}>

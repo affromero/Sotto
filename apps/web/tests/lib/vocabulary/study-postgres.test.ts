@@ -195,6 +195,7 @@ suite('owned dictionary study against PostgreSQL', () => {
   it('distinguishes imported, studied, and assessed vocabulary in the dictionary', async () => {
     const imported = await readDictionary(courseId, userId, {});
     expect(imported.counts).toEqual({
+      hasStudyWords: true,
       unseen: 2,
       due: 0,
       strong: 0,
@@ -396,6 +397,46 @@ suite('owned dictionary study against PostgreSQL', () => {
     expect(shown).toEqual(Array.from({ length: 24 }, (_, index) => before[index % 11]!.lemma));
     expect(await read()).toEqual(before);
     expect(await db.learnerReviewEvent.count({ where: { courseId } })).toBe(0);
+  });
+
+  it('keeps words awaiting a meaning editable without offering impossible practice', async () => {
+    const db = instance.database;
+    await db.learnerVocab.updateMany({ where: { courseId }, data: { translation: '' } });
+    await db.learnerVocab.update({
+      where: { id: wordId },
+      data: { translation: ' \u00a0\u3000', lastReviewed: new Date(0), dueAt: new Date(1) },
+    });
+    const incomplete = await readDictionary(courseId, userId, {});
+    expect(incomplete.words.map((word) => word.lemma)).toEqual(['Bahnhof', 'Fahrkarte']);
+    expect(incomplete.counts).toMatchObject({ total: 2, hasStudyWords: false, unseen: 0, due: 0 });
+    expect((await readDictionary(courseId, userId, { state: 'due' })).total).toBe(0);
+    expect((await readDictionary(courseId, userId, { state: 'unseen' })).total).toBe(0);
+    await expect(start()).rejects.toThrow('Add a dictionary meaning');
+    await db.learnerVocab.update({ where: { id: wordId }, data: { translation: 'station' } });
+    const filtered = await readDictionary(courseId, userId, { search: 'unmatched' });
+    expect(filtered.total).toBe(0);
+    expect(filtered.counts).toMatchObject({ total: 2, hasStudyWords: true, due: 1, unseen: 0 });
+    const due = await startVocabularyStudy(courseId, execution(), {
+      requestId: randomUUID(),
+      focus: 'DUE',
+      mode: 'MEANING_RECALL',
+    });
+    expect(due.cards.map((card) => card.prompt)).toEqual(['Bahnhof']);
+  });
+
+  it('builds a mixed exercise past incomplete saved targets before ranking the words', async () => {
+    await instance.database.learnerVocab.createMany({
+      data: Array.from({ length: 16 }, (_, index) => ({
+        courseId,
+        lemma: `A ${index}`,
+        translation: index % 2 ? '' : '   ',
+        createdAt: new Date(0),
+      })),
+    });
+    const dictionary = await readDictionary(courseId, userId, {});
+    expect(dictionary.counts).toMatchObject({ total: 18, hasStudyWords: true, unseen: 2 });
+    const study = await startVocabularyStudy(courseId, execution(), { requestId: randomUUID() });
+    expect(study.cards.map((card) => card.prompt).sort()).toEqual(['Bahnhof', 'Fahrkarte']);
   });
 
   it('swipes fresh words past a weak frontier and saves the last rating and receipt atomically', async () => {

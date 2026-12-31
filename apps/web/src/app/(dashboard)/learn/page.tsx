@@ -13,7 +13,7 @@ import {
 import { auth } from '@/lib/auth';
 import { cefrRank } from '@/lib/cefr-levels';
 import { prisma } from '@/lib/prisma';
-import { dueVocabularyWhere } from '@/lib/learning/vocabulary/study-queue';
+import { dueVocabularyWhere, studyWordFilter } from '@/lib/learning/vocabulary/study-queue';
 import { ActivityHeatmap } from '@/components/learn/activity/ActivityHeatmap';
 import { getActivityData } from '@/lib/activity/heatmap';
 import { readPracticeSeries } from '@/lib/practice/series';
@@ -56,6 +56,44 @@ function CourseIllustration() {
   );
 }
 
+async function readCourses(userId: string) {
+  const now = new Date();
+  const eligible = await studyWordFilter(prisma, { userId, dueBy: now });
+  return prisma.course.findMany({
+    where: { userId },
+    select: {
+      id: true,
+      nativeLang: true,
+      targetLang: true,
+      currentLevel: true,
+      placementSource: true,
+      activeClassId: true,
+      pedagogy: true,
+      vocabularySupport: true,
+      _count: { select: { vocab: { where: { ...eligible, ...dueVocabularyWhere(now) } } } },
+      curriculum: { select: { title: true } },
+      classes: {
+        orderBy: [{ createdAt: 'desc' }],
+        select: {
+          id: true,
+          order: true,
+          status: true,
+          attempt: true,
+          courseNotesOnly: true,
+          sourceTitle: true,
+          createdAt: true,
+          submittedAt: true,
+          passedAt: true,
+          failedAt: true,
+          lesson: { select: { title: true, level: true } },
+          submission: { select: { overallScore: true, passed: true, submittedAt: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
 export default async function LearnPage() {
   const session = await auth();
   const userId = session?.user?.id;
@@ -64,39 +102,7 @@ export default async function LearnPage() {
   const [activity, series, courses] = await Promise.all([
     getActivityData(userId),
     readPracticeSeries(prisma, userId),
-    prisma.course.findMany({
-      where: { userId },
-      select: {
-        id: true,
-        nativeLang: true,
-        targetLang: true,
-        currentLevel: true,
-        placementSource: true,
-        activeClassId: true,
-        pedagogy: true,
-        vocabularySupport: true,
-        _count: { select: { vocab: { where: dueVocabularyWhere(new Date()) } } },
-        curriculum: { select: { title: true } },
-        classes: {
-          orderBy: [{ createdAt: 'desc' }],
-          select: {
-            id: true,
-            order: true,
-            status: true,
-            attempt: true,
-            courseNotesOnly: true,
-            sourceTitle: true,
-            createdAt: true,
-            submittedAt: true,
-            passedAt: true,
-            failedAt: true,
-            lesson: { select: { title: true, level: true } },
-            submission: { select: { overallScore: true, passed: true, submittedAt: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    }),
+    readCourses(userId),
   ]);
   const primaryNativeLang = courses[0]?.nativeLang ?? 'en';
   const existingTargets = new Set(

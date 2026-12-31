@@ -1,7 +1,7 @@
 import { dictionaryQuerySchema, dictionaryWordSchema } from '@sotto/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '../prisma';
-import { dueVocabularyWhere } from '../learning/vocabulary/study-queue';
+import { dueVocabularyWhere, studyWordFilter } from '../learning/vocabulary/study-queue';
 import { reviewSnapshotSchema } from '../learning/review/events';
 import {
   introducedVocabularyWhere,
@@ -57,6 +57,9 @@ export async function readDictionary(courseId: string, userId: string, input: un
       reconcileVocabularyIndex(database, index.id, userId)
     );
   const now = new Date();
+  const eligible = await studyWordFilter(prisma, { courseId });
+  const unseenWords = { ...eligible, ...unseenVocabularyWhere() };
+  const dueWords = { ...eligible, ...dueVocabularyWhere(now) };
   const introduced = introducedVocabularyWhere();
   const filters: Prisma.LearnerVocabWhereInput[] = [{ courseId }];
   if (query.search)
@@ -66,86 +69,98 @@ export async function readDictionary(courseId: string, userId: string, input: un
         { translation: { contains: query.search, mode: 'insensitive' } },
       ],
     });
-  if (query.state === 'unseen') filters.push(unseenVocabularyWhere());
-  if (query.state === 'due') filters.push(dueVocabularyWhere(now));
+  if (query.state === 'unseen') filters.push(unseenWords);
+  if (query.state === 'due') filters.push(dueWords);
   if (query.state === 'strong') filters.push({ mastery: { gte: 0.85 } });
   if (query.state === 'learning') filters.push(introduced, { mastery: { lt: 0.85 } });
   const where = { AND: filters };
-  const [rows, total, unseen, due, strong, courseTotal, next, delayedRecall, resume, materials] =
-    await Promise.all([
-      prisma.learnerVocab.findMany({
-        where,
-        orderBy: [{ lemma: 'asc' }, { id: 'asc' }],
-        take: 40,
-        skip: (query.page - 1) * 40,
-        include: {
-          sources: {
-            select: {
-              materialId: true,
-              startOffset: true,
-              endOffset: true,
-              quote: true,
-              quoteBytes: true,
-              meaning: true,
-              material: { select: { name: true } },
-              chunk: { select: { index: { select: { protocol: true } } } },
-            },
-            orderBy: { startOffset: 'asc' },
-            take: 10,
+  const [
+    rows,
+    total,
+    unseen,
+    due,
+    strong,
+    courseTotal,
+    available,
+    next,
+    delayedRecall,
+    resume,
+    materials,
+  ] = await Promise.all([
+    prisma.learnerVocab.findMany({
+      where,
+      orderBy: [{ lemma: 'asc' }, { id: 'asc' }],
+      take: 40,
+      skip: (query.page - 1) * 40,
+      include: {
+        sources: {
+          select: {
+            materialId: true,
+            startOffset: true,
+            endOffset: true,
+            quote: true,
+            quoteBytes: true,
+            meaning: true,
+            material: { select: { name: true } },
+            chunk: { select: { index: { select: { protocol: true } } } },
           },
-          _count: { select: { sources: true, reviewEvents: true } },
+          orderBy: { startOffset: 'asc' },
+          take: 10,
         },
-      }),
-      prisma.learnerVocab.count({ where }),
-      prisma.learnerVocab.count({ where: { courseId, ...unseenVocabularyWhere() } }),
-      prisma.learnerVocab.count({ where: { courseId, ...dueVocabularyWhere(now) } }),
-      prisma.learnerVocab.count({ where: { courseId, mastery: { gte: 0.85 } } }),
-      filters.length > 1 ? prisma.learnerVocab.count({ where: { courseId } }) : null,
-      prisma.learnerVocab.findFirst({
-        where: { courseId, lastReviewed: { not: null }, dueAt: { gt: now } },
-        orderBy: { dueAt: 'asc' },
-        select: { dueAt: true },
-      }),
-      readDelayedRecall(courseId),
-      prisma.practiceSession.findFirst({
-        where: {
-          courseId,
-          course: { userId },
-          kind: 'VOCAB',
-          status: 'ACTIVE',
-          seed: 'dictionary-v1',
-          ...(query.scope === 'notes' && {
-            vocabularyStudy: { path: ['courseNotesOnly'], equals: true },
-          }),
-        },
-        select: { id: true },
-        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-      }),
-      prisma.courseMaterial.findMany({
-        where: { courseId, userId, originalUrl: { not: null } },
-        orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          name: true,
-          extractedText: true,
-          originalUrl: true,
-          originalSha256: true,
-          processingRevision: true,
-          processingStatus: true,
-          createdAt: true,
-          vocabularyIndexes: {
-            orderBy: { createdAt: 'desc' },
-            take: 1,
-            include: {
-              chunks: {
-                where: { status: { not: 'SPLIT' } },
-                select: { status: true, _count: { select: { sources: true } } },
-              },
+        _count: { select: { sources: true, reviewEvents: true } },
+      },
+    }),
+    prisma.learnerVocab.count({ where }),
+    prisma.learnerVocab.count({ where: { courseId, ...unseenWords } }),
+    prisma.learnerVocab.count({ where: { courseId, ...dueWords } }),
+    prisma.learnerVocab.count({ where: { courseId, mastery: { gte: 0.85 } } }),
+    filters.length > 1 ? prisma.learnerVocab.count({ where: { courseId } }) : null,
+    prisma.learnerVocab.findFirst({ where: { courseId, ...eligible }, select: { id: true } }),
+    prisma.learnerVocab.findFirst({
+      where: { courseId, ...eligible, lastReviewed: { not: null }, dueAt: { gt: now } },
+      orderBy: { dueAt: 'asc' },
+      select: { dueAt: true },
+    }),
+    readDelayedRecall(courseId),
+    prisma.practiceSession.findFirst({
+      where: {
+        courseId,
+        course: { userId },
+        kind: 'VOCAB',
+        status: 'ACTIVE',
+        seed: 'dictionary-v1',
+        ...(query.scope === 'notes' && {
+          vocabularyStudy: { path: ['courseNotesOnly'], equals: true },
+        }),
+      },
+      select: { id: true },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    }),
+    prisma.courseMaterial.findMany({
+      where: { courseId, userId, originalUrl: { not: null } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        extractedText: true,
+        originalUrl: true,
+        originalSha256: true,
+        processingRevision: true,
+        processingStatus: true,
+        createdAt: true,
+        vocabularyIndexes: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          include: {
+            chunks: {
+              where: { status: { not: 'SPLIT' } },
+              select: { status: true, _count: { select: { sources: true } } },
             },
           },
         },
-      }),
-    ]);
+      },
+    }),
+  ]);
   return {
     ...(resume && { resumeSessionId: resume.id }),
     words: rows.map((word) =>
@@ -180,6 +195,7 @@ export async function readDictionary(courseId: string, userId: string, input: un
     pages: Math.max(1, Math.ceil(total / 40)),
     counts: {
       total: courseTotal ?? total,
+      hasStudyWords: Boolean(available),
       unseen,
       due,
       strong,

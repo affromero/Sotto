@@ -176,17 +176,17 @@ test('imported words progress through review, refill, resumed study, and the mem
       vocabularySupport: 'MEANING_RECALL',
     },
   });
-  await database.learnerVocab.upsert({
+  const incomplete = await database.learnerVocab.upsert({
     where: { courseId_lemma: { courseId: course.id, lemma: 'Gedächtnis' } },
     create: {
       courseId: course.id,
       lemma: 'Gedächtnis',
-      translation: 'memory',
+      translation: '\u00a0',
       mastery: 0.005,
       reps: 1,
       lastReviewed: new Date(Date.now() - 25 * 60 * 60 * 1000),
     },
-    update: { mastery: 0.005, reps: 1, lastReviewed: new Date() },
+    update: { translation: '\u00a0', mastery: 0.005, reps: 1, lastReviewed: new Date() },
   });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/access');
@@ -195,12 +195,33 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(page).toHaveURL(/\/profiles$/);
   await page.getByRole('button', { name: `Switch to ${user.name}` }).click();
   await expect(page).toHaveURL(/\/(dashboard|learn)$/);
+  await page.goto('/learn');
+  await page.getByRole('link', { name: /Vocabulary Swipe or practice recall/ }).click();
+  await expect(page.getByRole('heading', { name: 'Add a meaning to start' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prepare new words' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Swipe words' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Select Gedächtnis' })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('vocabulary-incomplete-375.png') });
+  const define = page.getByRole('button', { name: 'Define Gedächtnis' });
+  await define.click();
+  await expect(page.getByRole('heading', { name: 'Add a meaning for Gedächtnis' })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(define).toBeFocused();
+  await page.goto(`/learn/vocabulary?course=${course.id}&word=${incomplete.id}`);
+  await expect(page.getByRole('heading', { name: 'Add a meaning for Gedächtnis' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prepare new words' })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('vocabulary-editor-375.png') });
+  await page.getByRole('textbox', { name: 'Primary meaning' }).fill('memory');
+  await page.getByRole('button', { name: 'Save meanings' }).click();
+  await expect(page.getByRole('button', { name: 'Practice selection' })).toBeEnabled();
+  expect(await database.vocabularyRefill.findUnique({ where: { courseId: course.id } })).toBeNull();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/learn');
   const card = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: curriculum.title, exact: true }) });
   const courseArt = page.locator('img[src*="course-book.webp"]:visible').first();
+  await expect(card.getByRole('link', { name: /Vocabulary 1 word due for review/ })).toBeVisible();
   await expect(courseArt).toBeVisible();
   await expect
     .poll(() => courseArt.evaluate((image: HTMLImageElement) => image.naturalWidth))

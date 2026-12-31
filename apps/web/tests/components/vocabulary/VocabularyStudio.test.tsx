@@ -237,6 +237,167 @@ describe('vocabulary import progress', () => {
 });
 
 describe('vocabulary practice', () => {
+  it('offers deliberate preparation and enables practice after a missing meaning is saved', async () => {
+    let word = { ...importedWord, translation: '  \t' };
+    fetchMock.mockImplementation(async (url, options) => {
+      if (String(url).endsWith('/refill'))
+        return Response.json({ status: 'AVAILABLE', canRetry: false });
+      if (options?.method === 'PATCH') {
+        word = { ...word, ...JSON.parse(String(options.body)) };
+        return Response.json({ saved: true });
+      }
+      return Response.json({
+        ...dictionary({ status: 'COMPLETE' }, [word]),
+        counts: {
+          total: 1,
+          unseen: 0,
+          due: 1,
+          strong: 0,
+          hasStudyWords: Boolean(word.translation.trim()),
+        },
+      });
+    });
+    render(<VocabularyStudio {...course} />);
+    await advance(0);
+    expect(screen.getByRole('heading', { name: 'Add a meaning to start' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Prepare new words' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Swipe words' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review due' })).toBeNull();
+    expect(screen.queryByText('Select words to practice together.')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Select Bahnhof' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Custom practice'));
+    expect(screen.getByRole('button', { name: 'Start practice' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Meaning needed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add meaning for Bahnhof' }));
+    expect(screen.getByRole('button', { name: 'Save meanings' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Primary meaning'), { target: { value: 'station' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meanings' }));
+    await advance(1);
+    expect(screen.getByText('station')).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Select Bahnhof' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Swipe words' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start practice' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Prepare new words' })).toBeNull();
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
+  it('opens the only unfinished word from the practice panel without preparing a paid set', async () => {
+    let word = { ...importedWord, translation: '' };
+    fetchMock.mockImplementation(async (url, options) => {
+      if (String(url).endsWith('/refill'))
+        return Response.json({ status: 'AVAILABLE', canRetry: false });
+      if (options?.method === 'PATCH') {
+        word = { ...word, ...JSON.parse(String(options.body)) };
+        return Response.json({ saved: true });
+      }
+      return Response.json({
+        ...dictionary({ status: 'COMPLETE' }, [word]),
+        counts: {
+          total: 1,
+          unseen: 1,
+          due: 0,
+          strong: 0,
+          hasStudyWords: Boolean(word.translation),
+        },
+      });
+    });
+    render(<VocabularyStudio {...course} />);
+    await advance(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Define Bahnhof' }));
+    expect(screen.getByRole('heading', { name: 'Add a meaning for Bahnhof' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Prepare new words' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Primary meaning'), { target: { value: 'station' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meanings' }));
+    await advance(1);
+    expect(screen.getByRole('button', { name: 'Swipe words' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Practice selection' })).toBeNull();
+    expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
+  });
+
+  it('keeps missing meanings editable while waiting for an active material import', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        ...dictionary({ status: 'ACTIVE' }, [{ ...importedWord, translation: '' }]),
+        counts: { total: 1, unseen: 0, due: 0, strong: 0, hasStudyWords: false },
+      })
+    );
+    render(<VocabularyStudio {...course} />);
+    await advance(0);
+    expect(screen.getByRole('heading', { name: 'Adding your words' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Prepare new words' })).toBeNull();
+    fireEvent.click(screen.getByText('Meaning needed'));
+    expect(screen.getByRole('button', { name: 'Add meaning for Bahnhof' })).toBeEnabled();
+    expect(fetchMock.mock.calls.every(([url]) => String(url) === endpoint)).toBe(true);
+  });
+
+  it('keeps an incomplete notes dictionary scoped without initiating a course refill', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        ...dictionary({ status: 'COMPLETE' }, [{ ...importedWord, translation: '' }]),
+        counts: { total: 1, unseen: 0, due: 0, strong: 0, hasStudyWords: false },
+      })
+    );
+    render(<VocabularyStudio {...course} initialCourseNotesOnly />);
+    await advance(0);
+    expect(screen.getByRole('checkbox', { name: 'Course notes only' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Practice course notes' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Prepare new words' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Select Bahnhof' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Meaning needed'));
+    expect(screen.getByRole('button', { name: 'Add meaning for Bahnhof' })).toBeEnabled();
+    expect(fetchMock.mock.calls.every(([url]) => String(url) === `${endpoint}&scope=notes`)).toBe(
+      true
+    );
+  });
+
+  it('shares one editor with memory and clears it when switching to notes', async () => {
+    const linked = { ...importedWord, translation: '', dueAt: '2026-04-12T10:00:00.000Z' };
+    fetchMock.mockImplementation(async () => Response.json(wordsDue([linked])));
+    render(<VocabularyStudio {...course} initialWord={linked} />);
+    await advance(0);
+    fireEvent.click(screen.getByText('Meaning needed'));
+    expect(screen.getByRole('link', { name: 'Add meaning' })).toHaveAttribute(
+      'href',
+      '#add-meaning'
+    );
+    expect(screen.getByLabelText('Primary meaning')).toBeVisible();
+    expect(screen.queryByText(/Next review/)).toBeNull();
+    fireEvent.click(screen.getByText('Custom practice'));
+    const notes = screen.getByRole('checkbox', { name: 'Course notes only' });
+    fireEvent.click(notes);
+    await advance(0);
+    expect(screen.queryByLabelText('Primary meaning')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add meaning for Bahnhof' })).toBeEnabled();
+    fireEvent.click(notes);
+    await advance(0);
+    expect(screen.queryByLabelText('Primary meaning')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Practice selection' })).toBeNull();
+  });
+
+  it('retains usable selections when filtering to an entry without a word', async () => {
+    const incomplete = { ...importedWord, id: 'missing', lemma: '\n ', translation: 'missing' };
+    fetchMock.mockImplementation(async (url) =>
+      Response.json({
+        ...wordsDue(String(url) === endpoint ? [importedWord, incomplete] : [incomplete]),
+        counts: { total: 2, unseen: 1, due: 0, strong: 0, hasStudyWords: true },
+      })
+    );
+    render(<VocabularyStudio {...course} />);
+    await advance(0);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bahnhof' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
+    await advance(200);
+    expect(screen.getByText('1 result')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Practice selection' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Swipe words' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Select entry without a word' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Word missing'));
+    expect(screen.getByText('This entry has no word to practice.')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /Edit meanings|Play local pronunciation/ })
+    ).toBeNull();
+  });
+
   it('shows the supplied course picker in place of the static course name', async () => {
     fetchMock.mockImplementation(async () => Response.json(wordsDue()));
     render(<VocabularyStudio {...course} coursePicker={<button>Switch languages</button>} />);

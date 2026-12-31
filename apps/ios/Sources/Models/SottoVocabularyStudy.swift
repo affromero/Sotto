@@ -193,6 +193,7 @@ struct SottoDictionary: Decodable {
         let due: Int
         let strong: Int
         let total: Int?
+        let hasStudyWords: Bool?
         let nextDueAt: String?
         let delayedRecall: DelayedRecall?
     }
@@ -225,6 +226,8 @@ struct SottoDictionaryWord: Decodable, Identifiable {
     let lastReviewed: String?
     let sourceCount: Int
     let sources: [Source]
+
+    var hasMeaning: Bool { !translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 struct SottoVocabularyImport: Decodable, Identifiable {

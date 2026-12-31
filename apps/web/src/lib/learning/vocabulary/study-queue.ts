@@ -1,10 +1,35 @@
-import type { Prisma } from '@/generated/prisma/client';
+import { Prisma } from '@/generated/prisma/client';
 import { vocabularyStudyStateSchema } from '../../vocabulary/study-state';
 import type { LearningDatabase } from '../database';
 import { unseenVocabularyWhere } from './memory';
 
 type VocabularyReader = Pick<LearningDatabase, 'learnerVocab'>;
 const BATCH_SIZE = 8;
+
+// Match String.trim() on the cards even on servers whose locale treats nonbreaking
+// spaces as printable. PostgreSQL's default btrim removes only ordinary spaces.
+const TRIM_CHARS =
+  '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+// Keep unfinished entries editable. Exclude distinct blank values before counting
+// or ranking, so a large import with one missing gloss format costs one parameter.
+export async function studyWordFilter(
+  database: Pick<LearningDatabase, '$queryRaw'>,
+  scope: { courseId: string } | { userId: string; dueBy: Date }
+) {
+  const where =
+    'courseId' in scope
+      ? Prisma.sql`"courseId" = ${scope.courseId}`
+      : Prisma.sql`"courseId" IN (SELECT id FROM "Course" WHERE "userId" = ${scope.userId})
+                   AND "lastReviewed" IS NOT NULL AND "dueAt" <= ${scope.dueBy}`;
+  const blanks = await database.$queryRaw<{ blank: string }[]>`
+    SELECT DISTINCT blank FROM "LearnerVocab"
+    CROSS JOIN LATERAL (VALUES (lemma), (translation)) AS fields(blank)
+    WHERE ${where} AND blank <> '' AND btrim(blank, ${TRIM_CHARS}) = ''
+  `;
+  const notIn = ['', ...blanks.map((row) => row.blank)];
+  return { lemma: { notIn }, translation: { notIn } };
+}
 
 /** A weak word can still be scheduled for tomorrow. Only include reviews that have arrived. */
 export function dueVocabularyWhere(now: Date) {
@@ -31,7 +56,7 @@ async function studyWords(
   // Older imports can contain blank translations. Skip those rows without hiding later words.
   while (words.length < limit) {
     const page = await database.learnerVocab.findMany({
-      where: { ...where, translation: { not: '' } },
+      where: { ...where, lemma: { not: '' }, translation: { not: '' } },
       select,
       orderBy: [...orderBy, { id: 'asc' }],
       take: pageSize,

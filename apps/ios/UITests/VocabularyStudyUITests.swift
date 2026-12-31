@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class VocabularyStudyUITests: XCTestCase {
-    private func openFlashcards(_ server: LocalHTTPServer) -> XCUIApplication {
+    private func openFlashcards(_ server: LocalHTTPServer, start: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SOTTO_UI_TEST_NAMESPACE"] = UUID().uuidString
         app.launch()
@@ -15,8 +15,36 @@ final class VocabularyStudyUITests: XCTestCase {
         tap(app.buttons["Allow AI processing"], in: app)
         tap(app.staticTexts["EN to DE"], in: app)
         tap(app.buttons["Vocabulary, Flashcards and word review"], in: app)
-        tap(app.buttons["Swipe words"], in: app)
+        if start { tap(app.buttons["Swipe words"], in: app) }
         return app
+    }
+
+    func testAddingAMissingMeaningUnlocksSwipeWithoutGeneratingWords() async throws {
+        continueAfterFailure = false
+        let fixture = FlashcardStudyFixture(missingMeaning: true)
+        let server = try LocalHTTPServer { fixture.respond($0) }
+        try await server.start()
+        defer { server.stop() }
+        let app = openFlashcards(server, start: false)
+        XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 15), app.debugDescription)
+        let swipe = app.buttons["Swipe words"]
+        XCTAssertFalse(swipe.exists)
+        XCTAssertFalse(app.buttons["Review due"].exists)
+        XCTAssertFalse(app.buttons["Start practice"].exists)
+
+        let add = app.buttons["Add meaning for Haus"]
+        for _ in 0..<4 where !add.exists { app.swipeUp() }
+        XCTAssertFalse(app.buttons["Select Haus"].exists)
+        tap(add, in: app)
+        let meaning = app.textFields["Primary meaning"]
+        tap(meaning, in: app)
+        meaning.typeWhenFocused("house\n")
+        tap(app.buttons["Save meanings"], in: app)
+        for _ in 0..<4 where !swipe.waitForExistence(timeout: 2) { app.swipeDown() }
+        tap(swipe, in: app)
+        XCTAssertTrue(app.staticTexts["Word 1 of 1"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Haus"].exists)
+        XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/v1/courses/flashcards-course/vocabulary/refill") })
     }
 
     func testPausingAfterKnownWordsShowsResultsAndResetsForTheNextSet() async throws {
@@ -145,6 +173,10 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
         let rating: String
     }
 
+    private struct Meaning: Decodable {
+        let translation: String
+    }
+
     private let lock = NSLock()
     private let course = "flashcards-course"
     private var sessionId: String?
@@ -158,6 +190,11 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
     private var saved: [Rating] = []
     private var received: [String] = []
     private var resumed = false
+    private var importedMeaning: String?
+
+    init(missingMeaning: Bool = false) {
+        importedMeaning = missingMeaning ? "  " : nil
+    }
 
     var attempts: [String] { lock.withLock { received } }
     var verifiedResumedProgress: Bool {
@@ -188,8 +225,22 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
                 let recent = active.map { #"{"id":"\#($0)","kind":"VOCAB","status":"ACTIVE","vocabularyFormat":"FLASHCARDS"}"# } ?? ""
                 return .json(#"{"due":{"vocab":0,"grammar":0},"totalVocab":4,"recent":[\#(recent)]}"#)
             case "/api/v1/courses/\(course)/vocabulary":
+                if let importedMeaning {
+                    return .json(#"""
+                    {"words":[{"id":"first","lemma":"Haus","translation":"\#(importedMeaning)",
+                     "acceptedMeanings":[],"state":"unseen","mastery":0,"reviews":0,"sourceCount":0,"sources":[]}],
+                     "total":1,"page":1,"pages":1,"materials":[],
+                     "counts":{"total":1,"hasStudyWords":\#(importedMeaning == "house"),"unseen":1,"due":0,"strong":0}}
+                    """#)
+                }
                 let unseen = 4 - saved.count - (finalRating == nil ? 0 : 1)
                 return .json(#"{"words":[],"total":0,"page":1,"pages":1,"counts":{"total":4,"unseen":\#(unseen),"due":0,"strong":0},"materials":[]}"#)
+            case "/api/v1/courses/\(course)/vocabulary/first":
+                guard method == "PATCH", importedMeaning != nil,
+                      let input = try? JSONDecoder().decode(Meaning.self, from: body),
+                      input.translation.lowercased() == "house" else { break }
+                importedMeaning = input.translation.lowercased()
+                return .json(#"{"saved":true}"#)
             case "/api/v1/courses/\(course)/vocabulary/study":
                 guard method == "POST", let admission = try? JSONDecoder().decode(Admission.self, from: body),
                       UUID(uuidString: admission.requestId) != nil, admission.mode == "FLASHCARDS",
@@ -202,6 +253,10 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
                 }
                 return .json(projection(admission.requestId))
             case "/api/v1/courses/\(course)/vocabulary/refill":
+                if method == "GET", importedMeaning != nil {
+                    let hash = String(repeating: "a", count: 64)
+                    return .json(#"{"status":"AVAILABLE","canRetry":false,"request":{"operationId":"\#(operationId)","generation":1,"triggerSessionId":null,"sourceHash":"\#(hash)"}}"#)
+                }
                 guard method == "GET", let sessionId, saved.count == 3 else { break }
                 if parts[1].hasSuffix("?sessionId=\(sessionId)") {
                     return .json(#"{"status":"NOT_NEEDED","canRetry":false,"nextSwipeId":"\#(nextId)"}"#)
@@ -251,8 +306,14 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
     }
 
     private func projection(_ sessionId: String) -> String {
-        let items = sessionId == nextId ? [("4", "Brot", "bread")] :
-            [("1", "Haus", "house"), ("2", "Baum", "tree"), ("3", "Weg", "path")]
+        let items: [(String, String, String)]
+        if let importedMeaning {
+            items = [("1", "Haus", importedMeaning)]
+        } else if sessionId == nextId {
+            items = [("4", "Brot", "bread")]
+        } else {
+            items = [("1", "Haus", "house"), ("2", "Baum", "tree"), ("3", "Weg", "path")]
+        }
         let ratings = sessionId == nextId ? [finalRating].compactMap { $0 } : saved
         let cards = items.map { id, word, meaning in
             let feedback = ratings.first(where: { $0.itemId == id }).map {

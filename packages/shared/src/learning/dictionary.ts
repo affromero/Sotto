@@ -65,6 +65,7 @@ export const dictionaryResponseSchema = z.object({
   pages: z.number().int().positive(),
   counts: z.object({
     total: z.number().int().nonnegative().optional(),
+    hasStudyWords: z.boolean().optional(),
     unseen: z.number().int().nonnegative(),
     due: z.number().int().nonnegative(),
     strong: z.number().int().nonnegative(),

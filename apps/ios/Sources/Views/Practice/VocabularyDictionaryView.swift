@@ -57,11 +57,13 @@ struct VocabularyDictionaryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(dictionary.total) \(dictionary.total == 1 ? "word" : "words")")
                         .font(.headline)
-                    Text(query.courseNotesOnly
-                         ? "This is the full dictionary. Selecting words switches from notes to your selection."
-                         : "Select up to 24 words to practice together. Search or change pages to add more.")
-                        .font(.callout).foregroundStyle(SottoTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if dictionary.counts.hasStudyWords != false {
+                        Text(query.courseNotesOnly
+                             ? "This is the full dictionary. Selecting words switches from notes to your selection."
+                             : "Select up to 24 words to practice together. Search or change pages to add more.")
+                            .font(.callout).foregroundStyle(SottoTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 ForEach(dictionary.words) { word in
                     VocabularyWordRow(
@@ -176,31 +178,15 @@ struct VocabularyWordRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if dynamicTypeSize.isAccessibilitySize { definition }
-            HStack(alignment: .top, spacing: 6) {
-                Button(action: onSelect) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.title2)
-                        .foregroundStyle(selected ? SottoTheme.primary : SottoTheme.muted)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Select \(word.lemma)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .disabled(disabled || (!selected && !canAdd))
-                if dynamicTypeSize.isAccessibilitySize { Spacer() }
-                else { definition }
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Edit meanings for \(word.lemma)")
-                .disabled(disabled)
+            if word.hasMeaning {
+                selectableWord
+            } else {
+                definition
+                Button("Add meaning", systemImage: "plus", action: onEdit)
+                    .buttonStyle(.bordered).controlSize(.large)
+                    .accessibilityLabel("Add meaning for \(word.lemma)")
+                    .disabled(disabled)
             }
-            Text(word.state == "due" ? "Review due" : word.state.capitalized)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(word.state == "due" ? SottoTheme.primary : SottoTheme.muted)
             if word.lastReviewed != nil {
                 Text("Estimated strength \(Int((word.mastery * 100).rounded()))% · \(word.reviews) \(word.reviews == 1 ? "review" : "reviews")")
                     .font(.footnote).foregroundStyle(SottoTheme.muted)
@@ -220,13 +206,41 @@ struct VocabularyWordRow: View {
         .padding(.vertical, 6)
     }
 
+    @ViewBuilder private var selectableWord: some View {
+        if dynamicTypeSize.isAccessibilitySize { definition }
+        HStack(alignment: .top, spacing: 6) {
+            Button(action: onSelect) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(selected ? SottoTheme.primary : SottoTheme.muted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Select \(word.lemma)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .disabled(disabled || (!selected && !canAdd))
+            if dynamicTypeSize.isAccessibilitySize { Spacer() }
+            else { definition }
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Edit meanings for \(word.lemma)")
+            .disabled(disabled)
+        }
+        Text(word.state == "due" ? "Review due" : word.state.capitalized)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(word.state == "due" ? SottoTheme.primary : SottoTheme.muted)
+    }
+
     private var definition: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(word.lemma)
                 .font(.system(.title2, design: .serif, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(word.translation).fixedSize(horizontal: false, vertical: true)
+            if word.hasMeaning { Text(word.translation).fixedSize(horizontal: false, vertical: true) }
             if let part = word.partOfSpeech {
                 Text(part).font(.callout.italic()).foregroundStyle(SottoTheme.muted)
             }
@@ -258,7 +272,10 @@ private struct VocabularyMeaningEditor: View {
             }
             .navigationTitle(word.lemma)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
-            .onAppear { meaning = word.translation; aliases = word.acceptedMeanings.joined(separator: "\n") }
+            .onAppear {
+                meaning = word.hasMeaning ? word.translation : ""
+                aliases = word.acceptedMeanings.joined(separator: "\n")
+            }
         }
     }
 

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '@/generated/prisma/client';
 import { captureCourseStorage } from '@/lib/sidedoor/storage/core/course-storage';
+import { studyWordFilter } from '@/lib/learning/vocabulary/study-queue';
 import { assertVocabularyStudyOwner, vocabularyStudyStateSchema } from '../study-state';
 
 export class VocabularyRefillError extends Error {
@@ -65,10 +66,12 @@ export async function validateRefillTrigger(
 ) {
   if (!sessionId) {
     const refill = await database.vocabularyRefill.findUnique({ where: { courseId } });
-    return (
-      (refill !== null && refill.triggerSessionId === null) ||
-      (await database.learnerVocab.count({ where: { courseId } })) === 0
-    );
+    if (refill?.triggerSessionId === null && refill.status !== 'FAILED') return true;
+    const eligible = await studyWordFilter(database, { courseId });
+    return !(await database.learnerVocab.findFirst({
+      where: { courseId, ...eligible },
+      select: { id: true },
+    }));
   }
   const session = await database.practiceSession.findFirst({
     where: { id: sessionId, courseId, course: { userId } },

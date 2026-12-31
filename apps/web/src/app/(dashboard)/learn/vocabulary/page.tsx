@@ -66,7 +66,7 @@ export default async function VocabularyPage({
     wordId && params.course
       ? await prisma.learnerVocab.findFirst({
           where: { id: wordId, courseId: course.id, course: { userId } },
-          select: { id: true, lemma: true },
+          select: { id: true, lemma: true, translation: true, acceptedMeanings: true },
         })
       : null;
   if (wordId && !word)

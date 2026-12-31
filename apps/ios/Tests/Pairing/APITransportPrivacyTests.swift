@@ -359,7 +359,7 @@ final class APITransportPrivacyTests: XCTestCase {
         let resume = UUID().uuidString.lowercased()
         let body = """
             {"words":[],"total":0,"page":1,"pages":1,"materials":[],"resumeSessionId":"\(resume)",
-             "counts":{"total":32,"unseen":8,"due":5,"strong":9,"nextDueAt":"2026-05-10T12:00:00Z",
+             "counts":{"total":32,"hasStudyWords":true,"unseen":8,"due":5,"strong":9,"nextDueAt":"2026-05-10T12:00:00Z",
              "delayedRecall":{"correct":6,"total":8}}}
             """
         let server = try LocalHTTPServer { _ in .json(body) }
@@ -371,6 +371,7 @@ final class APITransportPrivacyTests: XCTestCase {
             state: "all", page: 1, courseNotesOnly: true)
         XCTAssertEqual(result.total, 0)
         XCTAssertEqual(result.counts.total, 32)
+        XCTAssertEqual(result.counts.hasStudyWords, true)
         XCTAssertEqual(result.counts.due, 5)
         XCTAssertEqual(result.counts.delayedRecall?.correct, 6)
         XCTAssertEqual(result.counts.delayedRecall?.total, 8)

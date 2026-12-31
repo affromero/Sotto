@@ -3,7 +3,7 @@ import { createSkillRequirements, vocabularyStudyRequestSchema } from '@sotto/sh
 import { prismaUnfiltered as prisma } from '../prisma';
 import { getDueItems } from '../knowledge-graph';
 import { getVocabularyTargets } from '../learning/vocabulary/targets';
-import { focusedStudyWords } from '../learning/vocabulary/study-queue';
+import { focusedStudyWords, studyWordFilter } from '../learning/vocabulary/study-queue';
 import { assertCourseNotesAvailable, readCourseNotesVocab } from '../course-notes/scope';
 import { readCourseMaterialContext } from '../course-materials/context';
 import { sottoTransaction } from '../sidedoor/access/state/transaction';
@@ -129,7 +129,8 @@ export async function startVocabularyStudy(
               (await getDueItems(courseId, 8, database)).vocab,
               [],
               8,
-              database
+              database,
+              await studyWordFilter(database, { courseId })
             );
         const words = await database.learnerVocab.findMany({
           where: {
@@ -148,7 +149,7 @@ export async function startVocabularyStudy(
           throw new VocabularyStudyUnavailable(
             'No words need review. Choose words from your dictionary or import a material.'
           );
-        if (ordered.some((word) => !word.translation.trim()))
+        if (ordered.some((word) => !word.lemma.trim() || !word.translation.trim()))
           throw new VocabularyStudyUnavailable(
             'Add a dictionary meaning to the selected words before studying.'
           );

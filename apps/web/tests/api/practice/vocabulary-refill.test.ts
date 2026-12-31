@@ -380,6 +380,45 @@ suite('automatic vocabulary replenishment', () => {
     expect(providerCalls).toEqual([]);
   });
 
+  it('offers a manual first set when saved targets are missing meanings', async () => {
+    const db = instance.database;
+    await db.learnerVocab.createMany({
+      data: [
+        { courseId, lemma: 'Hafen', translation: '' },
+        { courseId, lemma: 'Schiff', translation: '\u00a0', lastReviewed: new Date() },
+      ],
+    });
+    const initial = await status();
+    expect(initial.status).toBe('AVAILABLE');
+    expect(providerCalls).toEqual([]);
+    expect((await post(initial.request)).status).toBe(202);
+    await startWorker();
+    await vi.waitFor(async () => expect((await status()).status).toBe('READY'), {
+      timeout: 20_000,
+      interval: 50,
+    });
+    const result = await status();
+    expect(result.wordIds).toHaveLength(4);
+    expect(await db.learnerVocab.count({ where: { courseId } })).toBe(6);
+    expect(providerCalls).toHaveLength(2);
+  });
+
+  it('does not start generation when a learner adds a meaning before confirming', async () => {
+    const db = instance.database;
+    const word = await db.learnerVocab.create({
+      data: { courseId, lemma: 'Hafen', translation: '', lastReviewed: new Date() },
+    });
+    const initial = await status();
+    expect(initial.status).toBe('AVAILABLE');
+    await db.learnerVocab.update({ where: { id: word.id }, data: { translation: 'port' } });
+    expect(await (await post(initial.request)).json()).toEqual({
+      status: 'NOT_NEEDED',
+      canRetry: false,
+    });
+    expect(await db.vocabularyRefill.findUnique({ where: { courseId } })).toBeNull();
+    expect(providerCalls).toEqual([]);
+  });
+
   it('does not dispatch when unseen words are already available', async () => {
     await instance.database.learnerVocab.create({
       data: { courseId, lemma: 'Haus', translation: 'house' },
@@ -511,6 +550,14 @@ suite('automatic vocabulary replenishment', () => {
     });
     const failed = await status();
     expect(failed.canRetry).toBe(true);
+    await instance.database.learnerVocab.create({
+      data: { courseId, lemma: 'Hafen', translation: 'port', lastReviewed: new Date() },
+    });
+    expect((await status()).status).toBe('NOT_NEEDED');
+    expect(await (await post(failed.request)).json()).toEqual({
+      status: 'NOT_NEEDED',
+      canRetry: false,
+    });
     expect(providerCalls).toEqual([]);
   });
 

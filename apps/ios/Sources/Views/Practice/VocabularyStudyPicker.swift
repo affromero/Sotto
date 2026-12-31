@@ -38,8 +38,8 @@ struct VocabularyStudyPicker: View {
         busy || pending != nil || restoredOwner == nil || restoredOwner != model.courseRefreshIdentity
     }
 
-    private var canStudy: Bool {
-        courseTotal != 0 || query.courseNotesOnly || !selected.isEmpty
+    private var hasStudyWords: Bool {
+        dictionary?.counts.hasStudyWords ?? (courseTotal != 0)
     }
 
     var body: some View {
@@ -75,7 +75,7 @@ struct VocabularyStudyPicker: View {
                             onStart: { focus in Task { await start(focus: focus) } }
                         )
                         .disabled(disabled)
-                        if courseTotal == 0, !query.courseNotesOnly, pending == nil,
+                        if !hasStudyWords, !query.courseNotesOnly, pending == nil,
                            !dictionary.materials.contains(where: { ["PENDING", "ACTIVE"].contains($0.status) }) {
                             VocabularyRefillView(courseId: courseId, sessionId: nil, onContinue: admit)
                                 .disabled(disabled)
@@ -168,7 +168,7 @@ struct VocabularyStudyPicker: View {
                 }
             }
             .pickerStyle(.inline)
-            if selected.isEmpty && canStudy {
+            if selected.isEmpty && (hasStudyWords || query.courseNotesOnly) {
                 Button(query.courseNotesOnly ? "Practice course notes" : "Start practice") {
                     Task { await start() }
                 }
@@ -178,7 +178,7 @@ struct VocabularyStudyPicker: View {
     }
 
     @ViewBuilder private var selectionActions: some View {
-        if !selected.isEmpty && pending == nil {
+        if hasStudyWords && !selected.isEmpty && pending == nil {
             SottoAdaptiveStack(verticalAlignment: .center, spacing: 8) {
                 Button {
                     Task { await start() }
@@ -388,6 +388,10 @@ struct VocabularyStudyOverview: View {
             } else if total == 0 {
                 Text("Your dictionary is empty.")
                     .foregroundStyle(SottoTheme.muted)
+            } else if counts.hasStudyWords == false {
+                Text("Add a meaning to a word in your dictionary to start practicing.")
+                    .foregroundStyle(SottoTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 if counts.due > 0 {
                     Text("\(counts.due) due · \(counts.unseen) new")

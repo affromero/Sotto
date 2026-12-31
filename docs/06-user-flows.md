@@ -303,6 +303,9 @@ sequenceDiagram
 On the web, open **Words** and choose a course, or use **Vocabulary** on its
 course card. On iPhone or iPad, open the course and tap **Vocabulary**.
 If the dictionary is empty, add course materials or choose **Prepare new words**.
+Words saved without a meaning stay in your dictionary. Choose **Add meaning**
+on the entry to make it available for practice. If all entries need meanings,
+you can also prepare a new set. Saving a meaning never asks a model for words.
 
 1. Start with **Review due** when it appears. Try up to eight words from memory. Type the meaning, write the word from its meaning, or listen and type the meaning. Check your answer to see the correction. **I can’t recall it** records a miss and shows the answer.
 2. Choose **Swipe words** to meet new words. Think of the meaning first. Swipe left to reveal it and mark the word as still learning. Swipe right if you know it. You can also use the buttons or, on the web, the arrow keys when the card has focus.

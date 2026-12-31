@@ -3,6 +3,7 @@ import type { DueItems } from '../../knowledge-graph';
 import { selectVocabularyTargets, type VocabularyTarget } from './selection';
 import { introducedVocabularyWhere, unseenVocabularyWhere } from './memory';
 import type { LearningDatabase } from '../database';
+import type { Prisma } from '@/generated/prisma/client';
 
 /** Read active learning and the unseen queue separately so a large import cannot hide reviews. */
 export async function getVocabularyTargets(
@@ -10,7 +11,8 @@ export async function getVocabularyTargets(
   due: DueItems['vocab'],
   candidates: readonly VocabularyTarget[],
   limit: number,
-  database: Pick<LearningDatabase, 'learnerVocab'> = prisma
+  database: Pick<LearningDatabase, 'learnerVocab'> = prisma,
+  eligibility?: Prisma.LearnerVocabWhereInput
 ): Promise<VocabularyTarget[]> {
   const select = {
     lemma: true,
@@ -28,6 +30,7 @@ export async function getVocabularyTargets(
     database.learnerVocab.findMany({
       where: {
         courseId,
+        AND: eligibility,
         ...introducedVocabularyWhere(),
       },
       select,
@@ -35,14 +38,14 @@ export async function getVocabularyTargets(
       take: Math.max(64, limit * 4),
     }),
     database.learnerVocab.findMany({
-      where: { courseId, ...unseenVocabularyWhere() },
+      where: { courseId, AND: eligibility, ...unseenVocabularyWhere() },
       select,
       orderBy: [{ createdAt: 'asc' }, { lemma: 'asc' }],
       take: limit,
     }),
     identities.length
       ? database.learnerVocab.findMany({
-          where: { courseId, lemma: { in: identities } },
+          where: { courseId, AND: eligibility, lemma: { in: identities } },
           select,
         })
       : Promise.resolve([]),

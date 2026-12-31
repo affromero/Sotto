@@ -73,15 +73,25 @@ async function pruneUntouchedTargets(
   const untouched = { reps: 0, lastReviewed: null };
   const [vocab, grammar] = await Promise.all([
     orphanLemmas.length > 0
-      ? prisma.learnerVocab.deleteMany({
-          where: {
-            courseId,
-            lemma: { in: orphanLemmas },
-            firstSeenClassId: null,
-            introducedAt: null,
-            sources: { none: {} },
-            ...untouched,
-          },
+      ? sottoTransaction(prismaUnfiltered, async (database) => {
+          // The refill worker can publish untouched words before a study session claims them.
+          // Hold its course lock through both the receipt check and the deletion.
+          await database.$queryRaw`SELECT id FROM "Course" WHERE id = ${courseId} FOR UPDATE`;
+          const refill = await database.vocabularyRefill.findFirst({
+            where: { courseId, status: { in: ['PUBLISHING', 'READY'] } },
+            select: { wordIds: true },
+          });
+          return database.learnerVocab.deleteMany({
+            where: {
+              courseId,
+              lemma: { in: orphanLemmas },
+              ...(refill && { id: { notIn: refill.wordIds } }),
+              firstSeenClassId: null,
+              introducedAt: null,
+              sources: { none: {} },
+              ...untouched,
+            },
+          });
         })
       : Promise.resolve({ count: 0 }),
     orphanKeys.length > 0
