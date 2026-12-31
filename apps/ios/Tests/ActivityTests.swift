@@ -43,6 +43,23 @@ final class ActivityTests: XCTestCase {
         XCTAssertNil(activity.dominantCategory(on: "2026-08-16"))
     }
 
+    func testRollingWeekEndsOnTheLearnersSundayAcrossNewYear() {
+        let days = ActivityHeatmapView.recentDays(endingOn: "2027-01-03")
+        XCTAssertEqual(days.map(\.iso), [
+            "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+            "2027-01-01", "2027-01-02", "2027-01-03"
+        ])
+        XCTAssertEqual(days.map(\.weekday), [1, 2, 3, 4, 5, 6, 0])
+    }
+
+    func testRollingWeekIncludesLeapDayAndQuietDays() {
+        let days = ActivityHeatmapView.recentDays(endingOn: "2024-03-01")
+        XCTAssertEqual(days.count, 7)
+        XCTAssertEqual(days.first?.iso, "2024-02-24")
+        XCTAssertEqual(days.suffix(2).map(\.iso), ["2024-02-29", "2024-03-01"])
+        XCTAssertTrue(ActivityHeatmapView.recentDays(endingOn: "invalid").isEmpty)
+    }
+
     func testDominantCategoryIsTheBusiestOne() throws {
         let activity = try activity(from: sample)
 

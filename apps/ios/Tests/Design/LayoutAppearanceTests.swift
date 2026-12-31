@@ -30,15 +30,21 @@ final class LayoutAppearanceTests: XCTestCase {
     func testCoursePracticeAndVocabularyActionsFitPhoneTabletAndLargeText() async throws {
         let course = try LayoutFixtures.course()
         let overview = try LayoutFixtures.practiceOverview()
+        let lesson = try JSONDecoder().decode(SottoCourseClassSummary.self, from: Data(#"""
+        {"id":"travel","order":2,"status":"AVAILABLE","attempt":1,
+         "lesson":{"title":"Getting around the city by train","level":"A2"}}
+        """#.utf8))
+        let cover = try XCTUnwrap(CourseCover.artwork)
+        XCTAssertGreaterThan(cover.size.width, cover.size.height)
         let actions = VStack(alignment: .leading, spacing: 18) {
             CourseHeroPanel(title: "German for everyday conversations", course: course,
                             isManualPlacement: true, onPlacement: {})
-            CourseActionGrid(primaryTitle: "Resume class", primaryIcon: "play.fill",
+            CourseActionGrid(lesson: lesson, primaryTitle: "Resume class", primaryIcon: "play.fill",
                 generating: false, onPrimary: {}, onPractice: { _ in }, due: overview,
                 onLive: {}, onExam: {}, onPlacement: {}, onWorkbook: {}, onMemory: {})
         }
         .padding(18).background(SottoTheme.paper)
-        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3]] {
+        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3], viewports[5], viewports[6], viewports[7]] {
             let size = measuredSize(actions, viewport: viewport)
             XCTAssertLessThanOrEqual(size.width, viewport.size.width + 1)
             let host = try mount(ScrollView { actions }, viewport: viewport, style: .light)
@@ -626,18 +632,36 @@ final class LayoutAppearanceTests: XCTestCase {
     }
 
     func testVocabularyStudyFitsPhoneAndTablet() async throws {
-        let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data(#"{"status":"ready_vocabulary","sessionId":"vocabulary-layout","courseId":"course","kind":"VOCAB","mode":"FLASHCARDS","selfRatingSupported":true,"progressRevision":0,"writingDrafts":{},"cards":[{"id":"card","prompt":"Bahnhof","feedback":null}],"receipt":null}"#.utf8))
-        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3]] {
-            let model = LayoutFixtures.model()
-            model.practiceStart = start
-            for style in [UIUserInterfaceStyle.light, .dark] {
-                let host = try mount(PracticeStartView(start: start, progress: LearningProgressStore(), drafts: WritingDraftStore())
-                    .environmentObject(model), viewport: viewport, style: style)
-                await settle()
-                let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
-                XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
-                attach(host.content.view, name: "vocabulary-study-\(viewport.name)-\(style.rawValue)")
-                host.close()
+        for (mode, focus) in [("FLASHCARDS", "SWIPE"), ("MEANING_RECALL", "DUE")] {
+            let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data("""
+            {"status":"ready_vocabulary","sessionId":"vocabulary-layout-\(focus)",
+             "courseId":"synthetic-layout-course","profileId":"layout-learner","kind":"VOCAB",
+             "mode":"\(mode)","focus":"\(focus)","selfRatingSupported":true,
+             "progressRevision":0,"writingDrafts":{},"nativeLang":"es","targetLang":"de",
+             "cards":[{"id":"card","prompt":"Bahnhof","feedback":null}],"receipt":null}
+            """.utf8))
+            for viewport in [viewports[0], viewports[1], viewports[2], viewports[3], viewports[5], viewports[7]] {
+                let model = LayoutFixtures.model()
+                let course = try LayoutFixtures.course()
+                model.applyCourseRefresh([course])
+                model.presentVocabularyStudy(start, courseId: course.id)
+                XCTAssertEqual(model.practiceStart, start)
+                let state = model.learningSessionState(path: "/api/v1/practice/\(start.sessionId)", attempt: 1, revision: 0)
+                for style in [UIUserInterfaceStyle.light, .dark] {
+                    let view = PracticeStartView(start: start, progress: state.progress, drafts: state.drafts,
+                                                 activityOwner: state.owner).environmentObject(model)
+                    let host = try mount(view, viewport: viewport, style: style)
+                    defer { host.close() }
+                    await settle()
+                    let subviews = descendants(of: host.content.view)
+                    let scroll = try XCTUnwrap(subviews.compactMap { $0 as? UIScrollView }.first)
+                    XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
+                    if focus == "DUE" {
+                        let answer = try XCTUnwrap(subviews.compactMap { $0 as? UITextField }.first)
+                        XCTAssertEqual(answer.placeholder, "Its meaning")
+                    }
+                    attach(host.content.view, name: "vocabulary-study-\(focus)-\(viewport.name)-\(style.rawValue)")
+                }
             }
         }
     }

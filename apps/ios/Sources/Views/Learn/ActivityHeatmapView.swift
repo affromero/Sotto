@@ -1,34 +1,37 @@
 import SwiftUI
 
-/// A year of study days, coloured by what the learner did, plus streaks.
-/// Mirrors the learn hub's heatmap: week columns, oldest on the left, today in
-/// the last column.
+/// A rolling week, with the full year available on demand.
 struct ActivityHeatmapView: View {
     @EnvironmentObject private var model: SottoAppModel
     @Environment(\.sottoLayout) private var layout
-
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var activity: SottoActivity?
+    @State private var showingYear = false
 
-    /// A phone cannot show 53 weeks at a legible cell size, so it shows a
-    /// quarter. The scroller starts at today either way.
-    private var weekCount: Int { layout == .compact ? 13 : 53 }
-
-    private var cell: CGFloat { layout == .compact ? 11 : 13 }
+    private var cell: CGFloat { layout == .compact ? 10 : 13 }
 
     var body: some View {
         if let activity, !activity.days.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                header(activity)
-                grid(activity)
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { heading(activity) }
+                    VStack(alignment: .leading, spacing: 4) { heading(activity) }
+                }
+                week(activity)
+                DisclosureGroup(isExpanded: $showingYear) {
+                    if showingYear { grid(activity) }
+                } label: {
+                    Label("Past year", systemImage: "calendar")
+                        .font(.callout.weight(.medium))
+                        .frame(minHeight: 44)
+                }
+                .tint(SottoTheme.primary)
             }
-            .padding(16)
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+            .padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SottoTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(SottoTheme.line)
-            )
+            .background(SottoTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         } else {
             Color.clear
                 .frame(height: 0)
@@ -36,17 +39,45 @@ struct ActivityHeatmapView: View {
         }
     }
 
-    private func header(_ activity: SottoActivity) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label("Activity", systemImage: "square.grid.3x3.fill")
-                .font(.caption.bold())
-                .foregroundStyle(SottoTheme.ink)
+    @ViewBuilder private func heading(_ activity: SottoActivity) -> some View {
+        Text("Last 7 days")
+            .font(.headline)
+            .foregroundStyle(SottoTheme.ink)
+            .accessibilityAddTraits(.isHeader)
+        if activity.longestStreak > 0 {
+            Label(streakLabel(activity), systemImage: "flame.fill")
+                .font(.subheadline)
+                .foregroundStyle(SottoTheme.amber)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
 
-            Spacer()
-
-            Text(streakLabel(activity))
-                .font(.caption)
-                .foregroundStyle(SottoTheme.muted)
+    private func week(_ activity: SottoActivity) -> some View {
+        let days = Self.recentDays(endingOn: activity.todayIso)
+        let names = Calendar(identifier: .gregorian).veryShortStandaloneWeekdaySymbols
+        let stack = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return stack {
+            ForEach(days, id: \.iso) { day in
+                let completed = activity.total(on: day.iso) > 0
+                if dynamicTypeSize.isAccessibilitySize {
+                    Label(day.iso, systemImage: completed ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(completed ? SottoTheme.teal : SottoTheme.muted)
+                        .accessibilityLabel(accessibilityLabel(for: day.iso, in: activity))
+                } else {
+                    VStack(spacing: 6) {
+                        Text(names[day.weekday]).font(.subheadline.weight(.medium))
+                            .foregroundStyle(SottoTheme.muted)
+                        Image(systemName: completed ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(completed ? SottoTheme.teal : SottoTheme.line)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilityLabel(for: day.iso, in: activity))
+                }
+            }
         }
     }
 
@@ -58,7 +89,7 @@ struct ActivityHeatmapView: View {
     }
 
     private func grid(_ activity: SottoActivity) -> some View {
-        let days = calendarDays(endingOn: activity.todayIso, weeks: weekCount)
+        let days = Self.calendarDays(endingOn: activity.todayIso, weeks: 53)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 3) {
                 ForEach(Array(days.enumerated()), id: \.offset) { _, week in
@@ -67,6 +98,8 @@ struct ActivityHeatmapView: View {
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                                 .fill(color(for: day, in: activity))
                                 .frame(width: cell, height: cell)
+                                .opacity(day > activity.todayIso ? 0 : 1)
+                                .accessibilityHidden(day > activity.todayIso)
                                 .accessibilityLabel(accessibilityLabel(for: day, in: activity))
                         }
                     }
@@ -108,11 +141,18 @@ struct ActivityHeatmapView: View {
         return "\(day): \(count) \(category)"
     }
 
+    nonisolated static func recentDays(endingOn today: String) -> [(iso: String, weekday: Int)] {
+        let days = calendarDays(endingOn: today, weeks: 2).flatMap { week in
+            week.enumerated().map { (iso: $0.element, weekday: $0.offset) }
+        }
+        return Array(days.filter { $0.iso <= today }.suffix(7))
+    }
+
     /// Week columns ending on today, each running Sunday to Saturday, matching
     /// the web grid. Days are plain ISO strings because the server already
     /// bucketed them in the learner's timezone; re-deriving dates on the device
     /// would risk disagreeing with it.
-    private func calendarDays(endingOn todayIso: String, weeks: Int) -> [[String]] {
+    nonisolated private static func calendarDays(endingOn todayIso: String, weeks: Int) -> [[String]] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
 

@@ -121,8 +121,11 @@ final class VocabularyStudyUITests: XCTestCase {
         let first = app.staticTexts["Haus"]
         XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Word 1 of 3"].exists)
-        XCTAssertTrue(app.buttons["Reveal meaning"].exists)
-        XCTAssertTrue(app.buttons["Know it"].exists)
+        for button in [app.buttons["Reveal meaning"], app.buttons["Know it"]] {
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThan(button.frame.midY, first.frame.maxY)
+        }
         drag(from: first, relativeX: 0.5, dx: 0, dy: -110)
         XCTAssertEqual(fixture.attempts, [])
         XCTAssertTrue(app.staticTexts["Word 1 of 3"].exists)
@@ -138,7 +141,7 @@ final class VocabularyStudyUITests: XCTestCase {
         let second = app.staticTexts["Baum"]
         XCTAssertTrue(second.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Word 2 of 3"].exists)
-        drag(from: second, relativeX: 1, dx: -130, dy: 0, startOffset: 90)
+        drag(from: second, relativeX: 0.5, dx: -130, dy: 0, startOffset: 90)
         XCTAssertTrue(app.staticTexts["tree"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Still learning"].exists)
         XCTAssertTrue(app.staticTexts["Your review date stayed the same."].exists)

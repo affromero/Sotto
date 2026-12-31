@@ -12,9 +12,17 @@ struct VocabularyPronunciation: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            Button(busy ? "Preparing local audio…" : failed ? "Retry pronunciation" : "Hear pronunciation", systemImage: "speaker.wave.2") {
+            Button {
                 task = Task { await play() }
-            }.buttonStyle(.borderless).disabled(busy)
+            } label: {
+                Label(busy ? "Preparing local audio…" : failed ? "Retry pronunciation" : "Hear pronunciation",
+                      systemImage: "speaker.wave.2.fill")
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .tint(SottoTheme.primary)
+            .disabled(busy)
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
         }
         .onDisappear { task?.cancel(); player?.stop() }

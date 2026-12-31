@@ -8,45 +8,47 @@ struct CourseHeroPanel: View {
     let onPlacement: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(course.currentLevel) · \(levelLabel(course.currentLevel))")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(SottoTheme.primary)
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(layout == .compact ? .title : .largeTitle, design: .serif, weight: .medium))
+                .font(.system(layout == .compact ? .title : .largeTitle, design: .serif, weight: .semibold))
                 .foregroundStyle(SottoTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("\(course.pedagogy.label) · \(course.classes.count) \(course.classes.count == 1 ? "class" : "classes")")
-                .font(.callout)
-                .foregroundStyle(SottoTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if isManualPlacement {
-                SottoAdaptiveStack(verticalAlignment: .center, spacing: 8) {
-                    Text("You chose this level. Check whether it fits.")
-                        .font(.callout)
-                        .foregroundStyle(SottoTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(action: onPlacement) {
-                        Label("Confirm level", systemImage: "checkmark.seal")
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.borderless)
-                    .tint(SottoTheme.primary)
-                }
-            } else if course.placementSource == "PLACEMENT" {
-                Text("Level set by your placement test")
-                    .font(.caption)
-                    .foregroundStyle(SottoTheme.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { level; Spacer(minLength: 0); placement }
+                VStack(alignment: .leading, spacing: 4) { level; placement }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var level: some View {
+        Text("\(course.currentLevel) · \(levelLabel(course.currentLevel))")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(SottoTheme.primary)
+    }
+
+    @ViewBuilder private var placement: some View {
+        if isManualPlacement {
+            Button(action: onPlacement) {
+                Label("Confirm level", systemImage: "checkmark.seal")
+                    .font(.callout.weight(.medium))
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .tint(SottoTheme.primary)
+            .accessibilityHint("You chose this level. Check whether it fits.")
+        } else if course.placementSource == "PLACEMENT" {
+            Text("Set by placement test")
+                .font(.callout)
+                .foregroundStyle(SottoTheme.muted)
+        }
     }
 }
 
 struct CourseActionGrid: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let lesson: SottoCourseClassSummary?
     let primaryTitle: String
     let primaryIcon: String
     let generating: Bool
@@ -60,12 +62,6 @@ struct CourseActionGrid: View {
     let onWorkbook: () -> Void
     let onMemory: () -> Void
 
-    private var secondaryColumns: [GridItem] {
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 116), spacing: 8)]
-    }
-
     /// Vocabulary reviews use the dictionary schedule shown in the picker.
     private func practiceLabel(_ option: PracticeKindOption) -> String {
         guard option.kind != "VOCAB", let due, let count = option.dueCount(in: due), count > 0 else {
@@ -75,34 +71,41 @@ struct CourseActionGrid: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ActionButton(
-                title: primaryTitle,
-                icon: primaryIcon,
-                disabled: generating,
-                action: onPrimary
-            )
+        VStack(alignment: .leading, spacing: 14) {
+            CourseCover(lesson: lesson, title: primaryTitle, icon: primaryIcon,
+                        generating: generating, action: onPrimary)
 
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: 8) { practiceActions }
+            if dynamicTypeSize > .xLarge {
+                VStack(spacing: 10) { practiceActions }
             } else {
-                HStack(spacing: 8) { practiceActions }
+                HStack(spacing: 12) { practiceActions }
             }
 
-            LazyVGrid(columns: secondaryColumns, alignment: .leading, spacing: 8) {
-                SecondaryAction(title: "Live", icon: "waveform", action: onLive)
-                SecondaryAction(title: "Exam", icon: "checklist", action: onExam)
-                SecondaryAction(title: "Placement", icon: "checkmark.seal", action: onPlacement)
-                SecondaryAction(title: "Workbook", icon: "pencil.and.scribble", action: onWorkbook)
-                SecondaryAction(title: "Memory", icon: "brain", action: onMemory)
+            if dynamicTypeSize > .xLarge {
+                VStack(alignment: .leading, spacing: 6) { tools(horizontal: true) }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { tools(horizontal: false) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 154))], alignment: .leading, spacing: 8) {
+                        tools(horizontal: true)
+                    }
+                }
             }
         }
     }
 
+    @ViewBuilder private func tools(horizontal: Bool) -> some View {
+        CourseTool(title: "Live", icon: "waveform", tint: SottoTheme.rose, horizontal: horizontal, action: onLive)
+        CourseTool(title: "Exam", icon: "checklist", tint: SottoTheme.amber, horizontal: horizontal, action: onExam)
+        CourseTool(title: "Placement", icon: "checkmark.seal", tint: SottoTheme.teal, horizontal: horizontal, action: onPlacement)
+        CourseTool(title: "Workbook", icon: "pencil.and.scribble", tint: SottoTheme.primary, horizontal: horizontal, action: onWorkbook)
+        CourseTool(title: "Memory", icon: "brain", tint: SottoTheme.success, horizontal: horizontal, action: onMemory)
+    }
+
     @ViewBuilder private var practiceActions: some View {
         Button { onPractice("VOCAB") } label: {
-            SecondaryActionLabel(title: "Vocabulary", icon: "rectangle.stack",
-                                 detail: "Flashcards and word review", highlighted: true)
+            StudyActionLabel(title: "Vocabulary", icon: "rectangle.stack.fill",
+                             detail: "Flashcards and word review", tint: SottoTheme.primary)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Vocabulary, Flashcards and word review")
@@ -120,89 +123,73 @@ struct CourseActionGrid: View {
                 }
             }
         } label: {
-            SecondaryActionLabel(title: "Practice", icon: "target", detail: "Skills and exercises")
+            StudyActionLabel(title: "Practice", icon: "target",
+                             detail: "Skills and exercises", tint: SottoTheme.teal)
         }
         .buttonStyle(.plain)
     }
 }
 
-private struct ActionButton: View {
+private struct StudyActionLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let icon: String
-    var disabled = false
-    let action: () -> Void
+    let detail: String
+    let tint: Color
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.headline.weight(.semibold))
-                Text(title)
-                    .font(.headline)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-            }
-            .foregroundStyle(SottoTheme.onPrimary)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 52)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SottoTheme.primary)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.62 : 1)
-    }
-}
-
-private struct SecondaryAction: View {
-    let title: String
-    let icon: String
-    var detail: String? = nil
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            SecondaryActionLabel(title: title, icon: icon, detail: detail)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct SecondaryActionLabel: View {
-    let title: String
-    let icon: String
-    var detail: String? = nil
-    var highlighted = false
-
-    var body: some View {
-        HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             Image(systemName: icon)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(SottoTheme.primary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(highlighted ? SottoTheme.primary : SottoTheme.ink)
-                if let detail {
-                    Text(detail).font(.caption).foregroundStyle(SottoTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(minHeight: 28)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(SottoTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(SottoTheme.muted)
+                .lineLimit(dynamicTypeSize > .xLarge ? 1... : 2...)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, detail == nil ? 0 : 8)
-        .frame(minHeight: 44)
+        .multilineTextAlignment(.leading)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(highlighted ? SottoTheme.primary.opacity(0.10) : SottoTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(SottoTheme.line.opacity(0.65))
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(SottoTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+private struct CourseTool: View {
+    let title: String
+    let icon: String
+    let tint: Color
+    let horizontal: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            let line = horizontal
+                ? AnyLayout(HStackLayout(spacing: 8))
+                : AnyLayout(VStackLayout(spacing: 5))
+            line {
+                Image(systemName: icon)
+                    .font(.headline)
+                    .foregroundStyle(tint)
+                    .frame(width: 44, height: 44)
+                    .background(tint.opacity(0.11), in: Circle())
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: !horizontal, vertical: true)
+                    .foregroundStyle(SottoTheme.ink)
+            }
+            .frame(maxWidth: .infinity, alignment: horizontal ? .leading : .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 

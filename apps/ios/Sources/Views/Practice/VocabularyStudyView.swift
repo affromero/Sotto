@@ -1,13 +1,18 @@
 import SwiftUI
 
-struct VocabularyStudyView: View {
+struct VocabularyStudyView<Context: View>: View {
     @EnvironmentObject private var model: SottoAppModel
+    @Environment(\.sottoLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var progress: LearningProgressStore
     @Binding var blocksDismissal: Bool
     @Binding var draftDurable: Bool
     let start: SottoPracticeStart
     let activityOwner: SottoLearnerIdentity?
     let closing: Bool
+    let closeError: String?
+    @ViewBuilder var context: () -> Context
+    @State private var hasRoomForRatings = true
     @State private var index = 0
     @State private var drafts: [String: String] = [:]
     @State private var pending: SottoVocabularyAction?
@@ -41,7 +46,40 @@ struct VocabularyStudyView: View {
         return cards.compactMap(\.feedback).filter { mode == .flashcards ? $0.selfRating == "UNKNOWN" : $0.correct == false }
     }
 
+    private var dockedCard: SottoVocabularyCard? {
+        guard hasRoomForRatings, dynamicTypeSize <= .xLarge, restored,
+              mode == .flashcards, practice == nil, session.receipt == nil,
+              cards.indices.contains(index), cards[index].feedback == nil,
+              !conflict, !recoveredDrafts, !draftStorageFailed, pending == nil || busy else { return nil }
+        return cards[index]
+    }
+
+    private var pageInset: CGFloat { layout == .compact ? 16 : 24 }
+
     var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                context()
+                study
+                if let closeError { Text(closeError).foregroundStyle(SottoTheme.rose) }
+            }
+            .padding(pageInset)
+            .frame(maxWidth: 670, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let dockedCard {
+                ratingActions(dockedCard)
+                    .padding(.horizontal, pageInset)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: 670)
+                    .background(SottoTheme.paper)
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.height >= 540 } action: { hasRoomForRatings = $0 }
+    }
+
+    private var study: some View {
         VStack(alignment: .leading, spacing: 16) {
             if mode == nil {
                 Text("This vocabulary mode is not supported by this version of the app.")
@@ -148,16 +186,18 @@ struct VocabularyStudyView: View {
     private func activeCard(_ card: SottoVocabularyCard) -> some View {
         let reviewed = cards.filter { $0.feedback != nil }.count
         HStack {
-            Label(mode?.title ?? "Vocabulary", systemImage: "rectangle.stack")
+            Label(mode?.title ?? "Vocabulary", systemImage: mode == .flashcards ? "rectangle.stack.fill" : "textformat")
                 .font(.headline).foregroundStyle(SottoTheme.primary)
             Spacer()
-            Text("\(index + 1) / \(cards.count)").font(.subheadline.weight(.semibold))
+            Text("\(index + 1) / \(cards.count)").font(.headline.monospacedDigit())
                 .foregroundStyle(SottoTheme.muted)
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel("Word \(index + 1) of \(cards.count)")
         }
         ProgressView(value: Double(reviewed), total: Double(cards.count))
             .tint(SottoTheme.primary)
+            .scaleEffect(x: 1, y: 1.8)
+            .frame(height: 8)
             .accessibilityLabel("Words reviewed")
             .accessibilityValue("\(reviewed) of \(cards.count)")
         if session.practiceOnly == true {
@@ -166,9 +206,14 @@ struct VocabularyStudyView: View {
         }
         VocabularyCardSurface(canSwipe: mode == .flashcards && card.feedback == nil && canRate,
                               rate: { rate(card, known: $0) }) {
-            Text(mode == .word ? "MEANING" : mode == .flashcards ? "MEET THIS WORD" : "WHAT DOES THIS MEAN?")
-                .font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(SottoTheme.primary)
-            Text(card.prompt).font(.system(.largeTitle, design: .serif, weight: .medium))
+            if card.feedback == nil {
+                Text(mode == .word ? "Find the word" : mode == .flashcards ? "Meet this word" : "What does this mean?")
+                    .font(.callout.weight(.medium)).foregroundStyle(SottoTheme.muted)
+            }
+            Text(card.prompt)
+                .font(.system(mode == .listening ? .title2 : .largeTitle, design: .serif, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(SottoTheme.ink).textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue("Word \(index + 1) of \(cards.count)")
@@ -203,11 +248,6 @@ struct VocabularyStudyView: View {
                     .disabled(locked || pending != nil)
                 }
             } else if mode == .flashcards {
-                Text("Swipe left if you’re still learning or right if you know it.")
-                    .font(.callout).foregroundStyle(SottoTheme.muted)
-                VocabularyRatingButtons { known in rate(card, known: known) }.disabled(!canRate)
-                Text("Revealing the meaning counts as still learning.")
-                    .font(.caption).foregroundStyle(SottoTheme.muted)
                 if session.selfRatingSupported != true {
                     Text("Update your Sotto server to use flashcard ratings.")
                         .font(.callout).foregroundStyle(SottoTheme.rose)
@@ -225,6 +265,9 @@ struct VocabularyStudyView: View {
             }
         }
         .id(card.id)
+        if mode == .flashcards, card.feedback == nil, dockedCard == nil, pending == nil {
+            ratingActions(card)
+        }
         if canRate && session.focus == .swipe && card.feedback == nil && !misses.isEmpty {
             Button("Recall \(misses.count) \(misses.count == 1 ? "word" : "words")") { beginPractice(.recall) }
                 .buttonStyle(.bordered).controlSize(.large)
@@ -239,6 +282,16 @@ struct VocabularyStudyView: View {
         }
     }
 
+    private func ratingActions(_ card: SottoVocabularyCard) -> some View {
+        VStack(spacing: 10) {
+            VocabularyRatingButtons { known in rate(card, known: known) }.disabled(!canRate)
+            Text("Swipe left to reveal and mark as still learning, or right if you know it.")
+                .font(.subheadline).foregroundStyle(SottoTheme.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder
     private func correction(_ feedback: SottoVocabularyFeedback) -> some View {
         let flashcard = mode == .flashcards
@@ -247,7 +300,7 @@ struct VocabularyStudyView: View {
         Divider()
         Text(flashcard ? (positive ? "Known" : feedback.selfRating == "UNKNOWN" ? "Still learning" : "Meaning")
              : positive ? "Recalled" : "Keep practicing")
-            .font(.headline).foregroundStyle(positive ? SottoTheme.success : SottoTheme.primary)
+            .font(.headline).foregroundStyle(positive ? SottoTheme.success : SottoTheme.amber)
             .accessibilityValue(answer)
             .accessibilityFocused($correctionFocused)
             .onAppear { correctionFocused = true }
@@ -262,7 +315,10 @@ struct VocabularyStudyView: View {
         if !flashcard && mode != .word {
             let alternatives = (feedback.acceptedMeanings ?? []).filter { $0 != answer && $0 != feedback.answer }
             if !alternatives.isEmpty {
-                Text("Also accepted \(alternatives.joined(separator: " · "))").font(.callout).foregroundStyle(SottoTheme.muted)
+                VStack(spacing: 4) {
+                    Text("Also accepted").font(.subheadline).foregroundStyle(SottoTheme.muted)
+                    Text(alternatives.joined(separator: " · ")).font(.callout)
+                }
             }
         }
         if feedback.scheduleUnchanged == true {
