@@ -11,6 +11,7 @@ struct VocabularyStudyPicker: View {
     @State private var selected: Set<String> = []
     @State private var query: VocabularyDictionaryQuery
     @State private var dictionary: SottoDictionary?
+    @State private var editingWord: SottoDictionaryWord?
     @State private var courseTotal: Int?
     @State private var resumeSessionId: String?
     @State private var dictionaryError: String?
@@ -95,6 +96,7 @@ struct VocabularyStudyPicker: View {
                     VocabularyDictionaryView(
                         courseId: courseId, dictionary: dictionary,
                         selected: $selected, query: $query, disabled: disabled,
+                        onEdit: { editingWord = $0 },
                         onSupportSaved: {
                             preferredReview = preferredMode($0)
                             mode = preferredReview
@@ -110,6 +112,12 @@ struct VocabularyStudyPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) } }
             .interactiveDismissDisabled(busy)
+            .navigationDestination(item: $editingWord) { word in
+                VocabularyMeaningEditor(courseId: courseId, word: word) {
+                    editingWord = nil
+                    query.refresh += 1
+                }
+            }
             .task { restorePending() }
             .task(id: query) { await loadDictionary(query) }
             .onChange(of: query.courseNotesOnly) { _, notes in

@@ -17,9 +17,9 @@ struct VocabularyDictionaryView: View {
     @Binding var selected: Set<String>
     @Binding var query: VocabularyDictionaryQuery
     let disabled: Bool
+    let onEdit: (SottoDictionaryWord) -> Void
     let onSupportSaved: (String?) -> Void
 
-    @State private var editing: SottoDictionaryWord?
     @State private var error: String?
     @State private var busyMaterial: String?
     @State private var supportChoice: String?
@@ -73,7 +73,7 @@ struct VocabularyDictionaryView: View {
                             if selected.contains(word.id) { selected.remove(word.id) }
                             else if selected.count < 24 { selected.insert(word.id) }
                         },
-                        onEdit: { editing = word }
+                        onEdit: { onEdit(word) }
                     )
                 }
             }
@@ -98,10 +98,6 @@ struct VocabularyDictionaryView: View {
                 }
             }
             if let error { Text(error).foregroundStyle(SottoTheme.rose) }
-        }
-        .sheet(item: $editing) { word in
-            VocabularyMeaningEditor(courseId: courseId, word: word) { query.refresh += 1 }
-                .environmentObject(model)
         }
 
         if !dictionary.materials.isEmpty {
@@ -256,38 +252,73 @@ struct VocabularyWordRow: View {
     }
 }
 
-private struct VocabularyMeaningEditor: View {
+struct VocabularyMeaningEditor: View {
     @EnvironmentObject private var model: SottoAppModel
-    @Environment(\.dismiss) private var dismiss
     let courseId: String
     let word: SottoDictionaryWord
     let onSave: () -> Void
-    @State private var meaning = ""
-    @State private var aliases = ""
+    @State private var meaning: String
+    @State private var aliases: String
     @State private var busy = false
     @State private var error: String?
 
+    init(courseId: String, word: SottoDictionaryWord, onSave: @escaping () -> Void) {
+        self.courseId = courseId
+        self.word = word
+        self.onSave = onSave
+        _meaning = State(initialValue: word.hasMeaning ? word.translation : "")
+        _aliases = State(initialValue: word.acceptedMeanings.joined(separator: "\n"))
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Text("These meanings apply to future recall sessions.")
+        Form {
+            Section("On the card") {
+                Text(word.lemma)
+                    .font(.system(.title2, design: .serif, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 TextField("Primary meaning", text: $meaning)
-                TextField("Other meanings, one per line", text: $aliases, axis: .vertical).lineLimit(3...8)
-                if let error { Text(error).foregroundStyle(.red) }
-                Button("Save meanings") { Task { await save() } }
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.done)
+            }
+            Section {
+                TextField("Other meanings", text: $aliases, axis: .vertical)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .lineLimit(3...8)
+            } header: {
+                Text("Also accept")
+            } footer: {
+                Text("Enter one meaning per line. Changes apply to future recall sessions.")
+            }
+        }
+        .disabled(busy)
+        .scrollContentBackground(.hidden)
+        .background(SottoTheme.paper)
+        .navigationTitle(word.hasMeaning ? "Edit meanings" : "Add meaning")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(busy)
+        .interactiveDismissDisabled(busy)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { Task { await save() } }
+                    .accessibilityLabel("Save meanings")
+                    .accessibilityInputLabels(["Save", "Save meanings"])
                     .disabled(busy || meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .navigationTitle(word.lemma)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
-            .onAppear {
-                meaning = word.hasMeaning ? word.translation : ""
-                aliases = word.acceptedMeanings.joined(separator: "\n")
-            }
+        }
+        .alert("Couldn’t save meanings", isPresented: Binding(
+            get: { error != nil }, set: { if !$0 { error = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
         }
     }
 
     private func save() async {
-        guard let client = model.makeClient() else { return }
+        guard !busy, let client = model.makeClient() else { return }
         busy = true
         defer { busy = false }
         do {
@@ -296,7 +327,6 @@ private struct VocabularyMeaningEditor: View {
                 meaning: SottoVocabularyMeaning(translation: meaning.trimmingCharacters(in: .whitespacesAndNewlines), acceptedMeanings: values))
             guard model.isCurrentLearningClient(client) else { return }
             onSave()
-            dismiss()
         } catch { self.error = error.localizedDescription }
     }
 }

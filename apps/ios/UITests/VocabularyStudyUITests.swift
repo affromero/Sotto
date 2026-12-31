@@ -56,9 +56,13 @@ final class VocabularyStudyUITests: XCTestCase {
         tap(add, in: app)
         let meaning = app.textFields["Primary meaning"]
         tap(meaning, in: app)
+        let save = app.buttons["Save meanings"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(save.isEnabled)
         meaning.typeWhenFocused("house\n")
-        tap(app.buttons["Save meanings"], in: app)
-        XCTAssertTrue(meaning.waitForNonExistence(timeout: 15), app.debugDescription)
+        tap(save, in: app)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 15), app.debugDescription)
         for _ in 0..<4 where !swipe.waitForExistence(timeout: 2) || !swipe.isHittable {
             form.swipeDown()
         }

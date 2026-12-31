@@ -207,8 +207,8 @@ struct SottoDictionary: Decodable {
     let materials: [SottoVocabularyImport]
 }
 
-struct SottoDictionaryWord: Decodable, Identifiable {
-    struct Source: Decodable {
+struct SottoDictionaryWord: Decodable, Identifiable, Hashable {
+    struct Source: Decodable, Hashable {
         let name: String
         let quote: String
         let meaning: String

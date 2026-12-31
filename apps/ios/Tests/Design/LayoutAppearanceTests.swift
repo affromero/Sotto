@@ -90,6 +90,21 @@ final class LayoutAppearanceTests: XCTestCase {
             XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
             attach(host.content.view, name: "vocabulary-home-\(viewport.name)")
         }
+        for (entry, viewport) in [(blank, viewports[5]), (word, viewports[3])] {
+            let editor = NavigationStack {
+                VocabularyMeaningEditor(courseId: "course", word: entry, onSave: {})
+            }
+            .environmentObject(LayoutFixtures.model())
+            let host = try mount(editor, viewport: viewport, style: .light)
+            defer { host.close() }
+            await settle()
+            let field = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UITextField }
+                .first { $0.placeholder == "Primary meaning" })
+            XCTAssertEqual(field.text ?? "", entry.hasMeaning ? entry.translation : "")
+            let scroll = try XCTUnwrap(scrollAncestor(of: field))
+            XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
+            attach(host.content.view, name: "vocabulary-meaning-\(viewport.name)")
+        }
     }
 
     func testClassDialogueFitsPhoneTabletAndLargeText() async throws {
