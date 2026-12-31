@@ -14,8 +14,11 @@ HERE = Path(__file__).resolve().parent
 COURSE_ID = "daily-german"
 BLANK_ID = "german-notes"
 STAMP = "2026-06-12T10:00:00Z"
-RATED = "2026-06-05T12:00:00Z"
 CARDS = "FLASHCARDS"
+MEANING = "MEANING_RECALL"
+WORD = "WORD_RECALL"
+LISTENING = "LISTENING_RECALL"
+MODES = (CARDS, MEANING, WORD, LISTENING)
 WORDS = (
     ("Bahnhof", "train station", "due"),
     ("Fahrkarte", "ticket", "due"),
@@ -45,7 +48,7 @@ def course(key: str, lang: str, level: str, title: str) -> dict[str, object]:
     )
 
 
-def dictionary(blank: bool, focused: bool) -> dict[str, object]:
+def dictionary(blank: bool) -> dict[str, object]:
     entries = []
     for index, (lemma, meaning, state) in enumerate(WORDS):
         if blank and meaning:
@@ -53,55 +56,84 @@ def dictionary(blank: bool, focused: bool) -> dict[str, object]:
         word = dict(
             id=identifier(100 + index), lemma=lemma, translation=meaning,
             partOfSpeech="noun", acceptedMeanings=["station"] if index == 0 else [],
+            pronunciation=None, dueAt=None,
             state=state, mastery={"unseen": 0, "due": 0.45, "strong": 0.94}[state],
             reviews={"unseen": 0, "due": 2, "strong": 7}[state],
-            lastReviewed=None if state == "unseen" else RATED,
-            pronunciation=None, dueAt=STAMP if state == "due" else None,
+            lastReviewed=None if state == "unseen" else "2026-06-05T12:00:00Z",
             sourceCount=0, sources=[],
         )
         entries.append(word)
-    counts: dict[str, object] = dict(
-        unseen=1 if blank else 3, due=0 if blank else 2, strong=0 if blank else 1,
+    counts = dict(
+        total=len(entries), hasStudyWords=not blank, unseen=1 if blank else 3,
+        due=0 if blank else 2, strong=0 if blank else 1,
+        delayedRecall=dict(correct=0, total=0) if blank else dict(correct=6, total=8),
     )
-    if focused:
-        counts.update(
-            total=len(entries), hasStudyWords=not blank,
-            delayedRecall=dict(correct=0, total=0) if blank else dict(correct=6, total=8),
-        )
     return dict(
         words=entries, total=len(entries), page=1, pages=1, counts=counts,
         vocabularySupport=None, materials=[],
     )
 
 
-def ratings(focused: bool) -> dict[str, object]:
+def study(
+    mode: str, answered: int, *, saved: bool = False, all_known: bool = False,
+) -> dict[str, object]:
     cards = []
-    for index, (lemma, meaning, _state) in enumerate(WORDS[:2]):
-        feedback = dict(
-            outcome="STUDIED", answer="", correct=None, reviewedAt=RATED,
-            lemma=lemma, meaning=meaning, acceptedMeanings=["station"] if not index else [],
-            selfRating="KNOWN" if index == 1 else "UNKNOWN",
-        )
-        cards.append(dict(id=identifier(300 + index), prompt=lemma, feedback=feedback))
-    session: dict[str, object] = dict(
-        status="ready_vocabulary", kind="VOCAB", mode=CARDS,
-        sessionId=identifier(1), courseId=COURSE_ID, profileId="layout-learner",
+    flashcards = mode == CARDS
+    for index, (lemma, meaning, _) in enumerate(WORDS[:2]):
+        prompt = lemma
+        if mode == WORD:
+            prompt = meaning
+        if mode == LISTENING:
+            prompt = "Listen, then write its meaning."
+        feedback = None
+        if index < answered:
+            correct = all_known or index == 1
+            feedback = dict(
+                lemma=lemma, meaning=meaning, acceptedMeanings=[] if index else ["station"],
+                outcome="STUDIED" if flashcards else "ANSWERED",
+                answer="" if flashcards else (meaning if correct else "train"),
+                correct=None if flashcards else correct, reviewedAt=STAMP,
+            )
+            if flashcards:
+                feedback["selfRating"] = "KNOWN" if correct else "UNKNOWN"
+        cards.append(dict(id=identifier(300 + index), prompt=prompt, feedback=feedback))
+    result: dict[str, object] = dict(
+        status="ready_vocabulary", kind="VOCAB", mode=mode,
+        sessionId=identifier(20 if saved else MODES.index(mode) + 1),
+        courseId=COURSE_ID, profileId="layout-learner",
         nativeLang="en", targetLang="de", selfRatingSupported=True,
-        progressRevision=2, writingDrafts={}, cards=cards,
-        ratingSummary=dict(known=1, unknown=1, studied=0),
-        receipt=dict(
-            version=1, type="VOCABULARY_STUDY", mode=CARDS, score=None,
-            total=2, correct=0, reviewed=0, studied=2, completedAt=RATED,
-        ),
+        progressRevision=answered, writingDrafts={}, cards=cards, receipt=None,
     )
-    if focused:
-        session["focus"] = "SWIPE"
-    return session
+    if flashcards:
+        result["focus"] = "SWIPE"
+        unknown = int(answered > 0 and not all_known)
+        result["ratingSummary"] = dict(
+            known=answered - unknown, unknown=unknown, studied=0,
+        )
+    if saved:
+        result["practiceOnly"] = True
+    if mode == MEANING:
+        result["focus"] = "DUE"
+    if answered == 2:
+        result["receipt"] = dict(
+            version=1, type="VOCABULARY_STUDY", mode=mode, completedAt=STAMP,
+            score=None if flashcards else 0.5, reviewed=0 if flashcards else 2,
+            total=2, correct=0 if flashcards else 1, studied=2 if flashcards else 0,
+        )
+    return result
 
 
-def responses(focused: bool) -> dict[str, object]:
+def responses() -> dict[str, object]:
+    active = course(COURSE_ID, "de", "A2", "Everyday German")
+    active["activeClassId"] = identifier(77)
+    active["classes"] = [
+        dict(
+            id=identifier(77), order=1, status="AVAILABLE", attempt=1,
+            lesson=dict(title="At the train station", level="A2"),
+        )
+    ]
     courses = [
-        course(COURSE_ID, "de", "A2", "Everyday German"),
+        active,
         course("travel-spanish", "es", "A1", "Spanish for travel"),
         course(BLANK_ID, "de", "A2", "German travel notes"),
     ]
@@ -118,32 +150,46 @@ def responses(focused: bool) -> dict[str, object]:
             timeZone="UTC", todayIso="2026-06-12", currentStreak=3,
             longestStreak=5, days={
                 "2026-06-10": {"vocab": 2},
-                "2026-06-11": {"vocab": 4},
+                "2026-06-11": {"class": 1},
                 "2026-06-12": {"vocab": 3},
             },
         ),
         "overview": dict(
             due=dict(vocab=2, grammar=0), totalVocab=len(WORDS),
-            recent=[],
+            recent=[dict(
+                id=identifier(1), kind="VOCAB", status="ACTIVE",
+                vocabularyFormat=CARDS, startedAt=STAMP,
+            )],
         ),
         "notes": dict(body="At the station, ask for a ticket to Berlin.", materials=[]),
         "topics": dict(topics=[dict(query="train travel", label="Travel")]),
-        "dictionary": dictionary(False, focused),
-        "blank": dictionary(True, focused),
+        "dictionary": dictionary(False),
+        "blank": dictionary(True),
     }
-    # Both revisions short-circuit generation with unseen study words.
-    refill: dict[str, object] = dict(status="NOT_NEEDED", canRetry=False)
-    if focused:
-        refill["nextSwipeId"] = identifier(33)
-    payloads["refill"] = refill
-    payloads["ratings"] = ratings(focused)
-    payloads["initial"] = dict(
-        status="AVAILABLE", canRetry=False,
-        request=dict(
-            operationId=identifier(31), generation=1,
-            triggerSessionId=None, sourceHash="a" * 64,
-        ),
-    ) if focused else refill
+    for number, name in enumerate(["refill", "initial"]):
+        payloads[name] = dict(
+            status="AVAILABLE", canRetry=False,
+            **({"nextSwipeId": identifier(33)} if not number else {}),
+            request=dict(
+                operationId=identifier(30 + number), generation=1,
+                triggerSessionId=None if number else identifier(1),
+                sourceHash="a" * 64,
+            ),
+        )
+    for number, name in [(19, "knownRefill"), (21, "retryRefill")]:
+        failed = name == "retryRefill"
+        response = dict(
+            status="FAILED" if failed else "AVAILABLE", canRetry=failed,
+            nextSwipeId=identifier(40 + number),
+            request=dict(
+                operationId=identifier(70 + number),
+                generation=2 if failed else 1,
+                triggerSessionId=identifier(number), sourceHash="b" * 64,
+            ),
+        )
+        if failed:
+            response["error"] = "New words could not be prepared. You can try again."
+        payloads[name] = response
     return payloads
 
 
@@ -154,7 +200,20 @@ def exactly_once(source: str, match: str, replacement: str) -> str:
 
 
 def fixtures(source: str, focused: bool) -> str:
-    payloads = responses(focused)
+    payloads = responses()
+    sessions = {
+        "cards": study(CARDS, 0), "revealed": study(CARDS, 1),
+        "ratings": study(CARDS, 2), "meaning": study(MEANING, 0),
+        "correction": study(MEANING, 1), "results": study(MEANING, 2),
+        "word": study(WORD, 0), "listening": study(LISTENING, 0),
+        "known": dict(study(CARDS, 2, all_known=True), sessionId=identifier(19)),
+        "retry": dict(study(CARDS, 2), sessionId=identifier(21)),
+    }
+    if focused:
+        sessions["saved"] = study(CARDS, 0, saved=True)
+    else:
+        for session in sessions.values():
+            session.pop("focus", None)
     base = "/api/v1/courses/" + COURSE_ID
     blank = "/api/v1/courses/" + BLANK_ID
     routes = {
@@ -164,7 +223,6 @@ def fixtures(source: str, focused: bool) -> str:
         base + "/topics": "topics",
         base + "/notes": "notes",
         base + "/vocabulary": "dictionary",
-        base + "/vocabulary/refill": "refill",
         blank + "/vocabulary": "blank",
         blank + "/vocabulary/refill": "initial",
     }
@@ -175,11 +233,19 @@ def fixtures(source: str, focused: bool) -> str:
         f'\n        case ("GET", "{route}"):\n            status = 200\n'
         f"            body = NativeEvidence.{key}" for route, key in routes.items()
     )
+    cases += f"""
+        case ("GET", "{base}/vocabulary/refill"):
+            status = 200
+            switch url.query {{
+            case "sessionId={identifier(19)}": body = NativeEvidence.knownRefill
+            case "sessionId={identifier(21)}": body = NativeEvidence.retryRefill
+            default: body = NativeEvidence.refill
+            }}"""
     source = exactly_once(source, switch, switch + cases)
     source = exactly_once(source, 'body = #"{"courses":[]}"#', "body = NativeEvidence.courses")
     fields = "\n".join(
         f"    static let {key} = {as_swift(payload)}"
-        for key, payload in payloads.items()
+        for key, payload in {**payloads, **sessions}.items()
     )
     return source + "\nenum NativeEvidence {\n" + fields + "\n}\n"
 
@@ -198,6 +264,37 @@ def install(root: Path, check: bool) -> None:
     focused = "enum SottoVocabularyFocus:" in model
     print("Layout:", "focused" if focused else "classic")
     updates: dict[Path, str] = {}
+    visibility = {
+        sources / "Views/Learn/CourseListView.swift": "CourseDetailPane",
+    }
+    if not focused:
+        visibility[sources / "Views/Practice/VocabularyDictionaryView.swift"] = "VocabularyMeaningEditor"
+    for path, name in visibility.items():
+        original = path.read_text()
+        symbol = f"struct {name}: View {{"
+        revised = exactly_once(original, "private " + symbol, symbol)
+        if exactly_once(revised, symbol, "private " + symbol) != original:
+            raise ValueError("The view implementation changed")
+        updates[path] = revised
+    # Supply only the selected mode on first load. The real picker computes
+    # its own admission and renders the controls, notice and accessible hints.
+    picker = sources / "Views/Practice/VocabularyStudyPicker.swift"
+    original = picker.read_text()
+    initial = "if dictionary == nil && pending == nil { mode = preferredReview }"
+    selected = """if dictionary == nil && pending == nil {
+                    mode = Self.evidenceMode ?? preferredReview
+                    if Self.evidenceMode != nil { Self.evidenceChoice = admission(focus: nil) }
+                }"""
+    inputs = """
+extension VocabularyStudyPicker {
+    @MainActor static var evidenceMode: SottoVocabularyMode?
+    @MainActor static var evidenceChoice: SottoVocabularyAdmission?
+}
+"""
+    revised = exactly_once(original, initial, selected) + inputs
+    if exactly_once(revised.removesuffix(inputs), selected, initial) != original:
+        raise ValueError("Unexpected change to picker implementation")
+    updates[picker] = revised
     fixture_file = tests / "LayoutFixtures.swift"
     updates[fixture_file] = fixtures(fixture_file.read_text(), focused)
     test = tests / "LayoutAppearanceTests.swift"
@@ -205,6 +302,12 @@ def install(root: Path, check: bool) -> None:
     if "testNativeVocabularyEvidence" in source:
         raise ValueError("Test already installed")
     methods = (HERE / "Evidence.swift").read_text()
+    if focused:
+        methods = exactly_once(methods, "let content = editor", "let content = NavigationStack { editor }")
+        methods = exactly_once(
+            methods, '("13-listening", NativeEvidence.listening),',
+            '("13-listening", NativeEvidence.listening),\n        ("15-saved", NativeEvidence.saved),',
+        )
     header = "final class LayoutAppearanceTests: XCTestCase {"
     updates[test] = exactly_once(source, header, header + "\n" + indent(methods, "    ") + "\n")
     for path, text in updates.items():

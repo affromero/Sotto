@@ -12,7 +12,7 @@ jobs:
   capture:
     if: github.actor == github.repository_owner
     runs-on: xcode-27
-    timeout-minutes: 55
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
@@ -41,7 +41,7 @@ jobs:
           else:
               raise SystemExit('No available iOS runtime contains both required simulator devices')
           PY
-      - name: Verify notes and ratings on both revisions
+      - name: Compare real study layouts and refill choices
         run: |
           set -euo pipefail
           capture() {
@@ -73,8 +73,8 @@ jobs:
           for device in "$SOTTO_IPHONE_SIMULATOR" "$SOTTO_IPAD_SIMULATOR"; do
             name=iphone
             if [ "$device" = "$SOTTO_IPAD_SIMULATOR" ]; then name=ipad; fi
-            capture before 0722e2937b751757d7c5477b4d0b472a14f3f0b3 "$device" "$name"
-            capture after 588d568a14fc2d3732485cff5a5afba152a762d3 "$device" "$name"
+            capture before 588d568a14fc2d3732485cff5a5afba152a762d3 "$device" "$name"
+            capture after 4d5ee06d37bf82a96cae68872fdf822a2fd54278 "$device" "$name"
           done
       - name: Save the test attachments
         if: success() || failure()
