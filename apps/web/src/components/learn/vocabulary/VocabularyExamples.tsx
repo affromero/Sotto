@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { BookOpen } from 'lucide-react';
 import { vocabularyExamplesResponseSchema, type VocabularyExamplesResponse } from '@sotto/shared';
 import styles from './VocabularyStudyRunner.module.css';
 
@@ -72,41 +73,43 @@ export function VocabularyExamples({
     };
   }, [endpoint, open, profileId, retry, revealed]);
 
-  if (!open)
-    return (
-      <button className={styles.secondary} onClick={() => setOpen(true)}>
-        See two examples
-      </button>
-    );
   return (
-    <div className={styles.examples} aria-live="polite">
-      <h3>In context</h3>
-      {!value && !error && <p>Preparing examples…</p>}
-      {value?.status === 'PENDING' && <p>Preparing examples…</p>}
-      {value?.status === 'READY' && value.examples && (
-        <ol>
-          {value.examples.map((example, index) => (
-            <li key={index}>
-              <p>{example.sentence}</p>
-              {example.translation && <p>{example.translation}</p>}
-            </li>
-          ))}
-        </ol>
+    <>
+      <button className={styles.secondary} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <BookOpen size={18} aria-hidden="true" />
+        {open ? 'Hide examples' : 'See two examples'}
+      </button>
+      {open && (
+        <div className={styles.examples} aria-live="polite">
+          <h3>In context</h3>
+          {!value && !error && <p>Preparing examples…</p>}
+          {value?.status === 'PENDING' && <p>Preparing examples…</p>}
+          {value?.status === 'READY' && value.examples && (
+            <ol>
+              {value.examples.map((example, index) => (
+                <li key={index}>
+                  <p>{example.sentence}</p>
+                  {example.translation && <p>{example.translation}</p>}
+                </li>
+              ))}
+            </ol>
+          )}
+          {value?.status === 'FAILED' && <p>{value.error ?? 'Examples could not be prepared.'}</p>}
+          {error && <p role="alert">{error}</p>}
+          {(error || (value?.status === 'FAILED' && value.canRetry)) && (
+            <button
+              className={styles.secondary}
+              onClick={() => {
+                shouldRetry.current = !error;
+                setError('');
+                setRetry((current) => current + 1);
+              }}
+            >
+              {error ? 'Check examples' : 'Try again'}
+            </button>
+          )}
+        </div>
       )}
-      {value?.status === 'FAILED' && <p>{value.error ?? 'Examples could not be prepared.'}</p>}
-      {error && <p role="alert">{error}</p>}
-      {(error || (value?.status === 'FAILED' && value.canRetry)) && (
-        <button
-          className={styles.secondary}
-          onClick={() => {
-            shouldRetry.current = !error;
-            setError('');
-            setRetry((current) => current + 1);
-          }}
-        >
-          {error ? 'Check examples' : 'Try again'}
-        </button>
-      )}
-    </div>
+    </>
   );
 }

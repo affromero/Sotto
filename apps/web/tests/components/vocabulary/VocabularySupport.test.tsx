@@ -51,7 +51,11 @@ describe('learner vocabulary support', () => {
         onSaved={onSaved}
       />
     );
-    await user.click(await screen.findByRole('radio', { name: /forget what a word means/i }));
+    const group = await screen.findByRole('group', { name: /What makes vocabulary difficult/ });
+    expect(group).toHaveAccessibleDescription(/guides future lessons and practice/);
+    const meaning = screen.getByRole('radio', { name: /forget what a word means/i });
+    await user.click(meaning);
+    expect(meaning).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Save vocabulary support' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/saved/i);
     expect(fetch).toHaveBeenCalledWith(

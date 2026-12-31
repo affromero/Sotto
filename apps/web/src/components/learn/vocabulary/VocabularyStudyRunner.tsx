@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import {
   vocabularyStudyActionSchema,
   vocabularyStudySessionSchema,
@@ -9,6 +10,7 @@ import {
 } from '@sotto/shared';
 import {
   flushLearningProgress,
+  ProgressSaveError,
   retainedLearningProgress,
   useLearningProgress,
 } from '../progress/useLearningProgress';
@@ -20,7 +22,7 @@ import styles from './VocabularyStudyRunner.module.css';
 export const STUDY_MODES = {
   FLASHCARDS: {
     title: 'Flashcards',
-    hint: 'Think of the meaning, then swipe left or right.',
+    hint: 'Swipe left to reveal or right if you know it.',
   },
   MEANING_RECALL: {
     title: 'Remember the meaning',
@@ -36,13 +38,15 @@ export const STUDY_MODES = {
   },
 } as const;
 
+type ExitStudy = (reason?: 'unconfirmed') => void;
+
 export function VocabularyStudyRunner({
   start,
   onDone,
   onSessionChange,
 }: {
   start: VocabularyStudySession;
-  onDone: () => void;
+  onDone: ExitStudy;
   onSessionChange?: (session: VocabularyStudySession) => void;
 }) {
   const [current, setCurrent] = useState(start);
@@ -71,7 +75,11 @@ function swipeMisses(recent: ReviewedCard[], session: VocabularyStudySession) {
   for (const card of session.cards) {
     if (card.feedback?.selfRating !== 'UNKNOWN') continue;
     words.delete(card.feedback.lemma);
-    words.set(card.feedback.lemma, { ...card, feedback: card.feedback });
+    words.set(card.feedback.lemma, {
+      ...card,
+      feedback: card.feedback,
+      originSessionId: session.sessionId,
+    });
   }
   return [...words.values()].slice(-8);
 }
@@ -122,7 +130,7 @@ function VocabularyStudyRunnerContent({
   start: VocabularyStudySession;
   recent: ReviewedCard[];
   cycleSaved: boolean;
-  onDone: () => void;
+  onDone: ExitStudy;
   onContinue: (session: VocabularyStudySession, missed: ReviewedCard[]) => void;
 }) {
   const [session, setSession] = useState(start);
@@ -155,6 +163,8 @@ function VocabularyStudyRunnerContent({
   const [pauseAfterSet, setPauseAfterSet] = useState(false);
   const pauseHelp = useId();
   const [reviewing, setReviewing] = useState(false);
+  const leaveWarning = useRef<HTMLDivElement>(null);
+  const showWarning = useRef(false);
   const flashcards = session.mode === 'FLASHCARDS';
   const saveError = useLearningProgress(
     endpoint,
@@ -212,6 +222,12 @@ function VocabularyStudyRunnerContent({
     };
   }, [ratingKey, start]);
 
+  useEffect(() => {
+    if (busy || !showWarning.current) return;
+    showWarning.current = false;
+    leaveWarning.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+  }, [busy, saveError]);
+
   async function leave() {
     setBusy(true);
     setError('');
@@ -219,6 +235,10 @@ function VocabularyStudyRunnerContent({
       await flushLearningProgress(endpoint, '', session.progressRevision);
       onDone();
     } catch (cause) {
+      if (cause instanceof ProgressSaveError && !flashcards) {
+        showWarning.current = true;
+        return;
+      }
       setError(
         cause instanceof Error ? cause.message : 'Your progress must be saved before leaving.'
       );
@@ -326,6 +346,7 @@ function VocabularyStudyRunnerContent({
       setSession(updated);
       setPending(null);
     } catch (cause) {
+      if (cause instanceof ProgressSaveError && !flashcards) return;
       setError(
         cause instanceof Error
           ? cause.message
@@ -396,10 +417,10 @@ function VocabularyStudyRunnerContent({
   if (unavailable)
     return (
       <section className={styles.root} aria-label={description.title}>
-        <p className={styles.error} role="alert">
-          {error || 'This session is no longer available.'}
-        </p>
-        <button className={styles.secondary} onClick={onDone}>
+        <h1 className={styles.error}>
+          <span role="alert">{error || 'This session is no longer available.'}</span>
+        </h1>
+        <button className={styles.secondary} onClick={() => onDone()}>
           Back to vocabulary
         </button>
       </section>
@@ -425,26 +446,51 @@ function VocabularyStudyRunnerContent({
         cycleSaved={cycleSaved}
         recentMisses={missed}
         live={finishedHere && !pauseAfterSet}
-        onDone={onDone}
+        onDone={() => onDone()}
         onContinue={(next) => onContinue(next, missed)}
       />
     );
 
   const nextIndex = session.cards.findIndex((item) => !item.feedback);
+  const unconfirmedRating = pending?.action === 'RATE' && !busy;
   return (
-    <section className={styles.root} aria-label={description.title}>
-      <div className={styles.topline}>
-        <p className={styles.eyebrow}>{description.title}</p>
+    <section className={`${styles.root} ${styles.active}`} aria-label={description.title}>
+      <header className={styles.topline}>
+        <h1 className={styles.eyebrow}>
+          {session.mode === 'MEANING_RECALL'
+            ? 'Recall'
+            : session.mode === 'LISTENING_RECALL'
+              ? 'Listening'
+              : description.title}
+        </h1>
+        {!showLastMeaning && (
+          <button
+            className={styles.exit}
+            onClick={() =>
+              ratingStorageError || unconfirmedRating ? onDone('unconfirmed') : void leave()
+            }
+            disabled={busy}
+          >
+            <X size={18} aria-hidden="true" />
+            {ratingStorageError
+              ? 'Back to vocabulary'
+              : unconfirmedRating
+                ? 'Leave for now'
+                : 'Save and leave'}
+          </button>
+        )}
+      </header>
+      <div className={styles.track}>
+        <progress
+          className={styles.progress}
+          max={session.cards.length}
+          value={session.cards.filter((item) => item.feedback).length}
+          aria-label="Words reviewed"
+        />
         <span>
           {index + 1} / {session.cards.length}
         </span>
       </div>
-      <progress
-        className={styles.progress}
-        max={session.cards.length}
-        value={session.cards.filter((item) => item.feedback).length}
-        aria-label="Words reviewed"
-      />
       {!card.feedback ? (
         <p className={styles.hint}>
           {session.practiceOnly ? (
@@ -453,7 +499,7 @@ function VocabularyStudyRunnerContent({
             <>
               <span className={styles.touchHint}>{description.hint}</span>
               <span className={styles.keyHint}>
-                Think of the meaning, then use the left or right arrow key.
+                Use the left arrow to reveal or the right arrow if you know it.
               </span>
             </>
           ) : (
@@ -483,6 +529,9 @@ function VocabularyStudyRunnerContent({
           {error}
         </p>
       )}
+      {unconfirmedRating && !ratingStorageError && (
+        <p className={styles.hint}>You can leave and retry the saved rating on this device.</p>
+      )}
       {awaitingConfirmation && !sessionConflict && (
         <button
           className={styles.primary}
@@ -503,8 +552,18 @@ function VocabularyStudyRunnerContent({
         </button>
       )}
       <LearningSaveRecovery endpoint={endpoint} error={saveError} />
+      {saveError && !flashcards && !busy && (
+        <div ref={leaveWarning} className={styles.unsynced}>
+          <p>
+            Your draft hasn’t synced. Copy your answer before leaving in case it can’t be recovered.
+          </p>
+          <button className={styles.secondary} onClick={() => onDone('unconfirmed')}>
+            Leave without syncing
+          </button>
+        </div>
+      )}
       <div className={styles.actions}>
-        {showLastMeaning ? (
+        {showLastMeaning && (
           <button
             className={styles.secondary}
             onClick={() => {
@@ -513,19 +572,6 @@ function VocabularyStudyRunnerContent({
             }}
           >
             See results
-          </button>
-        ) : (
-          <button
-            className={styles.secondary}
-            onClick={() => (ratingStorageError ? onDone() : void leave())}
-            disabled={busy || (pending?.action === 'RATE' && !ratingStorageError)}
-          >
-            {ratingStorageError ? 'Back to vocabulary' : 'Save and leave'}
-          </button>
-        )}
-        {canSwipe && missed.length > 0 && (
-          <button className={styles.secondary} onClick={() => setReviewing(true)}>
-            Recall {missed.length} {missed.length === 1 ? 'word' : 'words'}
           </button>
         )}
         {card.feedback &&
@@ -550,25 +596,33 @@ function VocabularyStudyRunnerContent({
             </button>
           ))}
       </div>
-      {session.focus === 'SWIPE' && !session.receipt && session.selfRatingSupported && (
-        <>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={pauseAfterSet}
-            aria-describedby={pauseHelp}
-            className={styles.pause}
-            onClick={() => setPauseAfterSet((value) => !value)}
-            disabled={busy || !ratingReady || ratingStorageError}
-          >
-            <span aria-hidden="true" />
-            Pause after this set
+      <div className={styles.sessionTools}>
+        {canSwipe && missed.length > 0 && (
+          <button className={styles.secondary} onClick={() => setReviewing(true)}>
+            Recall {missed.length} {missed.length === 1 ? 'word' : 'words'}
           </button>
-          <p id={pauseHelp} hidden>
-            Show results without opening another set or requesting more words.
-          </p>
-        </>
-      )}
+        )}
+
+        {session.focus === 'SWIPE' && !session.receipt && session.selfRatingSupported && (
+          <>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pauseAfterSet}
+              aria-describedby={pauseHelp}
+              className={styles.pause}
+              onClick={() => setPauseAfterSet((value) => !value)}
+              disabled={busy || !ratingReady || ratingStorageError}
+            >
+              <span aria-hidden="true" />
+              Pause swiping after this set
+            </button>
+            <p id={pauseHelp} hidden>
+              Show results without opening another set or requesting more words.
+            </p>
+          </>
+        )}
+      </div>
     </section>
   );
 }

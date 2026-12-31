@@ -108,9 +108,11 @@ describe('Sidebar', () => {
   });
 
   it('has proper ARIA navigation labels', () => {
-    const { container } = render(<Sidebar currentPath="/learn" />);
-    expect(screen.getByLabelText('Main navigation')).toBeInTheDocument();
-    expect(container.querySelector('nav[aria-label="Dashboard navigation"]')).toBeInTheDocument();
+    render(<Sidebar currentPath="/settings/devices" />);
+    expect(screen.getByRole('complementary', { name: 'Main navigation' })).toContainElement(
+      screen.getByRole('navigation', { name: 'Dashboard navigation' })
+    );
+    expect(screen.getByRole('link', { current: 'page' })).toHaveAccessibleName('Settings');
   });
 
   it('logo links to home page', () => {

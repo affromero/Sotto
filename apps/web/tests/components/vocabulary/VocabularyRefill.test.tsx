@@ -465,7 +465,9 @@ describe('continuing a swipe session', () => {
       .mockResolvedValueOnce(Response.json({ status: 'FAILED', canRetry: false, error }));
     render(<SwipePractice />);
 
-    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    const retry = await screen.findByRole('button', { name: 'Try again for new words' });
+    expect(retry).toHaveAccessibleDescription(/recent words.*Provider fees may apply/);
+    await user.click(retry);
     expect(await screen.findByText(error)).toBeVisible();
     expect(screen.queryByRole('button')).toBeNull();
     expect(submissions()).toEqual([]);

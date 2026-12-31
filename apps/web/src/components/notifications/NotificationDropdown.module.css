@@ -3,17 +3,24 @@
 }
 
 .dropdown {
-  position: absolute;
-  bottom: calc(100% + var(--spacing-sm));
-  left: 0;
+  position: fixed;
+  top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
+  right: 12px;
+  width: min(380px, 100% - 24px);
   z-index: var(--z-dropdown);
 }
 
-@media (max-width: 420px) {
-  .dropdown {
-    position: fixed;
-    top: var(--topbar-height);
-    right: 0;
-    left: 0;
+:global(dialog) .dropdown {
+  width: min(296px, 100% - 72px);
+  left: 12px;
+}
+
+@media (min-width: 769px) {
+  :global(aside) .dropdown {
+    inset: auto auto 156px 16px;
+  }
+
+  :global(body[data-mini-player] aside) .dropdown {
+    bottom: calc(156px + var(--mini-player-height));
   }
 }

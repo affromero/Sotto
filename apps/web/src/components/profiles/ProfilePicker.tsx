@@ -170,74 +170,93 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
           className={styles.panel}
           role="dialog"
           aria-modal="true"
-          aria-label={isEdit ? 'Edit profile' : 'Add a learner'}
+          aria-labelledby="profile-title"
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) closeEditor();
           }}
         >
-          <h1 className={styles.panelTitle}>{isEdit ? 'Edit profile' : 'Add a learner'}</h1>
+          <h1 id="profile-title">{isEdit ? 'Edit profile' : 'Add a learner'}</h1>
 
-          <label className={styles.fieldLabel} htmlFor="profile-name">
-            Name
-          </label>
-          <input
-            id="profile-name"
-            className={styles.nameInput}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={100}
-            autoComplete="off"
-            disabled={busy}
-            autoFocus
-          />
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy || !name.trim()) return;
+              if (isEdit) void saveEdit(editor.profile);
+              else void saveCreate();
+            }}
+          >
+            <label className={styles.fieldLabel} htmlFor="profile-name">
+              Name
+            </label>
+            <input
+              id="profile-name"
+              className={styles.nameInput}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+              autoComplete="off"
+              enterKeyHint="done"
+              disabled={busy}
+              autoFocus
+            />
 
-          <span className={styles.fieldLabel}>Avatar</span>
-          <div className={styles.animalGrid} role="radiogroup" aria-label="Choose an avatar">
-            {ANIMAL_AVATARS.map((a) => (
-              <label key={a.slug} className={styles.animalTile}>
-                <input
-                  type="radio"
-                  name="avatar"
-                  value={a.slug}
-                  checked={a.slug === avatarSlug}
-                  aria-label={a.name}
-                  onChange={() => setAvatarSlug(a.slug)}
-                  disabled={busy}
-                />
-                <Image src={`/avatars/${a.slug}.png`} alt="" width={64} height={64} />
-              </label>
-            ))}
-          </div>
+            <span className={styles.fieldLabel}>Avatar</span>
+            <div className={styles.animalGrid} role="radiogroup" aria-label="Choose an avatar">
+              {ANIMAL_AVATARS.map((a) => (
+                <label key={a.slug} className={styles.animalTile}>
+                  <input
+                    type="radio"
+                    name="avatar"
+                    value={a.slug}
+                    checked={a.slug === avatarSlug}
+                    aria-label={a.name}
+                    onChange={() => setAvatarSlug(a.slug)}
+                    disabled={busy}
+                  />
+                  <Image src={`/avatars/${a.slug}.png`} alt="" width={64} height={64} />
+                  {a.slug === avatarSlug && (
+                    <span className={styles.selected}>
+                      <Check size={13} strokeWidth={3} aria-hidden="true" />
+                    </span>
+                  )}
+                </label>
+              ))}
+            </div>
 
-          {error && (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          )}
+            {error && (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            )}
 
-          <div className={styles.panelActions}>
-            <button type="button" className={styles.ghostBtn} onClick={closeEditor} disabled={busy}>
-              <X size={16} aria-hidden="true" /> Cancel
-            </button>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              onClick={() => (isEdit ? saveEdit(editor.profile) : saveCreate())}
-              disabled={busy || name.trim().length === 0}
-            >
-              <Check size={16} aria-hidden="true" /> {isEdit ? 'Save' : 'Create'}
-            </button>
-            {canDelete && (
+            <div className={styles.panelActions}>
               <button
                 type="button"
-                className={styles.dangerBtn}
-                onClick={() => isEdit && deleteProfile(editor.profile)}
+                className={styles.ghostBtn}
+                onClick={closeEditor}
                 disabled={busy}
               >
-                <Trash2 size={16} aria-hidden="true" /> Delete
+                <X size={16} aria-hidden="true" /> Cancel
               </button>
-            )}
-          </div>
+              <button
+                type="submit"
+                className={styles.primaryBtn}
+                disabled={busy || name.trim().length === 0}
+              >
+                <Check size={16} aria-hidden="true" /> {isEdit ? 'Save' : 'Create'}
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  className={styles.dangerBtn}
+                  onClick={() => isEdit && deleteProfile(editor.profile)}
+                  disabled={busy}
+                >
+                  <Trash2 size={16} aria-hidden="true" /> Delete
+                </button>
+              )}
+            </div>
+          </form>
         </div>
       </EntryScreen>
     );
@@ -245,37 +264,47 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
 
   return (
     <EntryScreen>
-      <h1 className={styles.heading}>{managing ? 'Manage profiles' : 'Who’s learning?'}</h1>
-      {!hydrated && <p role="status">Getting profiles ready…</p>}
+      <div className={styles.panel}>
+        <h1>{managing ? 'Manage profiles' : 'Who’s learning?'}</h1>
+        {!hydrated && <p role="status">Getting profiles ready…</p>}
 
-      <div className={styles.row}>
-        {profiles.map((p) => (
-          <button
-            key={p.id}
-            id={`profile-${p.id}`}
-            type="button"
-            className={styles.profile}
-            onClick={() => pick(p)}
-            disabled={!hydrated || busy}
-            aria-label={managing ? `Edit ${p.name}` : `Switch to ${p.name}`}
-            aria-describedby={`profile-summary-${p.id}`}
-            aria-current={p.id === activeId ? 'true' : undefined}
-          >
-            <Image className={styles.avatar} src={p.avatarUrl} alt="" width={56} height={56} />
-            <span className={styles.identity}>
-              <bdi className={styles.name}>{p.name}</bdi>
-              <span className={styles.meta} id={`profile-summary-${p.id}`}>
-                {p.isOwner && <span>Owner · </span>}
-                <span>{metaLine(p)}</span>
-              </span>
-            </span>
-            {managing ? (
-              <Pencil size={18} aria-hidden="true" />
-            ) : (
-              <ChevronRight size={20} aria-hidden="true" />
-            )}
-          </button>
-        ))}
+        <ul className={styles.row} aria-label="Learner profiles">
+          {profiles.map((p) => (
+            <li key={p.id}>
+              <button
+                id={`profile-${p.id}`}
+                type="button"
+                className={styles.profile}
+                onClick={() => pick(p)}
+                disabled={!hydrated || busy}
+                aria-label={managing ? `Edit ${p.name}` : `Switch to ${p.name}`}
+                aria-describedby={`profile-summary-${p.id}`}
+                aria-current={p.id === activeId ? 'true' : undefined}
+              >
+                <span className={styles.avatar}>
+                  <Image src={p.avatarUrl} alt="" width={60} height={60} />
+                  {!managing && p.id === activeId && (
+                    <span className={styles.selected}>
+                      <Check size={13} strokeWidth={3} aria-hidden="true" />
+                    </span>
+                  )}
+                </span>
+                <span className={styles.identity}>
+                  <bdi className={styles.name}>{p.name}</bdi>
+                  <span className={styles.meta} id={`profile-summary-${p.id}`}>
+                    {p.isOwner && <span>Owner · </span>}
+                    <span>{metaLine(p)}</span>
+                  </span>
+                </span>
+                {managing ? (
+                  <Pencil size={18} aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={20} aria-hidden="true" />
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
 
         {!managing && canCreateProfiles && (
           <button
@@ -285,26 +314,34 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
             onClick={openCreate}
             disabled={!hydrated || busy}
           >
-            <Plus size={22} aria-hidden="true" /> Add learner
+            <Plus size={20} aria-hidden="true" /> Add learner
           </button>
         )}
+
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+
+        <button
+          id="manage-profiles"
+          type="button"
+          className={managing ? styles.primaryBtn : styles.manageBtn}
+          disabled={!hydrated || busy}
+          onClick={() => setManaging((m) => !m)}
+        >
+          {managing ? (
+            <>
+              <Check size={18} aria-hidden="true" /> Done
+            </>
+          ) : (
+            <>
+              <Pencil size={16} aria-hidden="true" /> Manage profiles
+            </>
+          )}
+        </button>
       </div>
-
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
-
-      <button
-        id="manage-profiles"
-        type="button"
-        className={styles.manageBtn}
-        disabled={!hydrated || busy}
-        onClick={() => setManaging((m) => !m)}
-      >
-        {managing ? 'Done' : 'Manage profiles'}
-      </button>
     </EntryScreen>
   );
 }

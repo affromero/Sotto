@@ -52,11 +52,11 @@ export default async function PracticePage({ searchParams }: PracticePageProps) 
   return (
     <main className={styles.root}>
       <header className={styles.header}>
+        <h1 className={styles.title}>Practice</h1>
         <Link href="/learn" className={styles.backLink}>
           <ArrowLeft size={18} aria-hidden="true" />
           Back to courses
         </Link>
-        <h1 className={styles.title}>Practice</h1>
       </header>
 
       {courses.length === 0 ? (
@@ -70,7 +70,8 @@ export default async function PracticePage({ searchParams }: PracticePageProps) 
             </>
           ) : (
             <>
-              <p>Take a placement test to start practicing in your first course.</p>
+              <h2>Choose your first course</h2>
+              <p>Find your level to start practicing.</p>
               <Link href="/learn/placement" className={styles.ctaButton}>
                 Take placement test
               </Link>

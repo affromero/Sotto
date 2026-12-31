@@ -10,13 +10,13 @@ struct VocabularyCardSurface<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18, content: content)
-            .frame(maxWidth: .infinity, minHeight: 260, alignment: .leading)
-            .padding(22)
-            .background(SottoTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+        VStack(spacing: 18, content: content)
+            .frame(maxWidth: .infinity, minHeight: 250)
+            .padding(20)
+            .background(SottoTheme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(offset == 0 ? SottoTheme.line : offset > 0 ? SottoTheme.success : SottoTheme.rose,
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .stroke(offset == 0 ? SottoTheme.line.opacity(0.6) : offset > 0 ? SottoTheme.success : SottoTheme.rose,
                             lineWidth: committed ? 3 : 1)
                     .allowsHitTesting(false)
             }
@@ -51,28 +51,45 @@ struct VocabularyCardSurface<Content: View>: View {
 }
 
 struct VocabularyRatingButtons: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isEnabled) private var enabled
     let rate: (Bool) -> Void
 
     var body: some View {
-        SottoAdaptiveStack(spacing: 8) {
-            Button { rate(false) } label: {
-                Label("Reveal meaning", systemImage: "arrow.left")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered).tint(SottoTheme.rose)
-            .accessibilityLabel("Reveal meaning")
-            Button { rate(true) } label: {
-                Label("Know it", systemImage: "arrow.right")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent).tint(SottoTheme.primary)
-            .accessibilityLabel("Know it")
+        let stack = dynamicTypeSize > .xLarge
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+        stack {
+            action("Reveal meaning", known: false)
+            action("Know it", known: true)
         }
-        .controlSize(.large)
+        .opacity(enabled ? 1 : 0.6)
+    }
+
+    private func action(_ title: String, known: Bool) -> some View {
+        Button { rate(known) } label: {
+            VStack(spacing: 4) {
+                Image(systemName: known ? "arrow.right" : "arrow.left")
+                Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(known ? SottoTheme.onPrimary : SottoTheme.rose)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(known ? SottoTheme.success : SottoTheme.rose.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(known ? "Marks the word as known." : "Marks the word as still learning.")
     }
 }
 
 struct VocabularyRecallControls: View {
+    @FocusState private var focused: Bool
     let mode: SottoVocabularyMode
     @Binding var answer: String
     let check: () -> Void
@@ -82,7 +99,20 @@ struct VocabularyRecallControls: View {
 
     var body: some View {
         TextField(mode == .word ? "The word" : "Its meaning", text: $answer)
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.plain)
+            .font(.title3)
+            .focused($focused)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 54)
+            .background(SottoTheme.paper, in: RoundedRectangle(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(focused ? SottoTheme.primary : SottoTheme.line, lineWidth: focused ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .submitLabel(.done)
@@ -92,7 +122,9 @@ struct VocabularyRecallControls: View {
         }
         .buttonStyle(.borderedProminent).tint(SottoTheme.primary).controlSize(.large)
         .disabled(empty)
-        Button("I can’t recall it", action: reveal)
-            .buttonStyle(.bordered).tint(SottoTheme.primary).controlSize(.large)
+        Button(action: reveal) {
+            Text("I can’t recall it").frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderless).tint(SottoTheme.primary)
     }
 }

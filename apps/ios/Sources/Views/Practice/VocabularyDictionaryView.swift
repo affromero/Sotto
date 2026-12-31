@@ -11,11 +11,14 @@ struct VocabularyDictionaryQuery: Equatable {
 }
 
 struct VocabularyDictionaryView: View {
+    static let searchAnchor = "vocabulary-dictionary-search"
+
     @EnvironmentObject private var model: SottoAppModel
     let courseId: String
     let dictionary: SottoDictionary
     @Binding var selected: Set<String>
     @Binding var query: VocabularyDictionaryQuery
+    @Binding var focusSearch: Bool
     let disabled: Bool
     let onEdit: (SottoDictionaryWord) -> Void
     let onSupportSaved: (String?) -> Void
@@ -24,6 +27,7 @@ struct VocabularyDictionaryView: View {
     @State private var busyMaterial: String?
     @State private var supportChoice: String?
     @State private var savingSupport = false
+    @AccessibilityFocusState private var searchFocused: Bool
 
     private var support: String {
         supportChoice ?? dictionary.vocabularySupport ?? ""
@@ -35,9 +39,17 @@ struct VocabularyDictionaryView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onChange(of: query.search) { _, _ in query.page = 1 }
+                .accessibilityFocused($searchFocused)
+                .onChange(of: focusSearch, initial: true) { _, requested in
+                    // The row may be created only after the form scrolls into the dictionary.
+                    guard requested else { return }
+                    searchFocused = true
+                    focusSearch = false
+                }
+                .id(Self.searchAnchor)
             Picker("Show", selection: $query.filter) {
                 Text("All words").tag("all")
-                Text("Unseen").tag("unseen")
+                Text("New").tag("unseen")
                 Text("Learning").tag("learning")
                 Text("Due").tag("due")
                 Text("Strong").tag("strong")
@@ -59,8 +71,8 @@ struct VocabularyDictionaryView: View {
                         .font(.headline)
                     if dictionary.counts.hasStudyWords != false {
                         Text(query.courseNotesOnly
-                             ? "This is the full dictionary. Selecting words switches from notes to your selection."
-                             : "Select up to 24 words to practice together. Search or change pages to add more.")
+                             ? "Selecting words switches from notes to your selection."
+                             : "Choose up to 24 words across pages.")
                             .font(.callout).foregroundStyle(SottoTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -174,7 +186,7 @@ struct VocabularyWordRow: View {
 
     var body: some View {
         let hasWord = !word.lemma.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if !hasWord {
                 Text("This entry has no word to practice.")
                     .foregroundStyle(SottoTheme.muted)
@@ -188,14 +200,16 @@ struct VocabularyWordRow: View {
                     .accessibilityLabel("Add meaning for \(word.lemma)")
                     .disabled(disabled)
             }
-            if word.lastReviewed != nil {
-                Text("Estimated strength \(Int((word.mastery * 100).rounded()))% · \(word.reviews) \(word.reviews == 1 ? "review" : "reviews")")
-                    .font(.footnote).foregroundStyle(SottoTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+            if word.hasMeaning && hasWord {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { reviewStatus }
+                    VStack(alignment: .leading, spacing: 4) { reviewStatus }
+                }
+                .font(.subheadline)
             }
             if hasWord {
                 VocabularyPronunciation(path: "/api/v1/courses/\(courseId)/vocabulary/\(word.id)/audio")
-                    .controlSize(.large)
+                    .font(.callout.weight(.medium))
             }
             if !word.sources.isEmpty {
                 DisclosureGroup("\(word.sourceCount) source \(word.sourceCount == 1 ? "location" : "locations")") {
@@ -211,7 +225,9 @@ struct VocabularyWordRow: View {
 
     @ViewBuilder private var selectableWord: some View {
         if dynamicTypeSize.isAccessibilitySize { definition }
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .center, spacing: 6) {
+            if dynamicTypeSize.isAccessibilitySize { Spacer() }
+            else { definition }
             Button(action: onSelect) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
@@ -222,8 +238,6 @@ struct VocabularyWordRow: View {
             .accessibilityLabel("Select \(word.lemma)")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .disabled(disabled || (!selected && !canAdd))
-            if dynamicTypeSize.isAccessibilitySize { Spacer() }
-            else { definition }
             Button(action: onEdit) {
                 Image(systemName: "pencil")
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -232,9 +246,26 @@ struct VocabularyWordRow: View {
             .accessibilityLabel("Edit meanings for \(word.lemma)")
             .disabled(disabled)
         }
-        Text(word.state == "due" ? "Review due" : word.state.capitalized)
-            .font(.subheadline.weight(.medium))
+    }
+
+    private var stateLabel: String {
+        switch word.state {
+        case "unseen": "New"
+        case "introduced": "Seen"
+        case "due": "Review due"
+        default: word.state.capitalized
+        }
+    }
+
+    @ViewBuilder private var reviewStatus: some View {
+        Text(stateLabel)
+            .fontWeight(.semibold)
             .foregroundStyle(word.state == "due" ? SottoTheme.primary : SottoTheme.muted)
+        if word.lastReviewed != nil {
+            Text("Estimated strength \(Int((word.mastery * 100).rounded()))% · \(word.reviews) \(word.reviews == 1 ? "review" : "reviews")")
+                .foregroundStyle(SottoTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var definition: some View {
@@ -243,9 +274,11 @@ struct VocabularyWordRow: View {
                 .font(.system(.title2, design: .serif, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if word.hasMeaning { Text(word.translation).fixedSize(horizontal: false, vertical: true) }
-            if let part = word.partOfSpeech {
-                Text(part).font(.callout.italic()).foregroundStyle(SottoTheme.muted)
+            if word.hasMeaning || word.partOfSpeech != nil {
+                let details = [word.hasMeaning ? word.translation : nil, word.partOfSpeech]
+                Text(details.compactMap { $0 }.joined(separator: " · "))
+                    .foregroundStyle(SottoTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

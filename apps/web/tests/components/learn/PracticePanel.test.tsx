@@ -264,8 +264,16 @@ describe('PracticePanel suggestions', () => {
     );
     fireEvent.click(screen.getByText('Plan a short practice'));
     expect(await screen.findByRole('button', { name: 'Start writing' })).toBeVisible();
+    const activities = screen.getByRole('list', { name: 'Suggested activities' });
+    expect(activities).toHaveTextContent('Start grammar');
+    expect(activities).toHaveTextContent('Start writing');
     expect(screen.getByText('3 suggested reviews')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '1 activity' }));
+    expect(activities).toHaveTextContent('Start grammar');
+    expect(screen.getByRole('button', { name: '1 activity' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     expect(screen.queryByRole('button', { name: 'Start writing' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Read a familiar passage aloud'));
     expect(screen.getByText('Der Zug kommt.')).toHaveAttribute('lang', 'de');

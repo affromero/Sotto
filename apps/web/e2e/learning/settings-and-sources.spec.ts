@@ -13,6 +13,51 @@ async function signIn(page: Page, learnerName: string) {
   await expect(page).toHaveURL(/\/(dashboard|learn)$/);
 }
 
+test('a learner can jump to another course and open its dictionary with the keyboard', async ({
+  page,
+}) => {
+  const learner = await seedBrowserLearner('Browser language switcher');
+  const french = await seedLearningMapCourse('fr', 'A1', learner.id);
+  const japanese = await seedLearningMapCourse('ja', 'A2', learner.id);
+  const source = await database.curriculum.findUniqueOrThrow({
+    where: { id: japanese.curriculumId! },
+  });
+  const destination = await database.curriculum.findUniqueOrThrow({
+    where: { id: french.curriculumId! },
+  });
+  await signIn(page, learner.name);
+  await page.goto('/learn');
+  const items = page.getByRole('listitem');
+  const start = items.getByLabel(`Switch course from ${source.title}`);
+  const label = `Switch course from ${destination.title}`;
+  const selected = items.filter({ has: page.getByLabel(label) });
+  const heading = selected.getByLabel(label);
+  const takeClass = selected.getByRole('button', { name: 'Take a class at this level' });
+  await expect(takeClass).toBeEnabled();
+  await start.focus();
+  await page.keyboard.press('Enter');
+  const course = page.getByRole('navigation', { name: `Other courses from ${source.title}` });
+  const target = course.getByRole('link', { name: destination.title });
+  await page.keyboard.press('Tab');
+  await expect(target).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const dictionary = selected.getByRole('link', { name: /Vocabulary/ });
+  await expect(dictionary).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Tab');
+  await expect(selected.getByRole('link', { name: 'Confirm your level' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(takeClass).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dictionary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/learn/vocabulary' && url.searchParams.get('course') === french.id
+  );
+  await expect(page.getByText(destination.title, { exact: true }).first()).toBeVisible();
+});
+
 test('a sourced class rejects an unreadable link and lets the learner edit their source', async ({
   page,
 }) => {
@@ -69,21 +114,29 @@ test('a sourced class rejects an unreadable link and lets the learner edit their
   const sourceBottom = await source.evaluate((element) => element.getBoundingClientRect().bottom);
   const alertTop = await alert.evaluate((element) => element.getBoundingClientRect().top);
   expect(alertTop - sourceBottom).toBeLessThan(24);
-  const alertBottom = await alert.evaluate((element) => element.getBoundingClientRect().bottom);
   const mobileNavigationTop = await page
     .getByRole('navigation', { name: 'Mobile navigation' })
     .evaluate((element) => element.getBoundingClientRect().top);
-  expect(alertBottom).toBeLessThan(mobileNavigationTop);
+  await expect
+    .poll(() => alert.evaluate((element) => element.getBoundingClientRect().bottom))
+    .toBeLessThan(mobileNavigationTop);
+  await expect(source).toBeInViewport({ ratio: 1 });
   await expect(source).toHaveValue(url);
   await expect(card.getByRole('button', { name: 'Build a class from this link' })).toBeEnabled();
   expect(await database.courseClass.count({ where: { courseId: course.id } })).toBe(classCount);
   await page.screenshot({ path: test.info().outputPath('sourced-class-rejection-375.png') });
+  await source.fill('https://example.org/another-article');
+  await expect(alert).toHaveCount(0);
+  await expect(source).toHaveAccessibleDescription('');
+  await expect(source).toHaveValue('https://example.org/another-article');
   const lastTopic = card.getByRole('button', { name: 'A turning point in history' });
   await lastTopic.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await expect(lastTopic).toBeInViewport({ ratio: 1 });
   const topicBottom = await lastTopic.evaluate((element) => element.getBoundingClientRect().bottom);
   expect(topicBottom).toBeLessThan(mobileNavigationTop);
   await lastTopic.click({ trial: true });
+  const topicSize = await lastTopic.boundingBox();
+  expect(topicSize?.height).toBeGreaterThanOrEqual(44);
 });
 
 test('a mobile learner saves appearance and switches audio off and back on across reloads', async ({

@@ -191,9 +191,17 @@ describe('StartNextClass', () => {
     vi.mocked(global.fetch).mockResolvedValue(
       jsonResponse({ status: 'AVAILABLE', classId: 'class-1', progress: 1, detail: 'Class ready.' })
     );
-    render(<StartNextClass profileId="learner" courseId="course-1" activeClassId="class-1" />);
+    render(
+      <StartNextClass
+        profileId="learner"
+        courseId="course-1"
+        activeClassId="class-1"
+        lesson={<h3>Train tickets</h3>}
+      />
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'View preparation details' }));
     expect(await screen.findByRole('button', { name: 'Resume active class' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Train tickets' })).toBeVisible();
     expect(screen.getByText('Your class is ready.')).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
   });
@@ -570,6 +578,8 @@ describe('StartNextClass', () => {
     await screen.findByText('No class is being prepared.');
 
     fireEvent.click(screen.getByText('Class options'));
+    expect(screen.getByRole('combobox', { name: 'Review rigor' })).toHaveValue('thorough');
+    expect(screen.getByRole('combobox', { name: 'Review reasoning effort' })).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Review rigor'), { target: { value: 'balanced' } });
     fireEvent.change(screen.getByLabelText('Review reasoning effort'), {
       target: { value: 'low' },

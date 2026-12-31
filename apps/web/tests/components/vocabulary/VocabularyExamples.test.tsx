@@ -38,6 +38,10 @@ describe('flashcard examples', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'See two examples' }));
     expect(await screen.findByText('Der Bahnhof ist groß.')).toBeVisible();
+    const collapse = screen.getByRole('button', { expanded: true, name: 'Hide examples' });
+    await user.click(collapse);
+    expect(screen.queryByText('Der Bahnhof ist groß.')).toBeNull();
+    expect(screen.getByRole('button', { expanded: false, name: 'See two examples' })).toHaveFocus();
     expect(screen.queryByText('The station is large.')).not.toBeInTheDocument();
     expect(fetchMock.mock.calls[1]![1]).toMatchObject({
       method: 'POST',

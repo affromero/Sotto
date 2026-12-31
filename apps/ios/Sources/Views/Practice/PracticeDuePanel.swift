@@ -77,35 +77,50 @@ struct PracticeDuePanel: View {
     }
 
     private func sessionRow(_ session: SottoPracticeSessionSummary) -> some View {
-        SottoAdaptiveStack(verticalAlignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(sessionTitle(session))
-                    .font(.callout.bold())
-                    .foregroundStyle(SottoTheme.ink)
-                Text(session.statusLabel)
-                    .font(.callout)
-                    .foregroundStyle(session.status == "FAILED" ? SottoTheme.rose : SottoTheme.muted)
-                Text(startedLabel(session))
-                    .font(.caption)
-                    .foregroundStyle(SottoTheme.muted)
-            }
-
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
-
-            Button(session.actionLabel) { onResume(session.id) }
-                .buttonStyle(SottoSecondaryButtonStyle())
-                .accessibilityLabel("\(session.actionLabel) \(sessionTitle(session)), \(startedLabel(session))")
-
-            Button(role: .destructive) {
-                pendingDeletion = session
-            } label: {
-                Image(systemName: "trash")
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Delete \(sessionTitle(session)), \(startedLabel(session))")
+        let title = sessionTitle(session)
+        let started = startedLabel(session)
+        let details = VStack(alignment: .leading, spacing: 4) {
+            Text(dynamicTypeSize.isAccessibilitySize ? title.replacingOccurrences(of: " · ", with: "\n") : title)
+                .font(.callout.bold())
+                .foregroundStyle(SottoTheme.ink)
+                .accessibilityLabel(title)
+            Text(session.statusLabel)
+                .font(.callout)
+                .foregroundStyle(session.status == "FAILED" ? SottoTheme.rose : SottoTheme.muted)
+            Text(started)
+                .font(.caption)
+                .foregroundStyle(SottoTheme.muted)
         }
-        .environment(\.sottoLayout, .regular)
+        .fixedSize(horizontal: false, vertical: true)
+        let resume = Button(session.actionLabel) { onResume(session.id) }
+            .buttonStyle(SottoSecondaryButtonStyle())
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("\(session.actionLabel) \(title), \(started)")
+        let remove = Button(role: .destructive) {
+            pendingDeletion = session
+        } label: {
+            Image(systemName: "trash")
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Delete \(title), \(started)")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                details
+                Spacer(minLength: 8)
+                resume
+                remove
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                details
+                HStack(spacing: 12) {
+                    resume
+                    Spacer(minLength: 0)
+                    remove
+                }
+            }
+        }
     }
 
     private var dueSummary: String {

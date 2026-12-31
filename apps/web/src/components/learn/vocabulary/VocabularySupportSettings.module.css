@@ -3,9 +3,59 @@
   padding-block: 12px;
 }
 
+.root legend {
+  line-height: 1.4;
+  font-size: 1rem;
+  color: var(--color-text-primary);
+}
+
+.root fieldset p,
 .status {
-  margin-block: 8px 0;
-  min-height: 1.5em;
-  font-size: 0.875rem;
-  color: var(--ink-mute);
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  font-size: 0.9375rem;
+  max-width: 62ch;
+}
+
+.root fieldset {
+  margin-bottom: 12px;
+}
+
+.root fieldset label {
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-xl);
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+}
+
+.root fieldset input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary);
+}
+
+.root fieldset label:has(input:checked) {
+  background: var(--color-primary-subtle);
+  font-weight: 500;
+}
+
+.root fieldset label:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .root fieldset label:has(input:enabled:not(:checked)):hover {
+    background: var(--color-surface-hover);
+  }
+}
+
+.status {
+  margin: 0;
+}
+
+.status:not(:empty) {
+  margin-top: 8px;
 }

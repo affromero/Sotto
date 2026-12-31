@@ -333,7 +333,7 @@ alone cannot prove or reconstruct the original. These steps do not change master
 Open a course's **Vocabulary** page to search its dictionary, inspect source
 quotes, edit accepted meanings, and practice selected words. Course notes files
 start a durable background vocabulary index after attachment to a course. Use
-**Import vocabulary** for older materials. Progress distinguishes queued work,
+**Index all vocabulary** for older materials. Progress distinguishes queued work,
 reviewed coverage, failures, and sources that need readable text. Image-only
 documents need a reviewed transcription before vocabulary can be indexed.
 
@@ -350,11 +350,12 @@ schedule alone. A due review records the first answer once, even across tabs.
 Meaning checks accept the dictionary translation and explicit alternatives.
 Spelling checks preserve capitalization and accents. Edits apply to future sets.
 
-The exercise design draws on three findings.
+Four findings shaped vocabulary practice.
 
 - [Kim and Webb's analysis of 48 experiments](https://onlinelibrary.wiley.com/doi/10.1111/lang.12479) found that spacing practice helps second-language learning. Longer gaps helped on delayed tests even when immediate scores were similar.
 - [Karpicke and Roediger](https://pubmed.ncbi.nlm.nih.gov/18276894/) found that retrieving words again after a successful answer helped later recall. [Pashler and colleagues](https://pubmed.ncbi.nlm.nih.gov/15641900/) found that showing the correct answer after a mistake improved later retention.
 - [Webb's word-pair study](https://journals.sagepub.com/doi/full/10.1177/0033688209343854) found that practice direction affects which skills improve. Learners can retrieve both the meaning and the written word.
+- [Webb, Yanagisawa and Uchihara's review of 22 studies](https://onlinelibrary.wiley.com/doi/10.1111/modl.12671) found smaller gains on delayed tests of both meaning and word form. Sotto reports delayed recall separately, using the first answer and excluding self-ratings and retries.
 
 Eight cards and a 24-hour threshold for reporting delayed recall are product
 choices. These studies do not establish a single best batch size or interval

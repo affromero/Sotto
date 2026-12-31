@@ -213,6 +213,9 @@ describe('installation and invitation return', () => {
       expect(nav.getByRole('link', { name: 'Learn' })).not.toHaveAttribute('aria-current');
       expect(nav.getByRole('link', { name: 'Memory' })).toHaveAttribute('href', '/memory');
       expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+      nav.rerender(<MobileNav currentPath="/learn/vocabulary" />);
+      expect(nav.getByRole('link', { current: 'page' })).toHaveAccessibleName('Words');
+      expect(nav.getByRole('link', { name: 'Learn' })).not.toHaveAttribute('aria-current');
     } finally {
       frame.remove();
     }

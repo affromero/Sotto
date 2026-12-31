@@ -69,12 +69,30 @@ describe('CourseNotesPanel', () => {
     install(() => pending.promise);
     render(<CourseNotesPanel courseId="c1" {...props} />);
     await userEvent.click(screen.getByRole('button', { name: /course notes/i }));
+    expect(screen.getByRole('heading', { name: 'Course notes' })).toHaveFocus();
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(screen.queryByLabelText('Choose original files')).toBeNull();
     pending.resolve(Response.json(page('Initial note')));
     await screen.findByLabelText('Choose original files');
     expect(screen.getByRole('textbox')).toHaveValue('Initial note');
   });
+
+  it('returns keyboard focus to the opener and keeps an unsaved draft when reopened', async () => {
+    install(() => Response.json(page('Saved note')));
+    render(<CourseNotesPanel courseId="c1" {...props} />);
+    const editor = await open();
+    await userEvent.type(editor, ' with edits');
+    await userEvent.click(screen.getByRole('button', { name: 'Close course notes' }));
+    expect(screen.queryByRole('region', { name: 'Course notes' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Course notes/ })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('heading', { name: 'Course notes' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: /paste notes/i })).toHaveValue(
+      'Saved note with edits'
+    );
+    expect(screen.getByText('Save your edits first to include them.')).toBeVisible();
+  });
+
   it('discards a previous course’s delayed notes when the course changes', async () => {
     const old = Promise.withResolvers<Response>();
     install((url) =>
@@ -130,6 +148,8 @@ describe('CourseNotesPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /save notes/i }));
     await screen.findByText(/Saved .* 2 vocab added/);
     expect(saved).toEqual({ body: 'Current note' });
+    await userEvent.type(editor, 's');
+    expect(screen.queryByText(/Saved .* 2 vocab added/)).toBeNull();
   });
   it('retains a complete original through bounded transfer and preserves unsaved notes on refresh', async () => {
     vi.stubGlobal('crypto', webcrypto);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ChevronDown, ListOrdered } from 'lucide-react';
 import type { PlanKind, PracticePlan as Plan } from '@/lib/practice/plan/steps';
 import styles from './PracticePlan.module.css';
 
@@ -68,7 +69,7 @@ function Suggestions({ courseId, start }: PracticePlanProps) {
       ) : (
         <p>Finish a single-skill practice to see your recent activity here.</p>
       )}
-      <p>Reviews come first. Then try an area you’ve practiced less.</p>
+      <p>Start with reviews, then try a less familiar skill.</p>
       <div className={styles.length} role="group" aria-label="Plan length">
         <span>Activities</span>
         {plan.steps.map(({ kind }, index) => (
@@ -83,7 +84,7 @@ function Suggestions({ courseId, start }: PracticePlanProps) {
           </button>
         ))}
       </div>
-      <ol className={styles.steps}>
+      <ol className={styles.steps} aria-label="Suggested activities">
         {plan.steps.slice(0, length).map(({ kind, due }) => (
           <li key={kind}>
             <button type="button" onClick={() => start(kind)}>
@@ -97,7 +98,10 @@ function Suggestions({ courseId, start }: PracticePlanProps) {
       </ol>
       {plan.passage && (
         <details className={styles.passage}>
-          <summary>Read a familiar passage aloud</summary>
+          <summary>
+            Read a familiar passage aloud
+            <ChevronDown size={18} aria-hidden="true" />
+          </summary>
           <p>
             If the words feel easy, read the passage twice. Try to pause less the second time. This
             is ungraded.
@@ -115,7 +119,11 @@ export function PracticePlan(props: PracticePlanProps) {
   const [open, setOpen] = useState(false);
   return (
     <details className={styles.plan} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Plan a short practice</summary>
+      <summary>
+        <ListOrdered size={20} aria-hidden="true" />
+        Plan a short practice
+        <ChevronDown size={18} aria-hidden="true" />
+      </summary>
       {open && <Suggestions key={props.courseId} {...props} />}
     </details>
   );

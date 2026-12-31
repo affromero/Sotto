@@ -1,5 +1,10 @@
 .root {
   --entry-link: var(--color-primary);
+  --entry-radius: clamp(20px, 4vw, 24px);
+  --entry-shadow:
+    0 1px 2px color-mix(in srgb, var(--color-text-primary) 6%, transparent),
+    0 14px 48px color-mix(in srgb, var(--color-primary) 5%, transparent);
+  --entry-input-border: color-mix(in srgb, var(--color-text-secondary) 70%, var(--color-surface));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -8,10 +13,23 @@
   min-height: 100dvh;
   padding: calc(80px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
     calc(48px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
-  background: var(--color-background);
+  background: color-mix(in srgb, var(--color-background) 48%, var(--color-primary-lighter));
   color: var(--color-text-primary);
   font: 400 1rem/1.5 var(--font-body);
   overflow-wrap: anywhere;
+}
+
+.root h1,
+.root h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font: 600 clamp(1.625rem, 4vw, 2rem) / 1.2 var(--font-body);
+  letter-spacing: -0.035em;
+}
+
+.root :is(button, summary, a, input):focus-visible {
+  outline: 3px solid var(--entry-link);
+  outline-offset: 3px;
 }
 
 :global([data-palette='paper']:not([data-theme='dark'])) .root {
@@ -26,17 +44,17 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: 500 28px/1 var(--font-heading);
-  letter-spacing: -0.035em;
+  font: 600 24px/1 var(--font-body);
+  letter-spacing: -0.055em;
 }
 
 @media (max-height: 560px) {
   .root {
-    padding-block: calc(64px + env(safe-area-inset-top, 0px))
-      calc(24px + env(safe-area-inset-bottom, 0px));
+    padding-block: calc(52px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
   .brand {
-    inset-block-start: calc(16px + env(safe-area-inset-top, 0px));
+    inset-block-start: calc(14px + env(safe-area-inset-top, 0px));
   }
 }

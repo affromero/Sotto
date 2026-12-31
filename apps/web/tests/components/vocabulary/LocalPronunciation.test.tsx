@@ -40,12 +40,23 @@ afterEach(() => {
 });
 
 describe('Local pronunciation', () => {
+  it('names a recap control by its word and waits for the learner to play it', async () => {
+    const user = userEvent.setup();
+    request.mockResolvedValueOnce(prepared()).mockResolvedValueOnce(clip());
+    render(<LocalPronunciation forWord="Bahnhof" endpoint={endpoint} profileId="first" />);
+    expect(button()).toHaveAccessibleName('Hear pronunciation · Bahnhof');
+    expect(request).not.toHaveBeenCalled();
+    await user.click(button());
+    expect(await screen.findByRole('button', { name: 'Hear again · Bahnhof' })).toHaveFocus();
+  });
+
   it('keeps playback busy until the learner’s clip starts and releases it on profile change', async () => {
     const user = userEvent.setup();
     const playback = Promise.withResolvers<void>();
     vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(() => playback.promise);
     request.mockResolvedValueOnce(prepared()).mockResolvedValueOnce(clip());
     const { rerender } = render(<LocalPronunciation endpoint={endpoint} profileId="first" />);
+    expect(button()).toHaveAccessibleName('Hear pronunciation');
     await user.click(button());
     await waitFor(() => expect(liveClips.has('blob:local-audio/wav')).toBe(true));
     expect(button()).toHaveAttribute('aria-disabled', 'true');

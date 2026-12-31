@@ -56,6 +56,11 @@ describe('StudyCard', () => {
     props.session.cards[0]!.feedback = correction;
     render(<StudyCard {...props} draft="a later edit" />);
     expect(screen.getByText('Keep practicing')).toHaveFocus();
+    expect(screen.getByText('Keep practicing')).toHaveAccessibleDescription(
+      'Bahnhof Meaning station'
+    );
+    expect(screen.queryByRole('button', { name: 'Check answer' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Rate this word' })).toBeNull();
     expect(screen.getByText('railway')).toHaveAttribute('lang', 'en');
     expect(screen.getByText('station')).toHaveAttribute('lang', 'en');
     expect(screen.getByText('railway station')).toBeVisible();
@@ -68,6 +73,7 @@ describe('StudyCard', () => {
     const props = study('WORD_RECALL');
     props.session.cards[0]!.feedback = { ...correction, answer: 'bahnhof' };
     render(<StudyCard {...props} />);
+    expect(screen.getByText('Keep practicing')).toHaveAccessibleDescription('Correct word Bahnhof');
     expect(screen.getByText('bahnhof')).toHaveAttribute('lang', 'de');
     expect(screen.getByText('Bahnhof')).toHaveAttribute('lang', 'de');
     expect(screen.getByRole('heading', { name: 'station' })).toHaveAttribute('lang', 'en');
@@ -81,6 +87,7 @@ describe('StudyCard', () => {
     render(<StudyCard {...props} />);
     expect(screen.getByText('station')).toBeVisible();
     expect(screen.getByText(/does not count as a successful recall/)).toBeVisible();
+    expect(screen.queryByText('What does this mean?')).not.toBeInTheDocument();
     expect(screen.queryByText('Your answer')).not.toBeInTheDocument();
   });
 
@@ -120,11 +127,24 @@ describe('StudyCard', () => {
     expect(screen.queryByText('Recalled')).not.toBeInTheDocument();
   });
 
+  it('explains how a reveal counts when practicing familiar words', () => {
+    const props = study();
+    render(
+      <StudyCard {...props} session={{ ...props.session, focus: 'SWIPE', practiceOnly: true }} />
+    );
+    expect(screen.getByRole('button', { name: 'Reveal meaning' })).toHaveAccessibleDescription(
+      /still learning.*this round/
+    );
+  });
+
   it('enables ratings with arrows only when the prompt has keyboard focus', async () => {
     const props = study();
     const user = userEvent.setup();
     render(<StudyCard {...props} />);
     expect(screen.getByRole('group', { name: 'Bahnhof' })).toHaveFocus();
+    expect(screen.getByRole('group', { name: 'Bahnhof' })).toHaveAccessibleDescription(
+      /Press Left.*Right.*Revealing the meaning counts as still learning/
+    );
     await user.tab();
     expect(screen.getByRole('button', { name: 'Hear pronunciation' })).toHaveFocus();
     await user.keyboard('{ArrowRight}');
@@ -195,6 +215,23 @@ describe('StudyCard', () => {
     expect(props.onAct).not.toHaveBeenCalled();
     fireEvent.pointerDown(prompt, start);
     fireEvent.pointerUp(prompt, { ...start, clientX: 20 });
+    expect(props.onAct).toHaveBeenCalledWith('RATE', 'UNKNOWN');
+  });
+
+  it('rates only on release at the threshold, including after a change of direction', () => {
+    const props = study();
+    render(<StudyCard {...props} />);
+    const heading = screen.getByRole('heading', { name: 'Bahnhof' });
+    const point = { isPrimary: true, pointerId: 5, clientX: 120, clientY: 80, button: 0 };
+    fireEvent.pointerDown(heading, point);
+    fireEvent.pointerMove(heading, { ...point, clientX: 200 });
+    fireEvent.pointerMove(heading, point);
+    fireEvent.pointerUp(heading, { ...point, clientX: 199 });
+    fireEvent.pointerDown(heading, point);
+    fireEvent.pointerMove(heading, { ...point, clientX: 215 });
+    fireEvent.pointerMove(heading, { ...point, clientX: 40 });
+    expect(props.onAct).not.toHaveBeenCalled();
+    fireEvent.pointerUp(heading, { ...point, clientX: 40 });
     expect(props.onAct).toHaveBeenCalledWith('RATE', 'UNKNOWN');
   });
 

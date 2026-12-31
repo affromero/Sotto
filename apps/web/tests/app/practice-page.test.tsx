@@ -57,6 +57,7 @@ it('shows only the selected owned course when opened from its course card', asyn
 it('offers placement when the learner has no courses', async () => {
   boundary.courses.mockResolvedValueOnce([]);
   render(await PracticePage({}));
+  expect(screen.getByRole('heading', { name: 'Choose your first course' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Take placement test' })).toHaveAttribute(
     'href',
     '/learn/placement'

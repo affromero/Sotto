@@ -48,6 +48,8 @@ export function PedagogySelector({ courseId, current }: Props) {
         id={`pedagogy-${courseId}`}
         className={styles.select}
         value={value}
+        disabled={status === 'saving'}
+        aria-describedby={`teaching-hint-${courseId}`}
         onChange={(e) => change(e.target.value as PedagogyStyle)}
       >
         {PEDAGOGY_STYLES.map((s) => (
@@ -56,7 +58,7 @@ export function PedagogySelector({ courseId, current }: Props) {
           </option>
         ))}
       </select>
-      <p className={styles.hint}>
+      <p id={`teaching-hint-${courseId}`} className={styles.hint}>
         {info.summary} <span className={styles.basis}>Based on: {info.basis}</span>
       </p>
       <p className={styles.note} aria-live="polite">

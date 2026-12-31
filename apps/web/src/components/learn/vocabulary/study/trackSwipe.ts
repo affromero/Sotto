@@ -8,10 +8,14 @@ export function trackSwipe(
   const { signal } = controller;
   let start: { x: number; y: number; id?: number } | null = null;
 
+  function clearPreview() {
+    delete element.dataset.direction;
+    delete element.dataset.dragProgress;
+  }
+
   function reset() {
     start = null;
-    delete element.dataset.direction;
-    delete element.dataset.step;
+    clearPreview();
   }
 
   function interactive(target: EventTarget | null) {
@@ -26,18 +30,17 @@ export function trackSwipe(
     const dx = x - start.x;
     const dy = Math.abs(y - start.y);
     if (Math.max(Math.abs(dx), dy) < 10) {
-      delete element.dataset.direction;
-      delete element.dataset.step;
+      clearPreview();
       return false;
     }
     if (Math.abs(dx) <= dy * 1.5) {
       reset();
       return false;
     }
-    element.dataset.direction = dx > 0 ? 'right' : 'left';
-    element.dataset.step = String(
-      Math.max(1, Math.min(5, Math.floor((5 * Math.abs(dx)) / SWIPE_DISTANCE)))
-    );
+    const direction = dx > 0 ? 'right' : 'left';
+    const progress = String(Math.min(1, Math.abs(dx) / SWIPE_DISTANCE));
+    if (element.dataset.direction !== direction) element.dataset.direction = direction;
+    if (element.dataset.dragProgress !== progress) element.dataset.dragProgress = progress;
     return true;
   }
 

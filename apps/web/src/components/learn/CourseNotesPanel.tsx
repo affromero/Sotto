@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { courseNotesPageSchema } from '@sotto/shared';
+import { ChevronRight, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import styles from './CourseNotesPanel.module.css';
@@ -81,6 +82,9 @@ function CourseNotesEditor({
 }: CourseNotesPanelProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const wasOpen = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [body, setBody] = useState('');
@@ -97,6 +101,13 @@ function CourseNotesEditor({
   const seenCursors = useRef(new Set<string>());
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) heading.current?.focus();
+    else if (wasOpen.current) opener.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+
   useEffect(
     () => () => {
       inventory.current?.abort();
@@ -343,6 +354,7 @@ function CourseNotesEditor({
   if (!open) {
     return (
       <button
+        ref={opener}
         type="button"
         className={styles.opener}
         onClick={() => {
@@ -354,32 +366,35 @@ function CourseNotesEditor({
         }}
         aria-expanded={false}
       >
-        <span className={styles.openerLede}>Course notes</span>
-        <span className={styles.openerHint}>official notes, vocab, level fit</span>
+        <span>
+          Course notes
+          <span className={styles.openerHint}>Add notes or upload course materials</span>
+        </span>
+        <ChevronRight size={18} aria-hidden="true" />
       </button>
     );
   }
 
   return (
-    <div className={styles.root}>
+    <section className={styles.root} aria-labelledby={`notes-title-${courseId}`}>
       <div className={styles.head}>
-        <span className={styles.eyebrow}>Course notes</span>
+        <h3 className={styles.title} id={`notes-title-${courseId}`} ref={heading} tabIndex={-1}>
+          Course notes
+        </h3>
         <button
           type="button"
           className={styles.close}
+          aria-label="Close course notes"
           onClick={() => setOpen(false)}
           disabled={busy}
         >
-          Close
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
-      <label className={styles.fieldLabel} htmlFor={`course-notes-${courseId}`}>
-        Paste notes from an official course
-      </label>
       {materials.length > 0 && (
         <div>
-          <Link href={`/learn/vocabulary?course=${courseId}`}>
+          <Link className={styles.materialLink} href={`/learn/vocabulary?course=${courseId}`}>
             View vocabulary and import progress
           </Link>
           <ul className={styles.materials} aria-label="Uploaded materials">
@@ -419,11 +434,14 @@ function CourseNotesEditor({
           {materialError}
         </p>
       )}
-      <p>
+      <p className={styles.hint}>
         These notes guide future preparation. Your practice results determine mastery. Clearing and
         saving the notes does not remove vocabulary already imported or change your scores. Uploaded
         documents are kept separately from these editable notes.
       </p>
+      <label className={styles.fieldLabel} htmlFor={`course-notes-${courseId}`}>
+        Paste notes from an official course
+      </label>
       <textarea
         id={`course-notes-${courseId}`}
         className={styles.textarea}
@@ -439,6 +457,11 @@ function CourseNotesEditor({
       </div>
 
       <div className={styles.actions}>
+        {message && !hasUnsavedChanges ? (
+          <p className={styles.status} role="status">
+            {message}
+          </p>
+        ) : null}
         <button
           type="button"
           className={styles.primary}
@@ -448,11 +471,16 @@ function CourseNotesEditor({
           {phase === 'saving' ? 'Saving...' : 'Save notes'}
         </button>
       </div>
+      {error ? (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      ) : null}
       {loaded && hasSavedContent && (
         <section className={styles.studySection} aria-label="Study from course notes">
           <div className={styles.studyCopy}>
-            <h3 className={styles.studyTitle}>Study from course notes</h3>
-            <p className={styles.studyHint}>
+            <h4 className={styles.studyTitle}>Study from course notes</h4>
+            <p className={styles.hint}>
               Refresh only your saved notes and uploaded materials. Refresher classes stay separate
               from curriculum progress.
             </p>
@@ -510,17 +538,6 @@ function CourseNotesEditor({
         targetLang={targetLang}
         materials={materials}
       />
-
-      {message ? (
-        <p className={styles.status} role="status">
-          {message}
-        </p>
-      ) : null}
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    </section>
   );
 }

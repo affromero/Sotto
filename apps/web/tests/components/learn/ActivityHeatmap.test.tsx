@@ -3,7 +3,7 @@
  * tooltip breakdowns, and dominant-category cell coloring.
  */
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ActivityHeatmap } from '@/components/learn/activity/ActivityHeatmap';
 import type { ActivityData } from '@/lib/activity/heatmap';
 
@@ -30,6 +30,8 @@ describe('ActivityHeatmap', () => {
 
   it('lets keyboard users scroll the calendar with a key for visible categories only', () => {
     render(<ActivityHeatmap data={data()} />);
+    expect(screen.getByText('vocabulary')).not.toBeVisible();
+    fireEvent.click(screen.getByText('Full calendar'));
     const calendar = screen.getByRole('group', { name: 'Activity calendar' });
     calendar.focus();
     expect(calendar).toHaveFocus();
@@ -37,11 +39,32 @@ describe('ActivityHeatmap', () => {
     expect(screen.queryByText('reading')).toBeNull();
   });
 
+  it('uses the last seven learner dates including today across week and year boundaries', () => {
+    render(
+      <ActivityHeatmap
+        data={data({
+          todayIso: '2027-01-02',
+          days: new Map([['2026-12-31', { reading: 2 }]]),
+          timeZone: 'Pacific/Kiritimati',
+          currentStreak: 0,
+        })}
+      />
+    );
+    const days = within(screen.getByRole('list', { name: 'Last seven days' }));
+    expect(days.getAllByRole('listitem')).toHaveLength(7);
+    expect(days.getByLabelText('Sun Dec 27, 2026 · no activity')).toBeVisible();
+    expect(days.getByLabelText('Thu Dec 31, 2026 · 2 reading')).toBeVisible();
+    expect(days.getByRole('listitem', { current: 'date' })).toContainElement(
+      days.getByLabelText('Sat Jan 2, 2027 · no activity')
+    );
+  });
+
   it('shows the current and longest streak', () => {
     render(<ActivityHeatmap data={data()} />);
     expect(screen.getByText(/day streak/)).toBeTruthy();
     expect(screen.getByText('2')).toBeTruthy();
-    expect(screen.getByText('5')).toBeTruthy();
+    fireEvent.click(screen.getByText('Full calendar'));
+    expect(screen.getByText('5')).toBeVisible();
   });
 
   it('describes an active day with its per-category breakdown in the tooltip', () => {

@@ -30,21 +30,31 @@ final class LayoutAppearanceTests: XCTestCase {
     func testCoursePracticeAndVocabularyActionsFitPhoneTabletAndLargeText() async throws {
         let course = try LayoutFixtures.course()
         let overview = try LayoutFixtures.practiceOverview()
+        let lesson = try JSONDecoder().decode(SottoCourseClassSummary.self, from: Data(#"""
+        {"id":"travel","order":2,"status":"AVAILABLE","attempt":1,
+         "lesson":{"title":"Getting around the city by train","level":"A2"}}
+        """#.utf8))
+        let cover = try XCTUnwrap(CourseCover.artwork)
+        XCTAssertGreaterThan(cover.size.width, cover.size.height)
         let actions = VStack(alignment: .leading, spacing: 18) {
             CourseHeroPanel(title: "German for everyday conversations", course: course,
                             isManualPlacement: true, onPlacement: {})
-            CourseActionGrid(primaryTitle: "Resume class", primaryIcon: "play.fill",
+            CourseActionGrid(lesson: lesson, primaryTitle: "Resume class", primaryIcon: "play.fill",
                 generating: false, onPrimary: {}, onPractice: { _ in }, due: overview,
                 onLive: {}, onExam: {}, onPlacement: {}, onWorkbook: {}, onMemory: {})
         }
         .padding(18).background(SottoTheme.paper)
-        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3]] {
+        let narrow = Viewport(name: "phone375-extra-large", size: CGSize(width: 375, height: 812),
+                              layout: .compact, textSize: .xLarge)
+        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3], viewports[5], viewports[6], viewports[7], narrow] {
             let size = measuredSize(actions, viewport: viewport)
             XCTAssertLessThanOrEqual(size.width, viewport.size.width + 1)
             let host = try mount(ScrollView { actions }, viewport: viewport, style: .light)
+            defer { host.close() }
             await settle()
+            let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
+            XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
             attach(host.content.view, name: "course-practice-actions-\(viewport.name)")
-            host.close()
         }
     }
 
@@ -542,6 +552,29 @@ final class LayoutAppearanceTests: XCTestCase {
         }
     }
 
+    func testNarrowVocabularySessionKeepsActionsBelowTheTitleAndTime() async throws {
+        let overview = try JSONDecoder().decode(SottoPracticeOverview.self, from: Data(#"""
+        {"due":{"vocab":2,"grammar":0},"totalVocab":12,"recent":[
+          {"id":"saved","kind":"VOCAB","status":"ACTIVE","vocabularyFormat":"FLASHCARDS",
+           "startedAt":"2026-06-12T10:00:00.000Z"}
+        ]}
+        """#.utf8))
+        let panel = PracticeDuePanel(overview: overview, onResume: { _ in }, onDelete: { _ in })
+            .padding(18).environmentObject(LayoutFixtures.model())
+        let phone = measuredSize(panel, viewport: viewports[1])
+        let tablet = measuredSize(panel, viewport: viewports[2])
+        XCTAssertGreaterThanOrEqual(phone.height, tablet.height + 44)
+        for viewport in [viewports[1], viewports[2], viewports[5], viewports[7], viewports[8]] {
+            XCTAssertLessThanOrEqual(measuredSize(panel, viewport: viewport).width, viewport.size.width + 1, viewport.name)
+            let host = try mount(ScrollView { panel }, viewport: viewport, style: .light)
+            defer { host.close() }
+            await settle()
+            let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
+            XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
+            attach(host.content.view, name: "vocabulary-resume-\(viewport.name)")
+        }
+    }
+
     func testLargeTextPracticeResumeAndLiveDirectionFitPhoneWidth() async throws {
         let viewport = viewports[0]
         let overview = try LayoutFixtures.practiceOverview()
@@ -626,18 +659,68 @@ final class LayoutAppearanceTests: XCTestCase {
     }
 
     func testVocabularyStudyFitsPhoneAndTablet() async throws {
-        let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data(#"{"status":"ready_vocabulary","sessionId":"vocabulary-layout","courseId":"course","kind":"VOCAB","mode":"FLASHCARDS","selfRatingSupported":true,"progressRevision":0,"writingDrafts":{},"cards":[{"id":"card","prompt":"Bahnhof","feedback":null}],"receipt":null}"#.utf8))
-        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3]] {
-            let model = LayoutFixtures.model()
-            model.practiceStart = start
-            for style in [UIUserInterfaceStyle.light, .dark] {
-                let host = try mount(PracticeStartView(start: start, progress: LearningProgressStore(), drafts: WritingDraftStore())
-                    .environmentObject(model), viewport: viewport, style: style)
+        for (mode, focus, saved) in [("FLASHCARDS", "SWIPE", false), ("FLASHCARDS", "SWIPE", true),
+                                     ("MEANING_RECALL", "DUE", false)] {
+            let variant = saved ? "saved" : focus
+            let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data("""
+            {"status":"ready_vocabulary","sessionId":"vocabulary-layout-\(variant)",
+             "courseId":"synthetic-layout-course","profileId":"layout-learner","kind":"VOCAB",
+             "mode":"\(mode)","focus":"\(focus)","selfRatingSupported":true,
+             "practiceOnly":\(saved ? "true" : "null"),
+             "progressRevision":0,"writingDrafts":{},"nativeLang":"es","targetLang":"de",
+             "cards":[{"id":"card","prompt":"Bahnhof","feedback":null}],"receipt":null}
+            """.utf8))
+            for viewport in [viewports[0], viewports[1], viewports[2], viewports[3], viewports[5], viewports[7]] {
+                let model = LayoutFixtures.model()
+                let course = try LayoutFixtures.course()
+                model.applyCourseRefresh([course])
+                model.presentVocabularyStudy(start, courseId: course.id)
+                XCTAssertEqual(model.practiceStart, start)
+                let state = model.learningSessionState(path: "/api/v1/practice/\(start.sessionId)", attempt: 1, revision: 0)
+                for style in [UIUserInterfaceStyle.light, .dark] {
+                    let view = PracticeStartView(start: start, progress: state.progress, drafts: state.drafts,
+                                                 activityOwner: state.owner).environmentObject(model)
+                    let host = try mount(view, viewport: viewport, style: style)
+                    defer { host.close() }
+                    await settle()
+                    let subviews = descendants(of: host.content.view)
+                    let scroll = try XCTUnwrap(subviews.compactMap { $0 as? UIScrollView }.first)
+                    XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
+                    if focus == "DUE" {
+                        let answer = try XCTUnwrap(subviews.compactMap { $0 as? UITextField }.first)
+                        XCTAssertEqual(answer.placeholder, "Its meaning")
+                    }
+                    attach(host.content.view, name: "vocabulary-study-\(variant)-\(viewport.name)-\(style.rawValue)")
+                }
+            }
+        }
+    }
+
+    func testVocabularyResultsWrapLongMissedWordsAtLargeTextSizes() async throws {
+        for swipe in [false, true] {
+            let session = try JSONDecoder().decode(SottoPracticeStart.self, from: Data("""
+            {"status":"ready_vocabulary","sessionId":"completed","kind":"VOCAB",
+             "mode":"\(swipe ? "FLASHCARDS" : "MEANING_RECALL")","focus":"\(swipe ? "SWIPE" : "DUE")",
+             "selfRatingSupported":true,"ratingSummary":\(swipe ? #"{"known":0,"unknown":1,"studied":0}"# : "null"),
+             "cards":[{"id":"card","prompt":"Geschwindigkeitsbegrenzung",
+             "feedback":{"lemma":"Geschwindigkeitsbegrenzung","meaning":"maximum permitted speed on this road",
+             "answer":"","outcome":"\(swipe ? "STUDIED" : "REVEALED")",
+             "correct":\(swipe ? "null" : "false"),"selfRating":\(swipe ? #""UNKNOWN""# : "null")}}],
+             "receipt":{"total":1,"correct":0,"studied":\(swipe ? 1 : 0)}}
+            """.utf8))
+            let receipt = try XCTUnwrap(session.receipt)
+            let missed = try XCTUnwrap(session.cards?.first?.feedback)
+            let recap = VocabularyStudyRecap(session: session, receipt: receipt, misses: [missed],
+                                             showDetails: true, onRecall: {}) { EmptyView() }
+                .padding(16).background(SottoTheme.paper)
+            for viewport in [viewports[1], viewports[2], viewports[7], viewports[8]] {
+                XCTAssertLessThanOrEqual(measuredSize(recap, viewport: viewport).width, viewport.size.width + 1, viewport.name)
+                let host = try mount(ScrollView { recap }, viewport: viewport, style: swipe ? .dark : .light)
+                defer { host.close() }
                 await settle()
                 let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
-                XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
-                attach(host.content.view, name: "vocabulary-study-\(viewport.name)-\(style.rawValue)")
-                host.close()
+                XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
+                attach(host.content.view, name: "vocabulary-results-\(swipe ? "swipe" : "due")-\(viewport.name)")
             }
         }
     }
@@ -665,6 +748,7 @@ final class LayoutAppearanceTests: XCTestCase {
 
         var contentSizeCategory: UIContentSizeCategory {
             switch textSize {
+            case .xLarge: return .extraLarge
             case .accessibility3: return .accessibilityExtraLarge
             case .accessibility5: return .accessibilityExtraExtraExtraLarge
             case .xxxLarge: return .extraExtraExtraLarge

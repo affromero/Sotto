@@ -1,15 +1,26 @@
 .panel {
   width: 100%;
   max-width: 380px;
-  max-height: 480px;
+  max-height: min(480px, var(--full-height) - 112px);
   display: flex;
   flex-direction: column;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border: 1px solid color-mix(in srgb, var(--color-border), transparent 40%);
+  border-radius: 20px;
   box-shadow: var(--shadow-xl);
   overflow: hidden;
-  animation: slideUp 0.15s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel {
+    animation: slideUp 0.15s ease;
+  }
+}
+
+@media (min-width: 769px) {
+  .panel {
+    max-height: min(480px, var(--full-height) - 176px - var(--mini-player-height));
+  }
 }
 
 @keyframes slideUp {
@@ -28,16 +39,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--spacing-md) var(--spacing-lg);
+  min-height: 60px;
+  padding: 8px 18px;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--color-border);
 }
 
 .title {
-  font: var(--text-h4);
+  font: 600 18px/1.2 var(--font-body);
+  letter-spacing: -0.02em;
   color: var(--color-text-primary);
 }
 
 .markAllRead {
+  min-height: 44px;
   background: none;
   border: none;
   font-family: var(--font-body);
@@ -46,7 +63,6 @@
   color: var(--color-primary);
   cursor: pointer;
   padding: 0;
-  transition: color var(--transition-fast);
 }
 
 .markAllRead:hover {
@@ -69,8 +85,7 @@
 }
 
 .unread {
-  border-left: 3px solid var(--color-primary);
-  background: var(--color-primary-lighter);
+  background: var(--color-primary-subtle);
 }
 
 .itemButton {
@@ -78,14 +93,14 @@
   align-items: flex-start;
   gap: var(--spacing-sm);
   width: 100%;
-  padding: var(--spacing-md) var(--spacing-lg);
+  min-height: 52px;
+  padding: 16px 18px;
   background: none;
   border: none;
   cursor: pointer;
   text-align: left;
   font: inherit;
   color: inherit;
-  transition: background var(--transition-fast);
 }
 
 .itemButton:hover {
@@ -124,7 +139,8 @@
 
 .itemTitle {
   font-family: var(--font-body);
-  font-size: var(--font-size-sm);
+  font-size: 15px;
+  overflow-wrap: anywhere;
   color: var(--color-text-primary);
   line-height: 1.4;
 }
@@ -135,7 +151,8 @@
 
 .message {
   font-family: var(--font-body);
-  font-size: var(--font-size-xs);
+  font-size: 14px;
+  overflow-wrap: anywhere;
   color: var(--color-text-secondary);
   line-height: 1.4;
   display: -webkit-box;
@@ -148,8 +165,8 @@
 .time {
   flex-shrink: 0;
   font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  font-size: 12px;
+  color: var(--color-text-secondary);
   white-space: nowrap;
   margin-top: 2px;
 }
@@ -172,12 +189,4 @@
   font-family: var(--font-body);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-}
-
-/* Mobile adjustments */
-@media (max-width: 420px) {
-  .panel {
-    max-width: 100%;
-    border-radius: var(--radius-lg);
-  }
 }

@@ -1,3 +1,4 @@
+import { Check, ChevronDown, Flame } from 'lucide-react';
 import type { ActivityCategory, ActivityData, DayCounts } from '@/lib/activity/heatmap';
 import styles from './ActivityHeatmap.module.css';
 
@@ -127,7 +128,9 @@ function monthLabel(week: Cell[]): string | null {
  */
 export function ActivityHeatmap({ data }: Props) {
   const weeks = buildWeeks(data);
-  const activeDays = weeks.flat().filter((day) => day.total > 0);
+  const days = weeks.flat();
+  const recent = days.slice(-7);
+  const activeDays = days.filter((day) => day.total > 0);
   const activeDayCount = activeDays.length;
   const categories = new Set(activeDays.map((day) => day.dominant));
   if (!activeDayCount)
@@ -149,8 +152,8 @@ export function ActivityHeatmap({ data }: Props) {
           Your activity
         </h2>
         <p className={styles.streaks}>
-          <strong>{data.currentStreak}</strong> day streak · longest{' '}
-          <strong>{data.longestStreak}</strong>
+          <Flame size={18} aria-hidden="true" />
+          <strong>{data.currentStreak}</strong> day streak
         </p>
       </div>
       <p className={styles.srSummary}>
@@ -158,40 +161,61 @@ export function ActivityHeatmap({ data }: Props) {
         {data.currentStreak === 1 ? 'day' : 'days'}, longest streak {data.longestStreak}{' '}
         {data.longestStreak === 1 ? 'day' : 'days'}. Dates use {data.timeZone}.
       </p>
-      <div className={styles.scroller} tabIndex={0} role="group" aria-label="Activity calendar">
-        <div
-          className={styles.grid}
-          role="img"
-          aria-label={`Daily activity for the last year, ${activeDayCount} active days`}
-        >
-          {weeks.map((week) => (
-            <div key={week[0].iso} className={styles.week}>
-              <span className={styles.month}>{monthLabel(week) ?? ' '}</span>
-              {week.map((cell) =>
-                cell.pad ? (
-                  <span key={cell.iso} className={styles.pad} />
-                ) : (
-                  <span
-                    key={cell.iso}
-                    className={styles.cell}
-                    data-cat={cell.dominant ?? undefined}
-                    data-tier={cell.tier}
-                    title={cellTitle(cell)}
-                  />
-                )
-              )}
-            </div>
+      <ol className={styles.recent} aria-label="Last seven days">
+        {recent.map((cell) => (
+          <li key={cell.iso} aria-current={cell.iso === data.todayIso ? 'date' : undefined}>
+            <time dateTime={cell.iso} aria-label={cellTitle(cell)}>
+              {WEEKDAYS[new Date(cell.iso).getUTCDay()].slice(0, 1)}
+            </time>
+            <span aria-hidden="true" data-active={cell.total > 0 || undefined}>
+              {cell.total > 0 && <Check size={15} strokeWidth={3} />}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <details className={styles.year}>
+        <summary>
+          Full calendar <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <p>
+          Longest streak <strong>{data.longestStreak}</strong>{' '}
+          {data.longestStreak === 1 ? 'day' : 'days'}
+        </p>
+        <div className={styles.scroller} tabIndex={0} role="group" aria-label="Activity calendar">
+          <div
+            className={styles.grid}
+            role="img"
+            aria-label={`Daily activity for the last year, ${activeDayCount} active days`}
+          >
+            {weeks.map((week) => (
+              <div key={week[0].iso} className={styles.week}>
+                <span className={styles.month}>{monthLabel(week) ?? ' '}</span>
+                {week.map((cell) =>
+                  cell.pad ? (
+                    <span key={cell.iso} className={styles.pad} />
+                  ) : (
+                    <span
+                      key={cell.iso}
+                      className={styles.cell}
+                      data-cat={cell.dominant ?? undefined}
+                      data-tier={cell.tier}
+                      title={cellTitle(cell)}
+                    />
+                  )
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className={styles.legend} aria-hidden="true">
+          {LEGEND.filter((category) => categories.has(category)).map((category) => (
+            <span key={category} className={styles.legendItem}>
+              <i className={styles.legendSwatch} data-cat={category} data-tier={4} />
+              {CATEGORY_LABELS[category]}
+            </span>
           ))}
         </div>
-      </div>
-      <div className={styles.legend} aria-hidden="true">
-        {LEGEND.filter((category) => categories.has(category)).map((category) => (
-          <span key={category} className={styles.legendItem}>
-            <i className={styles.legendSwatch} data-cat={category} data-tier={4} />
-            {CATEGORY_LABELS[category]}
-          </span>
-        ))}
-      </div>
+      </details>
     </section>
   );
 }

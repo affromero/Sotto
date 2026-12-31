@@ -33,59 +33,19 @@ struct VocabularyRefillView: View {
             : "Preparing more words sends recent words to your model. Provider fees may apply."
     }
 
+    static func preparationTitle(for result: SottoVocabularyRefillResponse) -> String? {
+        switch result.status {
+        case "AVAILABLE": return "Prepare new words"
+        case "FAILED" where result.canRetry: return "Try again for new words"
+        default: return nil
+        }
+    }
+
     var body: some View {
         Group {
             if result?.status != "NOT_NEEDED" || error != nil || swipe {
-                VStack(alignment: .leading, spacing: 12) {
-                    if opening {
-                        ProgressView(advancing ? "Opening your next set automatically…" : "Opening your next words…")
-                    } else {
-                        if checking {
-                            ProgressView(result == nil ? "Checking for more words…" : "Preparing new words…")
-                            if advancing {
-                                Text("Your next set opens automatically when ready.")
-                                    .font(.callout).foregroundStyle(SottoTheme.muted)
-                            }
-                        }
-                        if saved, result?.status == "AVAILABLE", !checking, error == nil {
-                            Text("You’ve seen all your new words. Keep swiping without changing your review dates.")
-                                .font(.callout).foregroundStyle(SottoTheme.muted)
-                        }
-                        if let result, ready || saved {
-                            Button(openFailed ? "Retry opening words" : saved ? "Swipe saved words" : "Continue with new words") {
-                                open(result)
-                            }
-                            .buttonStyle(.borderedProminent).tint(SottoTheme.primary).controlSize(.large)
-                        } else if result?.status == "NOT_NEEDED" {
-                            Text("Return to your dictionary to start another set.").foregroundStyle(SottoTheme.muted)
-                        }
-                        if result?.status == "FAILED" {
-                            Text(result?.error ?? "New words could not be prepared.")
-                                .font(.callout).foregroundStyle(SottoTheme.rose)
-                        }
-                        if let error { Text(error).font(.callout).foregroundStyle(SottoTheme.rose) }
-                        if !checking && !openFailed {
-                            if error != nil {
-                                Button("Check new words") { check() }.buttonStyle(.bordered).controlSize(.large)
-                            } else if result?.status == "AVAILABLE" || (result?.status == "FAILED" && result?.canRetry == true) {
-                                Text(feeNotice)
-                                    .font(.callout).foregroundStyle(SottoTheme.muted)
-                                Button(result?.status == "AVAILABLE" ? "Prepare new words" : "Try again") {
-                                    check(prepare: true, retry: result?.status == "FAILED")
-                                }
-                                .buttonStyle(.bordered).controlSize(.large)
-                                .accessibilityHint(Text(feeNotice))
-                            }
-                        }
-                    }
-                    if let onReplay, opening || (!ready && !saved) || openFailed {
-                        Button("Keep swiping these words") {
-                            cancel()
-                            onReplay()
-                        }
-                        .buttonStyle(.bordered).controlSize(.large)
-                    }
-                }
+                if sessionId == nil { controls }
+                else { controls.vocabularyPanel() }
             }
         }
         .task(id: scenePhase) {
@@ -97,6 +57,60 @@ struct VocabularyRefillView: View {
             check(prepare: automatic && !cyclingSaved && mayPrepare, automatic: automatic)
         }
         .onDisappear { cancel() }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if opening {
+                ProgressView(advancing ? "Opening your next set automatically…" : "Opening your next words…")
+            } else {
+                if checking {
+                    ProgressView(result == nil ? "Checking for more words…" : "Preparing new words…")
+                    if advancing {
+                        Text("Your next set opens automatically when ready.")
+                            .font(.callout).foregroundStyle(SottoTheme.muted)
+                    }
+                }
+                if saved, result?.status == "AVAILABLE", !checking, error == nil {
+                    Text("You’ve seen all your new words. Keep swiping without changing your review dates.")
+                        .font(.callout).foregroundStyle(SottoTheme.muted)
+                }
+                if let result, ready || saved {
+                    Button(openFailed ? "Retry opening words" : saved ? "Swipe saved words" : "Continue with new words") {
+                        open(result)
+                    }
+                    .buttonStyle(VocabularyStudyActionStyle(primary: true))
+                } else if result?.status == "NOT_NEEDED" {
+                    Text("Return to your dictionary to start another set.").foregroundStyle(SottoTheme.muted)
+                }
+                if result?.status == "FAILED" {
+                    Text(result?.error ?? "New words could not be prepared.")
+                        .font(.callout).foregroundStyle(SottoTheme.rose)
+                }
+                if let error { Text(error).font(.callout).foregroundStyle(SottoTheme.rose) }
+                if !checking && !openFailed {
+                    if error != nil {
+                        Button("Check new words") { check() }
+                            .buttonStyle(VocabularyStudyActionStyle(primary: false))
+                    } else if let result, let title = Self.preparationTitle(for: result) {
+                        Text(feeNotice)
+                            .font(.callout).foregroundStyle(SottoTheme.muted)
+                        Button(title) {
+                            check(prepare: true, retry: result.status == "FAILED")
+                        }
+                        .buttonStyle(VocabularyStudyActionStyle(primary: false))
+                        .accessibilityHint(Text(feeNotice))
+                    }
+                }
+            }
+            if let onReplay, opening || (!ready && !saved) || openFailed {
+                Button("Keep swiping these words") {
+                    cancel()
+                    onReplay()
+                }
+                .buttonStyle(VocabularyStudyActionStyle(primary: false))
+            }
+        }
     }
 
     private func cancel() {

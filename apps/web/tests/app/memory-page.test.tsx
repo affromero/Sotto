@@ -4,7 +4,15 @@ import MemoryPage from '@/app/(dashboard)/memory/page';
 import { makeMap } from '../components/learn/learning-map/fixtures';
 
 vi.mock('cytoscape', () => {
-  const factory = Object.assign(() => ({ on: vi.fn(), destroy: vi.fn() }), { use: vi.fn() });
+  const factory = Object.assign(
+    () => ({
+      on: vi.fn(),
+      destroy: vi.fn(),
+      batch: (update: () => void) => update(),
+      nodes: () => [],
+    }),
+    { use: vi.fn() }
+  );
   return { default: factory };
 });
 vi.mock('cytoscape-fcose', () => ({ default: vi.fn() }));
@@ -29,6 +37,16 @@ function objectiveMemory() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it('links to placement before a learner has a course to review', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ courses: [] }));
+  render(<MemoryPage />);
+  expect(await screen.findByRole('link', { name: 'Take placement test' })).toHaveAttribute(
+    'href',
+    '/learn/placement'
+  );
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 });
 
 it('shows fresh loading when revisiting a course before the intermediate request finishes', async () => {
@@ -98,6 +116,42 @@ it('clears the old graph while changing courses and ignores a late previous-cour
   ).toBeVisible();
 });
 
+it('clears graph search on a course change', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.stubGlobal('fetch', async (url: string) =>
+    url === '/api/v1/courses'
+      ? Response.json({
+          courses: [
+            { id: 'de', nativeLang: 'en', targetLang: 'de', currentLevel: 'B1' },
+            { id: 'es', nativeLang: 'en', targetLang: 'es', currentLevel: 'A2' },
+          ],
+        })
+      : Response.json({
+          objectives: [],
+          nodes: [
+            {
+              id: 'word',
+              kind: 'vocab',
+              label: url.endsWith('/de/graph') ? 'Hund' : 'perro',
+              strength: 0.5,
+              due: false,
+            },
+          ],
+          edges: [],
+        })
+  );
+  render(<MemoryPage />);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'Hund' } });
+  expect(screen.getByText('1 match in this view')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Hund Word' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Select course to view memory graph'), {
+    target: { value: 'es' },
+  });
+  expect(await screen.findByRole('searchbox')).toHaveValue('');
+  expect(screen.queryByText('1 match in this view')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hund Word' })).not.toBeInTheDocument();
+});
+
 it('surfaces canonical confidence and due status separately from a weak legacy SRS node', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   vi.stubGlobal('fetch', async (url: string) =>
@@ -121,6 +175,10 @@ it('surfaces canonical confidence and due status separately from a weak legacy S
   );
   render(<MemoryPage />);
   const summary = await screen.findByRole('region', { name: 'Objective progress' });
+  expect(screen.getByText('German from English · A2')).toBeVisible();
+  expect(
+    screen.getByRole('region', { name: 'Vocabulary and grammar review network' })
+  ).toBeVisible();
   expect(within(summary).getByText('Confident').parentElement).toHaveTextContent('2');
   expect(within(summary).getByText('Review due').parentElement).toHaveTextContent('2');
   expect(within(summary).getByRole('link', { name: /Choose als or wenn/ })).toHaveAttribute(

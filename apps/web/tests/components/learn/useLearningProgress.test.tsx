@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   archiveClassWork,
   flushLearningProgress,
+  ProgressSaveError,
   pauseClassLearningProgress,
   quarantineClassLearningProgress,
   reconcileLearningProgress,
@@ -676,8 +677,8 @@ describe('learning progress persistence', () => {
     );
     hook.rerender({ answers: { q1: 0 } });
     await act(async () => {
-      await expect(flushLearningProgress(endpoint, '1', 4)).rejects.toThrow(
-        'Progress service unavailable'
+      await expect(flushLearningProgress(endpoint, '1', 4)).rejects.toBeInstanceOf(
+        ProgressSaveError
       );
     });
     expect(hook.result.current).toBe('Progress service unavailable');

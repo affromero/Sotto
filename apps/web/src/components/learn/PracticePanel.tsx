@@ -66,33 +66,33 @@ const KINDS = [
   {
     kind: 'FULL',
     label: 'Full catch-up',
-    blurb: 'Review several skills in one session',
+    blurb: 'Practice several skills together',
     icon: ListChecks,
   },
   {
     kind: 'VOCAB',
     label: 'Vocabulary',
-    blurb: 'Review words and flashcards',
+    blurb: 'Flashcards and recall',
     icon: Layers,
   },
   { kind: 'GRAMMAR', label: 'Grammar', blurb: 'Use patterns in context', icon: SpellCheck },
   {
     kind: 'READING',
     label: 'Reading',
-    blurb: 'Answer questions about a passage',
+    blurb: 'Read a short passage',
     icon: BookOpen,
   },
   {
     kind: 'LISTENING',
     label: 'Listening',
-    blurb: 'Listen for details in a short clip',
+    blurb: 'Listen for key details',
     icon: Headphones,
   },
   { kind: 'SPEAKING', label: 'Speaking', blurb: 'Get pronunciation feedback', icon: Mic },
   {
     kind: 'WRITING',
     label: 'Writing',
-    blurb: 'Write a reply and review corrections',
+    blurb: 'Write a reply and get feedback',
     icon: PenLine,
   },
 ];
@@ -519,7 +519,7 @@ export function PracticePanel({
   };
 
   return (
-    <section className={styles.root} aria-labelledby={courseHeading}>
+    <section className={`${styles.root} ${styles.overview}`} aria-labelledby={courseHeading}>
       <header className={styles.header}>
         <h2 id={courseHeading} className={styles.courseName}>
           {courseName}
@@ -624,123 +624,128 @@ export function PracticePanel({
         </p>
       )}
 
-      {phase === 'overview' && canToggleScope && !courseNotesOnly && (
-        <PracticePlan courseId={courseId} start={(kind) => void startKind(kind)} />
-      )}
-
-      <ul className={styles.kindList} role="list" aria-label="Practice options">
-        {KINDS.map(({ kind, label, blurb, icon: Icon }) => {
-          const count = courseNotesOnly ? undefined : reviewCounts[kind];
-          const full = kind === 'FULL';
-          const Arrow = full ? ArrowRight : ChevronRight;
-          return (
-            <li key={kind}>
-              <button
-                type="button"
-                className={full ? styles.catchUp : styles.skill}
-                onClick={() => void startKind(kind)}
-                disabled={phase === 'starting'}
-                aria-busy={phase === 'starting'}
-                aria-label={`Practice ${label}${count ? `, ${count} to review` : ''}`}
-              >
-                <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
-                <span className={styles.kindCopy}>
-                  <strong>{label}</strong>
-                  <span>{blurb}</span>
-                </span>
-                {count !== undefined && count > 0 && (
-                  <span className={styles.reviewCount} aria-hidden="true">
-                    {count} to review
-                  </span>
-                )}
-                <Arrow size={18} aria-hidden="true" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-
-      {overview && overview.recent.length > 0 && (
-        <section className={styles.recent} aria-labelledby={`${courseHeading} ${historyHeading}`}>
-          <h3 id={historyHeading} tabIndex={-1} className={styles.recentHeading}>
-            Practice sessions
-          </h3>
-          <ul className={styles.recentList} role="list">
-            {overview.recent.map((session) => {
-              const state = sessionState(session);
-              const label = sessionLabel(session);
-              const started = sessionStart(session.startedAt) || 'Started earlier';
-              const matching = overview.recent.filter(
-                (other) =>
-                  sessionLabel(other) === label &&
-                  (sessionStart(other.startedAt) || 'Started earlier') === started
-              );
-              const ordinal =
-                matching.length > 1
-                  ? ` · ${matching.findIndex((other) => other.id === session.id) + 1} of ${matching.length}`
-                  : '';
-              const description = `${label}, ${started}${ordinal}`;
-              const actionLabel = state.action === 'Resume' ? 'Resume' : `${state.action} for`;
-              const actionName = `${actionLabel} ${description} practice`;
-              const disabled = phase === 'starting' || deletingId === session.id;
-              const dictionarySession =
-                session.kind === 'VOCAB' &&
-                vocabularyStudyModeSchema.safeParse(session.vocabularyFormat).success;
+      <div className={styles.menu}>
+        <div className={styles.skills}>
+          <ul className={styles.kindList} role="list" aria-label="Practice options">
+            {KINDS.map(({ kind, label, blurb, icon: Icon }) => {
+              const count = courseNotesOnly ? undefined : reviewCounts[kind];
+              const full = kind === 'FULL';
+              const Arrow = full ? ArrowRight : ChevronRight;
               return (
-                <li key={session.id} className={styles.recentRow}>
-                  <div className={styles.sessionInfo}>
-                    <strong>{label}</strong>
-                    <time dateTime={session.startedAt}>
-                      {started}
-                      {ordinal}
-                    </time>
-                  </div>
-                  <div className={styles.sessionResult}>
-                    <span className={styles[state.tone]}>{state.label}</span>
-                    {session.score !== null && <span>{Math.round(session.score * 100)}%</span>}
-                  </div>
-                  <div className={styles.sessionActions}>
-                    {dictionarySession && !disabled ? (
-                      <Link
-                        className={styles.resumeButton}
-                        href={`/learn/vocabulary?${new URLSearchParams({ course: courseId, session: session.id })}`}
-                        prefetch={false}
-                        aria-label={actionName}
-                      >
-                        {state.action}
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        className={styles.resumeButton}
-                        onClick={() => void resumeSession(session.id)}
-                        disabled={disabled}
-                        aria-label={actionName}
-                      >
-                        {state.action}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={styles.deleteButton}
-                      onClick={() => void deleteSession(session.id, description)}
-                      disabled={deletingId === session.id}
-                      aria-label={`Delete ${description} session`}
-                      title="Delete session"
-                    >
-                      {deletingId === session.id ? (
-                        'Deleting…'
+                <li key={kind} data-skill={kind}>
+                  <button
+                    type="button"
+                    className={full ? styles.catchUp : styles.skill}
+                    onClick={() => void startKind(kind)}
+                    disabled={phase === 'starting'}
+                    aria-busy={phase === 'starting'}
+                    aria-label={`Practice ${label}${count ? `, ${count} to review` : ''}`}
+                  >
+                    <span className={styles.skillIcon}>
+                      <Icon size={21} aria-hidden="true" />
+                    </span>
+                    <span className={styles.kindCopy}>
+                      <strong>{label}</strong>
+                      {count !== undefined && count > 0 ? (
+                        <span className={styles.reviewCount}>{count} to review</span>
                       ) : (
-                        <Trash2 size={17} aria-hidden="true" />
+                        <span>{blurb}</span>
                       )}
-                    </button>
-                  </div>
+                    </span>
+                    <Arrow size={18} aria-hidden="true" />
+                  </button>
                 </li>
               );
             })}
           </ul>
-        </section>
-      )}
+          {phase === 'overview' && canToggleScope && !courseNotesOnly && (
+            <PracticePlan courseId={courseId} start={(kind) => void startKind(kind)} />
+          )}
+        </div>
+
+        {overview && overview.recent.length > 0 && (
+          <section className={styles.recent} aria-labelledby={`${courseHeading} ${historyHeading}`}>
+            <h3 id={historyHeading} tabIndex={-1} className={styles.recentHeading}>
+              <History size={20} aria-hidden="true" />
+              Practice sessions
+            </h3>
+            <ul className={styles.recentList} role="list">
+              {overview.recent.map((session) => {
+                const state = sessionState(session);
+                const label = sessionLabel(session);
+                const started = sessionStart(session.startedAt) || 'Started earlier';
+                const matching = overview.recent.filter(
+                  (other) =>
+                    sessionLabel(other) === label &&
+                    (sessionStart(other.startedAt) || 'Started earlier') === started
+                );
+                const ordinal =
+                  matching.length > 1
+                    ? ` · ${matching.findIndex((other) => other.id === session.id) + 1} of ${matching.length}`
+                    : '';
+                const description = `${label}, ${started}${ordinal}`;
+                const actionLabel = state.action === 'Resume' ? 'Resume' : `${state.action} for`;
+                const actionName = `${actionLabel} ${description} practice`;
+                const disabled = phase === 'starting' || deletingId === session.id;
+                const dictionarySession =
+                  session.kind === 'VOCAB' &&
+                  vocabularyStudyModeSchema.safeParse(session.vocabularyFormat).success;
+                return (
+                  <li key={session.id} className={styles.recentRow}>
+                    <div className={styles.sessionInfo}>
+                      <strong>{label}</strong>
+                      <time dateTime={session.startedAt}>
+                        {started}
+                        {ordinal}
+                      </time>
+                    </div>
+                    <div className={styles.sessionResult}>
+                      <span className={styles[state.tone]}>{state.label}</span>
+                      {session.score !== null && <span>{Math.round(session.score * 100)}%</span>}
+                    </div>
+                    <div className={styles.sessionActions}>
+                      {dictionarySession && !disabled ? (
+                        <Link
+                          className={styles.resumeButton}
+                          href={`/learn/vocabulary?${new URLSearchParams({ course: courseId, session: session.id })}`}
+                          prefetch={false}
+                          aria-label={actionName}
+                        >
+                          {state.action}
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.resumeButton}
+                          onClick={() => void resumeSession(session.id)}
+                          disabled={disabled}
+                          aria-label={actionName}
+                        >
+                          {state.action}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={styles.deleteButton}
+                        onClick={() => void deleteSession(session.id, description)}
+                        disabled={deletingId === session.id}
+                        aria-label={`Delete ${description} session`}
+                        title="Delete session"
+                      >
+                        {deletingId === session.id ? (
+                          'Deleting…'
+                        ) : (
+                          <Trash2 size={17} aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </div>
     </section>
   );
 }

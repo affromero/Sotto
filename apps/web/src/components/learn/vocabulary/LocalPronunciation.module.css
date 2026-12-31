@@ -3,6 +3,10 @@
   gap: 0.5rem;
 }
 .root button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 44px;
   background: var(--color-primary-subtle);
   color: var(--color-primary);
@@ -11,6 +15,18 @@
   padding: 0.65rem 0.9rem;
   font: 600 15px/1.4 var(--font-body);
   cursor: pointer;
+}
+.root svg {
+  flex-shrink: 0;
+}
+.root .replay {
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.replay[aria-busy='true'] {
+  background: var(--color-border);
 }
 .root button:not([aria-disabled='true']):hover {
   text-decoration: underline;

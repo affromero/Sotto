@@ -130,26 +130,24 @@ describe('DashboardShell', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('toggles mobile safe-area clearance class based on whether an episode is active', async () => {
+  it('preserves the focused study action when playback starts', async () => {
     playerState.episodeId = null;
-    const { rerender } = render(
-      <DashboardShell user={testUser}>
-        <main>Idle content</main>
-      </DashboardShell>
+    const study = (
+      <main data-vocabulary-study="">
+        <button type="button">Next word</button>
+      </main>
     );
-    await screen.findByRole('button', { name: 'Open profile menu' });
-    const idleContent = screen.getByText('Idle content').parentElement;
-    expect(idleContent?.className).not.toMatch(/contentWithPlayer/);
+    const { rerender } = render(<DashboardShell user={testUser}>{study}</DashboardShell>);
+    const next = await screen.findByRole('button', { name: 'Next word' });
+    const content = screen.getByRole('main').parentElement;
+    expect(content?.className).not.toMatch(/contentWithPlayer/);
+    next.focus();
+    expect(next).toHaveFocus();
 
     playerState.episodeId = 'ep-1';
-    rerender(
-      <DashboardShell user={testUser}>
-        <main>Active episode content</main>
-      </DashboardShell>
-    );
-
-    const activeContent = screen.getByText('Active episode content').parentElement;
-    expect(activeContent?.className).toMatch(/contentWithPlayer/);
+    rerender(<DashboardShell user={testUser}>{study}</DashboardShell>);
+    expect(content?.className).toMatch(/contentWithPlayer/);
+    expect(next).toHaveFocus();
   });
 });
 

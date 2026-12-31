@@ -12,8 +12,9 @@
   margin: 0;
   padding: 0;
   border: none;
+  border-radius: 0 24px 24px 0;
   color: var(--color-text-primary);
-  background: var(--color-surface);
+  background: var(--dashboard-canvas);
 }
 
 .drawer::backdrop {
@@ -46,8 +47,8 @@
   align-items: center;
   gap: var(--spacing-sm);
   min-height: 44px;
-  font: 500 26px/1 var(--font-heading);
-  letter-spacing: -0.035em;
+  font: 600 24px/1 var(--font-body);
+  letter-spacing: -0.055em;
   color: var(--color-text-primary);
   transition: none;
 }
@@ -74,7 +75,11 @@
   flex: 1 0 auto;
   flex-direction: column;
   gap: var(--spacing-xs);
-  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-lg);
+  padding: var(--spacing-sm) var(--spacing-ms) var(--spacing-md);
+}
+
+.navLink:last-child {
+  margin-top: auto;
 }
 
 .navLink,
@@ -82,10 +87,11 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-ms);
-  min-height: 46px;
+  min-height: 50px;
   padding-inline: var(--spacing-ms);
   border-radius: var(--radius-xl);
-  font: 500 15px/1.4 var(--font-body);
+  font: 500 16px/1.4 var(--font-body);
+  letter-spacing: -0.018em;
   color: var(--color-text-secondary);
   transition: none;
 }
@@ -94,12 +100,15 @@
 .adminLink:hover,
 .close:hover {
   color: var(--color-text-primary);
-  background: var(--color-surface-nested);
+  background: color-mix(in srgb, var(--color-surface) 58%, transparent);
 }
 
 .navLink[aria-current='page'] {
-  color: var(--color-primary);
-  background: var(--color-primary-subtle);
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  box-shadow:
+    0 2px 9px rgb(21 34 75 / 7%),
+    0 1px 2px rgb(21 34 75 / 6%);
   font-weight: 600;
 }
 
@@ -109,11 +118,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: 0 var(--spacing-md) var(--spacing-sm);
 }
 
 .adminLink {
   gap: var(--spacing-sm);
+  padding-inline: var(--spacing-sm);
   font-size: 14px;
 }
 
@@ -124,8 +134,7 @@
     inset: 0 auto 0 0;
     width: var(--sidebar-width);
     z-index: var(--z-overlay);
-    background: color-mix(in srgb, var(--color-surface) 65%, var(--color-background));
-    border-right: 1px solid var(--color-border);
+    background: var(--dashboard-canvas);
   }
 
   .brand {
@@ -133,7 +142,7 @@
   }
 
   .logo {
-    font-size: 30px;
+    font-size: 28px;
   }
 
   .logo img {

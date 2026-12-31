@@ -1,5 +1,13 @@
 import SwiftUI
 
+private let swipeFeeNotice = "After your last new word, Sotto automatically sends recent words to your configured model for more. Provider fees may apply."
+
+extension SottoVocabularyMode {
+    func customPracticeFocus(courseNotesOnly: Bool, selected: Set<String>) -> SottoVocabularyFocus? {
+        self == .flashcards && !courseNotesOnly && selected.isEmpty ? .swipe : nil
+    }
+}
+
 struct VocabularyStudyPicker: View {
     @EnvironmentObject private var model: SottoAppModel
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +19,7 @@ struct VocabularyStudyPicker: View {
     @State private var selected: Set<String> = []
     @State private var query: VocabularyDictionaryQuery
     @State private var dictionary: SottoDictionary?
+    @State private var focusSearch = false
     @State private var editingWord: SottoDictionaryWord?
     @State private var courseTotal: Int?
     @State private var resumeSessionId: String?
@@ -43,74 +52,32 @@ struct VocabularyStudyPicker: View {
         dictionary?.counts.hasStudyWords ?? (courseTotal != 0)
     }
 
+    private var customFocus: SottoVocabularyFocus? {
+        mode.customPracticeFocus(courseNotesOnly: query.courseNotesOnly, selected: selected)
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                if let error {
-                    Section {
-                        Text(error).foregroundStyle(SottoTheme.rose)
-                        if restoredOwner == nil { Button("Check saved work", action: restorePending) }
-                    }
-                }
-
-                if let pending {
-                    Section("Saved attempt") {
-                        Text("\(courseTitle) · \(pending.mode.title)")
-                        Button { Task { await start() } } label: {
-                            Text("Retry saved attempt").frame(maxWidth: .infinity)
+            ScrollViewReader { scroll in
+                studyForm
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { dismiss() }.disabled(busy)
                         }
-                        .buttonStyle(SottoPrimaryButtonStyle())
-                        Button("Discard saved attempt", role: .destructive) { confirmingDiscard = true }
-                    }
-                    .disabled(busy || restoredOwner == nil)
-                }
-
-                if busy { ProgressView("Opening vocabulary…") }
-                savedSessions
-
-                if let dictionary {
-                    Section {
-                        VocabularyStudyOverview(
-                            courseTitle: courseTitle, counts: dictionary.counts, total: courseTotal,
-                            courseNotesOnly: query.courseNotesOnly,
-                            onStart: { focus in Task { await start(focus: focus) } }
-                        )
-                        .disabled(disabled)
-                        if !hasStudyWords, !query.courseNotesOnly, pending == nil,
-                           !dictionary.materials.contains(where: { ["PENDING", "ACTIVE"].contains($0.status) }) {
-                            VocabularyRefillView(courseId: courseId, sessionId: nil, onContinue: admit)
-                                .disabled(disabled)
+                        if dictionary != nil {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Dictionary") {
+                                    scroll.scrollTo(VocabularyDictionaryView.searchAnchor, anchor: .top)
+                                    focusSearch = true
+                                }
+                                .disabled(busy)
+                                .accessibilityHint("Jump to your saved words and search for a meaning.")
+                            }
                         }
                     }
-                    customPractice
-                } else if dictionaryError == nil {
-                    ProgressView("Loading dictionary")
-                }
-                if let dictionaryError {
-                    Section {
-                        Text(dictionaryError).foregroundStyle(SottoTheme.rose)
-                        Button("Retry dictionary") { query.refresh += 1 }
-                    }
-                }
-                if let dictionary {
-                    VocabularyDictionaryView(
-                        courseId: courseId, dictionary: dictionary,
-                        selected: $selected, query: $query, disabled: disabled,
-                        onEdit: { editingWord = $0 },
-                        onSupportSaved: {
-                            preferredReview = preferredMode($0)
-                            mode = preferredReview
-                        }
-                    )
-                }
             }
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .background(SottoTheme.paper)
-            .safeAreaInset(edge: .bottom) { selectionActions }
             .navigationTitle("Vocabulary")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) } }
             .interactiveDismissDisabled(busy)
             .navigationDestination(item: $editingWord) { word in
                 VocabularyMeaningEditor(courseId: courseId, word: word) {
@@ -146,6 +113,72 @@ struct VocabularyStudyPicker: View {
         .tint(SottoTheme.primary)
     }
 
+    private var studyForm: some View {
+        Form {
+            if let error {
+                Section {
+                    Text(error).foregroundStyle(SottoTheme.rose)
+                    if restoredOwner == nil { Button("Check saved work", action: restorePending) }
+                }
+            }
+
+            if let pending {
+                Section("Saved attempt") {
+                    Text("\(courseTitle) · \(pending.mode.title)")
+                    Button { Task { await start() } } label: {
+                        Text("Retry saved attempt").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SottoPrimaryButtonStyle())
+                    Button("Discard saved attempt", role: .destructive) { confirmingDiscard = true }
+                }
+                .disabled(busy || restoredOwner == nil)
+            }
+
+            if busy { ProgressView("Opening vocabulary…") }
+            savedSessions
+
+            if let dictionary {
+                Section {
+                    VocabularyStudyOverview(
+                        courseTitle: courseTitle, counts: dictionary.counts, total: courseTotal,
+                        courseNotesOnly: query.courseNotesOnly,
+                        onStart: { focus in Task { await start(focus: focus) } }
+                    )
+                    .disabled(disabled)
+                    if !hasStudyWords, !query.courseNotesOnly, pending == nil,
+                       !dictionary.materials.contains(where: { ["PENDING", "ACTIVE"].contains($0.status) }) {
+                        VocabularyRefillView(courseId: courseId, sessionId: nil, onContinue: admit)
+                            .disabled(disabled)
+                    }
+                }
+                customPractice
+            } else if dictionaryError == nil {
+                ProgressView("Loading dictionary")
+            }
+            if let dictionaryError {
+                Section {
+                    Text(dictionaryError).foregroundStyle(SottoTheme.rose)
+                    Button("Retry dictionary") { query.refresh += 1 }
+                }
+            }
+            if let dictionary {
+                VocabularyDictionaryView(
+                    courseId: courseId, dictionary: dictionary,
+                    selected: $selected, query: $query, focusSearch: $focusSearch, disabled: disabled,
+                    onEdit: { editingWord = $0 },
+                    onSupportSaved: {
+                        preferredReview = preferredMode($0)
+                        mode = preferredReview
+                    }
+                )
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(SottoTheme.paper)
+        .safeAreaInset(edge: .bottom) { selectionActions }
+    }
+
     @ViewBuilder private var savedSessions: some View {
         let local = pendingSessions.filter { !query.courseNotesOnly || $0 == resumeSessionId }
         if !local.isEmpty {
@@ -175,11 +208,21 @@ struct VocabularyStudyPicker: View {
                     Text(option.title).tag(option)
                 }
             }
-            .pickerStyle(.inline)
+            .pickerStyle(.menu)
             if selected.isEmpty && hasStudyWords {
-                Button(query.courseNotesOnly ? "Practice course notes" : "Start practice") {
-                    Task { await start() }
+                if customFocus == .swipe {
+                    Text(swipeFeeNotice)
+                        .font(.subheadline).foregroundStyle(SottoTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Button {
+                    Task { await start() }
+                } label: {
+                    Label(query.courseNotesOnly ? "Practice course notes" : "Start practice", systemImage: "play.fill")
+                        .font(.body.weight(.medium))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityHint(Text(swipeFeeNotice), isEnabled: customFocus == .swipe)
             }
         }
         .disabled(disabled)
@@ -250,7 +293,7 @@ struct VocabularyStudyPicker: View {
             requestId: requestId, mode: mode,
             wordIds: notes || selected.isEmpty ? nil : selected.sorted(),
             courseNotesOnly: notes ? true : nil,
-            focus: !notes && selected.isEmpty && mode == .flashcards ? .swipe : nil
+            focus: customFocus
         )
     }
 
@@ -404,36 +447,24 @@ struct VocabularyStudyOverview: View {
                     .foregroundStyle(SottoTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             } else if !courseNotesOnly {
-                if counts.due > 0 {
-                    Text("\(counts.due) due · \(counts.unseen) new")
-                        .font(.headline).foregroundStyle(SottoTheme.ink)
-                    Text("Review up to 8 words at a time. Swipe to meet new words first.")
-                        .font(.callout).foregroundStyle(SottoTheme.muted)
-                } else {
-                    Text("\(counts.unseen) new · Nothing due")
-                        .font(.headline).foregroundStyle(SottoTheme.ink)
+                if counts.due == 0 {
                     if let raw = counts.nextDueAt,
                        let date = ISO8601DateFormatter.sottoInternet.date(from: raw)
                         ?? ISO8601DateFormatter().date(from: raw) {
                         Text("Next review \(date.formatted(date: .abbreviated, time: .shortened))")
                             .font(.callout).foregroundStyle(SottoTheme.muted)
-                    }
-                    Text("Swipe through new words first, then revisit familiar ones.")
-                        .font(.callout).foregroundStyle(SottoTheme.muted)
-                }
-                SottoAdaptiveStack(verticalAlignment: .center, spacing: 10) {
-                    if counts.due > 0 {
-                        Button { onStart(.due) } label: {
-                            Label("Review due", systemImage: "clock.arrow.circlepath").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(SottoPrimaryButtonStyle())
-                        swipeButton.buttonStyle(SottoSecondaryButtonStyle())
                     } else {
-                        swipeButton.buttonStyle(SottoPrimaryButtonStyle())
+                        Text("Nothing due").font(.callout).foregroundStyle(SottoTheme.muted)
                     }
                 }
-                Text("After your last new word, Sotto automatically sends recent words to your configured model for more. Provider fees may apply.")
-                    .font(.footnote).foregroundStyle(SottoTheme.muted)
+                if counts.due > 0 {
+                    startAction(.due, title: "Review due", icon: "clock.arrow.circlepath",
+                                detail: counts.due > 8 ? "\(counts.due) due, 8 at a time" : "\(counts.due) due")
+                }
+                startAction(.swipe, title: "Swipe words", icon: "rectangle.stack.fill",
+                            detail: counts.unseen > 0 ? "\(counts.unseen) new" : "Saved words")
+                Text(swipeFeeNotice)
+                    .font(.subheadline).foregroundStyle(SottoTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if let recall = counts.delayedRecall, recall.total > 0 {
                     Divider()
@@ -453,9 +484,32 @@ struct VocabularyStudyOverview: View {
         .padding(.vertical, 8)
     }
 
-    private var swipeButton: some View {
-        Button { onStart(.swipe) } label: {
-            Label("Swipe words", systemImage: "rectangle.stack").frame(maxWidth: .infinity)
+    private func startAction(_ focus: SottoVocabularyFocus, title: String, icon: String, detail: String) -> some View {
+        let primary = focus == .due || counts.due == 0
+        return Button { onStart(focus) } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    Label(title, systemImage: icon).font(.headline)
+                    Spacer(minLength: 0)
+                    Text(detail).font(.subheadline.weight(.medium)).monospacedDigit()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(title, systemImage: icon).font(.headline)
+                    Text(detail).font(.subheadline.weight(.medium)).monospacedDigit()
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(primary ? SottoTheme.onPrimary : SottoTheme.primary)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .background(primary ? SottoTheme.primary : SottoTheme.primary.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail)
+        .accessibilityHint(Text(focus == .due ? "Review up to eight words at a time." : swipeFeeNotice))
     }
 }

@@ -26,9 +26,17 @@ test.use({ hasTouch: true });
 test.afterAll(async () => database.$disconnect());
 
 async function touchCard(browser: CDPSession, target: Locator, direction: 'left' | 'right' | 'up') {
-  await target.evaluate((element) =>
-    element.scrollIntoView({ block: 'center', behavior: 'instant' })
-  );
+  if (direction === 'up') {
+    // Shrinking the viewport can anchor the page to the bottom of the card.
+    // Start at the top so there is room for a real upward gesture.
+    await target.page().evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await expect.poll(() => target.page().evaluate(() => window.scrollY)).toBe(0);
+    await expect(target).toBeInViewport({ ratio: 1 });
+  } else {
+    await target.evaluate((element) =>
+      element.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+  }
   const bounds = await target.boundingBox();
   if (!bounds) throw new Error('Flashcard touch target is unavailable');
   const dx = direction === 'right' ? 132 : direction === 'left' ? -132 : 0;
@@ -132,6 +140,38 @@ async function finishFlashcards(page: Page, continuous = false) {
   await expect(page.getByText('Session complete', { exact: true })).toBeVisible();
 }
 
+async function finishSelectionAndLeave(page: Page) {
+  // Let the status panel disappear between pressing and releasing Back.
+  const pressed = Promise.withResolvers<void>();
+  await page.route(
+    '**/vocabulary/refill?*',
+    async (route) => {
+      await pressed.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await finishFlashcards(page);
+    const pending = page.getByText('Checking for more words…', { exact: true });
+    const back = page.getByRole('button', { name: 'Back to vocabulary' });
+    const practice = page.getByRole('button', { name: 'Type meanings for this set' });
+    await expect(pending).toBeVisible();
+    await back.hover();
+    const backBounds = await back.boundingBox();
+    const practiceBounds = await practice.boundingBox();
+    await page.mouse.down();
+    pressed.resolve();
+    await expect(pending).toHaveCount(0);
+    expect(await back.boundingBox()).toEqual(backBounds);
+    expect(await practice.boundingBox()).toEqual(practiceBounds);
+    await page.mouse.up();
+    await expect(page.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+  } finally {
+    pressed.resolve();
+  }
+}
+
 test('imported words progress through review, refill, resumed study, and the memory graph', async ({
   page,
   browserName,
@@ -203,6 +243,10 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(page.getByRole('checkbox', { name: 'Select Gedächtnis' })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('vocabulary-incomplete-375.png') });
   const define = page.getByRole('button', { name: 'Define Gedächtnis' });
+  const vocabularyArt = page.locator('img[src*="vocabulary.webp"]:visible').first();
+  await expect(vocabularyArt).toBeVisible();
+  const artBox = (await vocabularyArt.boundingBox())!;
+  expect((await define.boundingBox())!.y).toBeGreaterThan(artBox.y + artBox.height);
   await define.click();
   await expect(page.getByRole('heading', { name: 'Add a meaning for Gedächtnis' })).toBeFocused();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -220,14 +264,26 @@ test('imported words progress through review, refill, resumed study, and the mem
   const card = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: curriculum.title, exact: true }) });
-  const courseArt = page.locator('img[src*="course-book.webp"]:visible').first();
+  const courseArt = card.locator('img[src*="flight.webp"]:visible').first();
   await expect(card.getByRole('link', { name: /Vocabulary 1 word due for review/ })).toBeVisible();
   await expect(courseArt).toBeVisible();
   await expect
     .poll(() => courseArt.evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBeGreaterThan(0);
   await page.setViewportSize({ width: 375, height: 812 });
+  await expect(card.getByRole('button', { name: 'Review 1 word' })).toBeInViewport({ ratio: 1 });
+  const options = card.getByText('Class options', { exact: true });
+  await options.click();
+  for (const name of ['Review rigor', 'Review reasoning effort']) {
+    const control = card.getByRole('combobox', { name });
+    await expect(control).toBeVisible();
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await options.click();
   await card.getByText('Materials, settings and class history').click();
+  const teaching = card.getByRole('combobox', { name: 'Teaching approach' });
+  await expect(teaching).toBeVisible();
+  expect((await teaching.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await card.getByRole('button', { name: /Course notes/ }).click();
   await card.getByLabel('Choose original files').setInputFiles({
     name: 'Vocab Deutsch.txt',
@@ -242,7 +298,6 @@ test('imported words progress through review, refill, resumed study, and the mem
   ).toBeVisible();
   await card.getByRole('link', { name: 'View vocabulary and import progress' }).click();
   await expect(page.getByRole('heading', { name: 'Vocabulary', exact: true })).toBeVisible();
-  const vocabularyArt = page.locator('img[src*="vocabulary.webp"]:visible').first();
   await expect(vocabularyArt).toBeVisible();
   await expect
     .poll(() => vocabularyArt.evaluate((image: HTMLImageElement) => image.naturalWidth))
@@ -257,6 +312,9 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(uploadedVocabulary.getByText('Coverage verified', { exact: true })).toBeVisible({
     timeout: 60_000,
   });
+  const meter = uploadedVocabulary.getByRole('progressbar', { name: /verified sections/ });
+  await expect(meter).toBeVisible();
+  expect((await meter.boundingBox())!.height).toBeGreaterThanOrEqual(8);
   expect(
     await database.learnerVocab.count({
       where: { courseId: course.id, lemma: { in: entries.map(([lemma]) => lemma!) } },
@@ -266,8 +324,14 @@ test('imported words progress through review, refill, resumed study, and the mem
     where: { courseId_lemma: { courseId: course.id, lemma: 'Bahnhof' } },
   });
   expect(word).toMatchObject({ mastery: 0, reps: 0, lastReviewed: null, introducedAt: null });
-  await page.getByRole('button', { name: 'Review due' }).click();
+  await expect(page.getByRole('button', { name: 'Review due' })).toBeEnabled();
+  await page.getByRole('link', { name: 'Back to courses' }).click();
+  await card.getByRole('button', { name: 'Review 1 word' }).click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/learn/vocabulary' && url.searchParams.has('session')
+  );
   await expect(page.getByRole('heading', { name: 'Gedächtnis', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeHidden();
   await expect(page.getByRole('progressbar', { name: 'Words reviewed' })).toHaveAttribute(
     'max',
     '1'
@@ -279,8 +343,31 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(page.getByText(/You recalled 1 of 1 after a day or more/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review due' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Select Bahnhof', exact: true }).check();
+  await page.getByRole('link', { name: /Change practice mode/ }).click();
   await page.getByRole('radio', { name: 'Flashcards' }).check();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    '**/vocabulary/study',
+    async (route) => {
+      started.resolve();
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
   await page.getByRole('button', { name: 'Practice selection' }).click();
+  try {
+    await started.promise;
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  } finally {
+    release.resolve();
+  }
+  await expect(page).toHaveURL((url) => url.searchParams.has('session'));
+  const drawer = page.getByRole('dialog', { name: 'Main navigation' });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: 'Close navigation menu' }).click();
+  await expect(page.getByRole('button', { name: 'Save and leave' })).toBeEnabled();
   await expect(page.getByRole('heading', { name: 'Bahnhof', exact: true })).toBeVisible();
   await expect(page.getByText('station', { exact: true })).toHaveCount(0);
   const studyAids = page.getByRole('group', { name: 'Study aids' });
@@ -372,6 +459,8 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('button', { name: 'Finish session' }).click();
   await expect(page.getByText('0 known · 1 still learning.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Practice 1 word again' }).click();
+  await expect(page.getByRole('heading', { name: 'Extra practice', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bahnhof', level: 2 })).toBeFocused();
   await expect(page.getByText('station', { exact: true })).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Its meaning' }).fill('station');
   await page.getByRole('button', { name: 'Check answer' }).click();
@@ -392,9 +481,10 @@ test('imported words progress through review, refill, resumed study, and the mem
     })
   ).toBe(1);
   await page.getByRole('button', { name: 'Finish session' }).click();
-  await expect(page.getByText(/1 of 1 correct this round/)).toBeVisible();
+  const result = page.getByRole('heading', { level: 1, name: '1 of 1 correct this round' });
+  await expect(result).toBeFocused();
   await page.reload();
-  await expect(page.getByText(/1 of 1 correct this round/)).toBeVisible();
+  await expect(result).toBeVisible();
   expect(
     await database.learnerReviewEvent.count({
       where: { vocabId: word.id, assessment: 'MEANING_RECALL' },
@@ -419,13 +509,24 @@ test('imported words progress through review, refill, resumed study, and the mem
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
-    await expect
-      .poll(
-        async () =>
-          (await page.getByRole('heading', { name: 'Vocabulary', exact: true }).boundingBox())
-            ?.width ?? 0
-      )
-      .toBeGreaterThanOrEqual(200);
+    const title = page.getByRole('heading', { name: 'Vocabulary', exact: true });
+    await expect(title).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const heading = await title.evaluate((node) => ({
+      widthOverflow: node.scrollWidth - node.clientWidth,
+      heightOverflow: node.scrollHeight - node.clientHeight,
+      size: parseFloat(getComputedStyle(node).fontSize),
+    }));
+    expect(heading.widthOverflow).toBeLessThanOrEqual(1);
+    expect(heading.heightOverflow).toBeLessThanOrEqual(1);
+    expect(heading.size).toBeGreaterThanOrEqual(24);
+    const back = page.getByRole('link', { name: 'Back to courses' });
+    const titleBox = (await title.boundingBox())!;
+    const backBox = (await back.boundingBox())!;
+    expect(
+      titleBox.x + titleBox.width <= backBox.x + 1 || titleBox.y + titleBox.height <= backBox.y + 1
+    ).toBe(true);
+    expect(backBox.height).toBeGreaterThanOrEqual(44);
     for (const button of await page
       .getByRole('region', { name: 'Vocabulary', exact: true })
       .getByRole('button')
@@ -446,15 +547,15 @@ test('imported words progress through review, refill, resumed study, and the mem
   for (const [lemma] of entries) {
     await page.getByRole('checkbox', { name: `Select ${lemma}`, exact: true }).check();
   }
+  await page.getByRole('link', { name: /Change practice mode/ }).click();
   await page.getByRole('radio', { name: 'Flashcards' }).check();
   await page.getByRole('button', { name: 'Practice selection' }).click();
-  await finishFlashcards(page);
+  await finishSelectionAndLeave(page);
   expect(await database.learnerVocab.findUniqueOrThrow({ where: { id: word.id } })).toMatchObject({
     lastReviewed: recalled.lastReviewed,
     dueAt: recalled.dueAt,
     mastery: recalled.mastery,
   });
-  await page.getByRole('button', { name: 'Back to vocabulary' }).click();
   await page.getByRole('button', { name: 'Clear selection' }).click();
   await page.getByRole('button', { name: 'Swipe words' }).click();
   await expect(page).toHaveURL((url) => url.searchParams.has('session'));
@@ -462,6 +563,9 @@ test('imported words progress through review, refill, resumed study, and the mem
   const saved = page.getByRole('button', { name: 'Swipe saved words' });
   const prepare = page.getByRole('button', { name: 'Prepare new words' });
   await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reveal meaning' })).toHaveAccessibleDescription(
+    /still learning.*this round/
+  );
   await finishFlashcards(page, true);
   await expect(prepare).toBeEnabled();
   await saved.click();
@@ -475,7 +579,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   );
   const paused = new URL(page.url()).searchParams.get('session')!;
   expect(paused).not.toBe(familiar);
-  const stop = page.getByRole('switch', { name: 'Pause after this set' });
+  const stop = page.getByRole('switch', { name: 'Pause swiping after this set' });
   await expect(stop).toBeEnabled();
   await stop.click();
   await expect(stop).toBeChecked();
@@ -529,7 +633,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   const touchBrowser = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
   if (touchBrowser) {
     await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    await page.setViewportSize({ width: 375, height: 480 });
+    await page.setViewportSize({ width: 375, height: 340 });
     const beforeScroll = await touchCard(touchBrowser, wordHeading, 'up');
     await expect
       .poll(async () => Math.abs((await wordHeading.boundingBox())!.y - beforeScroll))
@@ -569,20 +673,28 @@ test('imported words progress through review, refill, resumed study, and the mem
   expect(savedWord.introducedAt).not.toBeNull();
   const footer = page.getByText('Revealing the meaning counts as still learning.');
   const bottomNavigation = page.getByRole('navigation', { name: 'Mobile navigation' });
-  const assertMobileFooterClearance = async () => {
-    await footer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-    await expect
-      .poll(async () => {
-        const [note, nav] = await Promise.all([
-          footer.boundingBox(),
-          bottomNavigation.boundingBox(),
-        ]);
-        return note && nav ? nav.y - note.y - note.height : -1;
-      })
-      .toBeGreaterThanOrEqual(8);
-    const menu = await page.getByRole('button', { name: 'Open navigation menu' }).boundingBox();
-    expect(menu?.width).toBeGreaterThanOrEqual(44);
-    expect(menu?.height).toBeGreaterThanOrEqual(44);
+  const assertMobileFooterClearance = async (bottomInset: number) => {
+    await expect(bottomNavigation).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeHidden();
+    const exit = page.getByRole('button', { name: 'Save and leave' });
+    for (const action of [
+      exit,
+      stop,
+      ratingControls.getByRole('button', { name: 'Know it' }),
+      ratingControls.getByRole('button', { name: 'Reveal meaning' }),
+    ]) {
+      await expect(action).toBeInViewport({ ratio: 1 });
+      const box = (await action.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height - bottomInset);
+    }
+    const note = (await footer.boundingBox())!;
+    const reveal = (await ratingControls
+      .getByRole('button', { name: 'Reveal meaning' })
+      .boundingBox())!;
+    expect(reveal.y - note.y - note.height).toBeGreaterThanOrEqual(8);
+    expect(reveal.y).toBeGreaterThan(page.viewportSize()!.height * 0.6);
   };
   if (browserName === 'chromium') {
     const browserViewport = await page.context().newCDPSession(page);
@@ -590,16 +702,24 @@ test('imported words progress through review, refill, resumed study, and the mem
       await browserViewport.send('Emulation.setSafeAreaInsetsOverride', {
         insets: { bottom: 34, bottomMax: 34 },
       });
-      await assertMobileFooterClearance();
+      await assertMobileFooterClearance(34);
       await page.screenshot({
         path: test.info().outputPath('vocabulary-refill-safe-area-375.png'),
       });
+      await page.setViewportSize({ width: 375, height: 590 });
+      await ratingControls.getByRole('button', { name: 'Know it' }).focus();
+      await page.keyboard.press('Tab');
+      await expect(stop).toBeFocused();
+      await expect
+        .poll(() => stop.evaluate((control) => control.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(590 - 34);
     } finally {
+      await page.setViewportSize({ width: 375, height: 812 });
       await browserViewport.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
       await browserViewport.detach();
     }
   } else {
-    await assertMobileFooterClearance();
+    await assertMobileFooterClearance(0);
   }
   await page.screenshot({ path: test.info().outputPath('vocabulary-refill-resumed-375.png') });
   const secondWord = await database.learnerVocab.findUniqueOrThrow({
@@ -684,6 +804,12 @@ test('imported words progress through review, refill, resumed study, and the mem
     await database.vocabularyRefill.findUniqueOrThrow({ where: { courseId: course.id } })
   ).toMatchObject({ generation: 1, triggerSessionId: trigger });
 
+  await page.getByRole('button', { name: 'Back to vocabulary' }).click();
+  await expect(bottomNavigation).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Open navigation menu' });
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.width).toBeGreaterThanOrEqual(44);
+  expect(menuBox.height).toBeGreaterThanOrEqual(44);
   const graphResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/api/v1/courses/${course.id}/graph` && response.ok()
@@ -712,6 +838,15 @@ test('imported words progress through review, refill, resumed study, and the mem
       exact: true,
     })
   ).toBeVisible();
+  const browse = memory.getByRole('button', { name: 'Browse this view' });
+  await browse.focus();
+  await page.keyboard.press('Enter');
+  const items = memory.getByRole('list', { name: 'Items in this graph view' });
+  await expect(items).toBeVisible();
+  await expect(items.getByRole('button').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(items).toBeHidden();
+  await expect(memory.getByRole('searchbox')).toBeFocused();
   const snapshot = page.waitForEvent('download');
   await memory.getByRole('button', { name: 'Export graph snapshot as PNG' }).click();
   const download = await snapshot;

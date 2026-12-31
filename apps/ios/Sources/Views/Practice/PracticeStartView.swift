@@ -52,53 +52,58 @@ struct PracticeStartView: View {
         answers.map { SottoPracticeAnswer(itemId: $0.key, selectedIndex: $0.value) }
     }
 
+    @ViewBuilder private var practiceContext: some View {
+        if let level = currentStart.practiceLevel {
+            Text("Practice difficulty: \(level.rawValue). This does not change your course level.")
+                .font(.callout).foregroundStyle(SottoTheme.muted)
+        }
+        if currentStart.courseNotesOnly == true {
+            Text("Course notes refresher. Focused only on your saved notes and uploaded materials.")
+                .font(.callout).foregroundStyle(SottoTheme.muted)
+        }
+        if let selection = currentStart.learningSelection {
+            ForEach(selection.objectives, id: \.id) { Text($0.title).font(.callout) }
+            if selection.materialFocusId != nil {
+                Text("Private source practice. Source exposure does not count toward level mastery.")
+                    .font(.caption).foregroundStyle(SottoTheme.muted)
+            }
+        }
+        if let result = model.practiceResult ?? currentStart.submissionResult {
+            PracticeResultBanner(result: result)
+            PracticeReceiptFeedback(result: result)
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    if !currentStart.isVocabularyStudy { header }
-                    if let level = currentStart.practiceLevel {
-                        Text("Practice difficulty: \(level.rawValue). This does not change your course level.")
-                            .font(.callout).foregroundStyle(SottoTheme.muted)
-                    }
-                    if currentStart.courseNotesOnly == true {
-                        Text("Course notes refresher. Focused only on your saved notes and uploaded materials.")
-                            .font(.callout).foregroundStyle(SottoTheme.muted)
-                    }
-                    if let selection = currentStart.learningSelection {
-                        ForEach(selection.objectives, id: \.id) { Text($0.title).font(.callout) }
-                        if selection.materialFocusId != nil {
-                            Text("Private source practice. Source exposure does not count toward level mastery.")
-                                .font(.caption).foregroundStyle(SottoTheme.muted)
+            Group {
+                if currentStart.isVocabularyStudy {
+                    VocabularyStudyView(progress: progress, blocksDismissal: $vocabularyBlocksDismissal,
+                        draftDurable: $vocabularyDraftDurable, start: currentStart,
+                        activityOwner: activityOwner, closing: vocabularyClosing,
+                        closeError: vocabularyCloseError) { practiceContext }
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            header
+                            practiceContext
+                            if currentStart.status == "preparing" {
+                                preparationControls
+                            } else if currentStart.status == "unavailable" {
+                                UnavailablePractice(reason: currentStart.reason)
+                            } else if model.practiceResult == nil && currentStart.submissionResult == nil {
+                                if let episodeId = currentStart.episodeId {
+                                    PracticeListeningPlayer(episodeId: episodeId)
+                                }
+                                practiceItems
+                                promptSections
+                                if model.practiceResult == nil && currentStart.submissionResult == nil { submitBar }
+                            }
                         }
-                    }
-
-                    if let result = model.practiceResult ?? currentStart.submissionResult {
-                        PracticeResultBanner(result: result)
-                        PracticeReceiptFeedback(result: result)
-                    }
-
-                    if currentStart.status == "preparing" {
-                        preparationControls
-                    } else if currentStart.status == "unavailable" {
-                        UnavailablePractice(reason: currentStart.reason)
-                    } else if currentStart.isVocabularyStudy {
-                        VocabularyStudyView(progress: progress, blocksDismissal: $vocabularyBlocksDismissal,
-                            draftDurable: $vocabularyDraftDurable, start: currentStart,
-                            activityOwner: activityOwner, closing: vocabularyClosing)
-                        if let vocabularyCloseError { Text(vocabularyCloseError).foregroundStyle(.red) }
-                    } else if model.practiceResult == nil && currentStart.submissionResult == nil {
-                        if let episodeId = currentStart.episodeId {
-                            PracticeListeningPlayer(episodeId: episodeId)
-                        }
-
-                        practiceItems
-                        promptSections
-                        if model.practiceResult == nil && currentStart.submissionResult == nil { submitBar }
+                        .padding(layout == .compact ? 16 : 28)
+                        .frame(maxWidth: 940, alignment: .leading)
                     }
                 }
-                .padding(layout == .compact ? 16 : 28)
-                .frame(maxWidth: 940, alignment: .leading)
             }
             .task(id: "\(currentStart.sessionId)/\(currentStart.status)/\(currentStart.preparationStatus ?? "")") {
                 if currentStart.status == "preparing" {

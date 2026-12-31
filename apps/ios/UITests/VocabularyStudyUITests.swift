@@ -7,10 +7,7 @@ final class VocabularyStudyUITests: XCTestCase {
         app.launchEnvironment["SOTTO_UI_TEST_NAMESPACE"] = UUID().uuidString
         app.launch()
 
-        let link = app.textFields["Paste pairing link"]
-        tap(link, in: app)
-        link.typeWhenFocused(server.url.absoluteString + "/?token=flashcards-fixture")
-        tap(app.buttons["Pair from link"], in: app)
+        pairFromLink(server.url.absoluteString + "/?token=flashcards-fixture", in: app)
         tap(app.staticTexts["Flashcards learner"], in: app)
         tap(app.buttons["Allow AI processing"], in: app)
         tap(app.staticTexts["EN to DE"], in: app)
@@ -32,40 +29,57 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Review due"].exists)
         XCTAssertFalse(app.buttons["Start practice"].exists)
 
-        // The iPad sidebar is also a collection. Keep gestures inside the vocabulary sheet.
+        // A second collection backs the iPad sidebar. Scope gestures to the study form.
         let form = try XCTUnwrap(app.collectionViews.allElementsBoundByIndex.first {
             $0.switches["Course notes only"].exists
         })
-        let notes = form.switches["Course notes only"].firstMatch
-        // SwiftUI exposes the whole row as a switch, with the control at its trailing edge.
-        let nested = notes.children(matching: .switch).firstMatch
-        let control = nested.exists ? nested : notes
-        tap(control, in: app)
+        let notes = app.switches["Course notes only"]
+        func toggleNotes() {
+            // The form rebuilds when the scope changes. Resolve the trailing switch
+            // again and tap its center instead of asking for a row activation point.
+            let nested = notes.children(matching: .switch).firstMatch
+            let control = nested.exists ? nested : notes
+            XCTAssertTrue(form.frame.contains(control.frame), app.debugDescription)
+            tapInViewport(control, in: app, atCenter: true)
+        }
+        toggleNotes()
         let guidance = app.staticTexts["Add a meaning to a word from your notes to start practicing."]
         XCTAssertTrue(guidance.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(notes.value as? String, "1")
         XCTAssertFalse(app.buttons["Practice course notes"].exists)
         XCTAssertFalse(app.buttons["Prepare new words"].exists)
-        tap(control, in: app)
+        let feeNotice = app.staticTexts["After your last new word, Sotto automatically sends recent words to your configured model for more. Provider fees may apply."]
+        XCTAssertFalse(feeNotice.exists)
+        toggleNotes()
         XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(notes.value as? String, "0")
 
+        let dictionary = app.buttons["Dictionary"]
+        tap(dictionary, in: app)
+        let search = app.textFields["Find a word or meaning"]
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         let add = app.buttons["Add meaning for Haus"]
-        for _ in 0..<4 where !add.exists || !add.isHittable { form.swipeUp() }
+        XCTAssertTrue(add.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["Select Haus"].exists)
         tap(add, in: app)
         let meaning = app.textFields["Primary meaning"]
-        tap(meaning, in: app)
+        tapInViewport(meaning, in: app, atCenter: true)
         let save = app.buttons["Save meanings"]
         XCTAssertTrue(save.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(save.isEnabled)
-        meaning.typeWhenFocused("house\n")
+        meaning.typeWhenFocused("house")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5), app.debugDescription)
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, !keyboard.frame.isEmpty {
+            XCTAssertLessThanOrEqual(save.frame.maxY, keyboard.frame.minY)
+        }
         tap(save, in: app)
         XCTAssertTrue(save.waitForNonExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 15), app.debugDescription)
         for _ in 0..<4 where !swipe.waitForExistence(timeout: 2) || !swipe.isHittable {
             form.swipeDown()
         }
+        XCTAssertTrue(feeNotice.waitForExistence(timeout: 5), app.debugDescription)
         tap(swipe, in: app)
         XCTAssertTrue(app.staticTexts["Word 1 of 1"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Haus"].exists)
@@ -88,7 +102,22 @@ final class VocabularyStudyUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[word].waitForExistence(timeout: 15), app.debugDescription)
             tap(app.buttons["Know it"], in: app)
         }
-        XCTAssertTrue(app.staticTexts["3 known · 0 still learning"].waitForExistence(timeout: 15), app.debugDescription)
+        let ratings = app.staticTexts["3 known · 0 still learning"]
+        XCTAssertTrue(ratings.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["3 words studied"].exists)
+        XCTAssertFalse(app.staticTexts["0 of 3 correct this round"].exists)
+        let retryStudy = app.buttons["Type meanings for this set"]
+        XCTAssertTrue(retryStudy.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(retryStudy.frame.height, 44)
+        let requestsBeforeRetry = server.requests.count
+        tap(retryStudy, in: app)
+        XCTAssertTrue(app.staticTexts["Your score and review dates stay the same."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Its meaning"].exists)
+        tap(app.buttons["See results"], in: app)
+        XCTAssertTrue(ratings.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(server.requests.dropFirst(requestsBeforeRetry).contains {
+            $0.hasPrefix("POST /api/v1/") || $0.hasPrefix("PATCH /api/v1/")
+        })
         tap(app.buttons["Continue with new words"], in: app)
         XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(pause.waitForExistence(timeout: 5))
@@ -121,8 +150,14 @@ final class VocabularyStudyUITests: XCTestCase {
         let first = app.staticTexts["Haus"]
         XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Word 1 of 3"].exists)
-        XCTAssertTrue(app.buttons["Reveal meaning"].exists)
-        XCTAssertTrue(app.buttons["Know it"].exists)
+        let hint = app.staticTexts["Swipe left to reveal and mark as still learning, or right if you know it."]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5), app.debugDescription)
+        for button in [app.buttons["Reveal meaning"], app.buttons["Know it"]] {
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThan(button.frame.midY, first.frame.maxY)
+            XCTAssertLessThanOrEqual(hint.frame.maxY, button.frame.minY)
+        }
         drag(from: first, relativeX: 0.5, dx: 0, dy: -110)
         XCTAssertEqual(fixture.attempts, [])
         XCTAssertTrue(app.staticTexts["Word 1 of 3"].exists)
@@ -138,7 +173,7 @@ final class VocabularyStudyUITests: XCTestCase {
         let second = app.staticTexts["Baum"]
         XCTAssertTrue(second.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Word 2 of 3"].exists)
-        drag(from: second, relativeX: 1, dx: -130, dy: 0, startOffset: 90)
+        drag(from: second, relativeX: 0.5, dx: -130, dy: 0, startOffset: 90)
         XCTAssertTrue(app.staticTexts["tree"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Still learning"].exists)
         XCTAssertTrue(app.staticTexts["Your review date stayed the same."].exists)
@@ -154,12 +189,12 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Baum"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.staticTexts["tree"].exists)
         let meaning = app.textFields["Its meaning"]
-        tap(meaning, in: app)
+        tapInViewport(meaning, in: app, atCenter: true)
         meaning.typeWhenFocused("A tree\n")
         XCTAssertTrue(app.staticTexts["Recalled"].waitForExistence(timeout: 5), app.debugDescription)
         tap(app.buttons["Try spelling"], in: app)
         let spelling = app.textFields["The word"]
-        tap(spelling, in: app)
+        tapInViewport(spelling, in: app, atCenter: true)
         spelling.typeWhenFocused("Baum\n")
         XCTAssertTrue(app.staticTexts["Recalled"].waitForExistence(timeout: 5), app.debugDescription)
         tap(app.buttons["Back to swiping"], in: app)

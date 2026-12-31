@@ -54,12 +54,14 @@ describe('ProfilePicker', () => {
     expect(initialPicker.getByRole('button', { name: 'Manage profiles' })).toBeDisabled();
   });
 
-  it('renders every profile with its course summary plus an add tile', () => {
+  it('lists each learner and identifies the current profile and course', () => {
     render(<ProfilePicker profiles={[owner, member]} activeId="local-user" canCreateProfiles />);
 
-    expect(screen.getByText('Marco')).toBeInTheDocument();
+    const profiles = screen.getByRole('list', { name: 'Learner profiles' });
+    expect(within(profiles).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(profiles).getByText('Marco')).toBeInTheDocument();
     expect(screen.getByText('Italian · A2')).toBeInTheDocument();
-    expect(screen.getByText('Lena')).toBeInTheDocument();
+    expect(within(profiles).getByText('Lena')).toBeInTheDocument();
     expect(screen.getByText('New learner')).toBeInTheDocument();
     const active = screen.getByRole('button', { name: /switch to marco/i, current: true });
     expect(active).toHaveAccessibleDescription(/Owner.*Italian · A2/);
@@ -131,6 +133,42 @@ describe('ProfilePicker', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('button', { name: 'Edit Lena' })).toHaveFocus();
+  });
+
+  it('saves a renamed profile from the keyboard and keeps the chosen avatar', async () => {
+    const request = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const user = userEvent.setup();
+    render(<ProfilePicker profiles={[owner, member]} activeId={owner.id} canCreateProfiles />);
+    await user.click(screen.getByRole('button', { name: 'Manage profiles' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Lena' }));
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.keyboard('  {Enter}');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: 'Jaguar' }));
+    await user.type(name, 'Ana{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Lena' })).toHaveFocus());
+    expect(request).toHaveBeenCalledWith(
+      '/api/v1/profiles/lena',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ name: 'Ana', avatarSlug: 'jaguar' }),
+      })
+    );
+  });
+
+  it('keeps the first owner profile safe and returns to profile selection after editing', async () => {
+    const user = userEvent.setup();
+    render(<ProfilePicker profiles={[owner]} activeId={null} canCreateProfiles />);
+    await user.click(screen.getByRole('button', { name: 'Manage profiles' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Marco' }));
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Switch to Marco' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add learner' })).toBeEnabled();
   });
 
   it('leaves the picker usable when a profile switch fails', async () => {

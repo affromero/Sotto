@@ -13,24 +13,13 @@ struct CourseListView: View {
     var body: some View {
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Sotto")
-                            .font(.system(.title, design: .serif, weight: .semibold))
-                            .foregroundStyle(SottoTheme.ink)
-                        if let activeProfile = model.activeProfile {
-                            Text(activeProfile.name)
-                                .font(.callout.bold())
-                                .foregroundStyle(SottoTheme.ink)
-                                .lineLimit(1)
-                        }
-                        Text(model.credentials?.serverURL.host() ?? "Self-hosted")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(SottoTheme.muted)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
+                HStack(spacing: 8) {
+                    Text("Sotto")
+                        .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                        .foregroundStyle(SottoTheme.ink)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
 
                     ProfileToolbarMenu()
 
@@ -44,29 +33,37 @@ struct CourseListView: View {
                     .buttonStyle(.plain)
                     .background(SottoTheme.surface)
                     .clipShape(Circle())
-                    .overlay(Circle().stroke(SottoTheme.line))
                     .accessibilityLabel("Settings")
 
                     Button {
                         showingNewCourse = true
                     } label: {
                         Image(systemName: "plus")
+                            .font(.headline)
+                            .foregroundStyle(SottoTheme.onPrimary)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .background(SottoTheme.surface)
+                    .background(SottoTheme.primary)
                     .clipShape(Circle())
-                    .overlay(Circle().stroke(SottoTheme.line))
                     .accessibilityLabel("Create course")
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
 
-                Button { model.openPlay() } label: {
-                    Label("Play together", systemImage: "person.2").frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let activeProfile = model.activeProfile {
+                        Text(activeProfile.name)
+                            .font(.headline)
+                            .foregroundStyle(SottoTheme.ink)
+                            .lineLimit(2)
+                    }
+                    Text(model.credentials?.serverURL.host() ?? "Self-hosted")
+                        .font(.subheadline)
+                        .foregroundStyle(SottoTheme.muted)
+                        .lineLimit(1)
                 }
-                .buttonStyle(SottoSecondaryButtonStyle())
                 .padding(.horizontal, 18)
 
                 List(selection: $selectedCourseId) {
@@ -79,12 +76,23 @@ struct CourseListView: View {
                             .tag(course.id)
                     }
 
+                    Button { model.openPlay() } label: {
+                        Label("Play together", systemImage: "person.2.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .tint(SottoTheme.primary)
+                    .buttonStyle(.borderless)
+                    .selectionDisabled()
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+
                     AgentUsageStatusCard()
                         .selectionDisabled()
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
-                .listStyle(.plain)
+                .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .refreshable { await model.loadCourses(showLoading: false) }
 
@@ -92,10 +100,12 @@ struct CourseListView: View {
                     model.signOut()
                 } label: {
                     Label("Unpair device", systemImage: "rectangle.portrait.and.arrow.right")
-                        .frame(maxWidth: .infinity)
+                        .font(.callout.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(SottoSecondaryButtonStyle())
-                .padding(20)
+                .buttonStyle(.borderless)
+                .tint(SottoTheme.muted)
+                .padding(.horizontal, 18)
             }
             .background(SottoTheme.paper)
             .navigationSplitViewColumnWidth(min: 300, ideal: 330, max: 360)
@@ -297,46 +307,60 @@ private struct ProviderUsageRow: View {
 }
 
 private struct CourseRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let course: SottoCourse
     let generation: SottoLoadingOperation?
     let error: String?
 
+    private var title: String {
+        course.curriculum?.title ?? "\(course.nativeLang.uppercased()) to \(course.targetLang.uppercased())"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(course.curriculum?.title ?? "\(course.nativeLang.uppercased()) to \(course.targetLang.uppercased())")
+        HStack(alignment: .center, spacing: 12) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Text(course.targetLang.uppercased())
+                    .font(.subheadline.bold())
+                    .foregroundStyle(SottoTheme.primary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(SottoTheme.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
                     .font(.headline)
                     .foregroundStyle(SottoTheme.ink)
-                    .lineLimit(2)
-                Spacer()
-                Text(course.currentLevel)
-                    .font(.caption.bold())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(SottoTheme.primary.opacity(0.12))
-                    .foregroundStyle(SottoTheme.primary)
-                    .clipShape(Capsule())
-            }
-
-            HStack(spacing: 8) {
-                if generation != nil {
-                    SottoBrandMark(progress: generation?.progress)
-                        .frame(width: 18, height: 18)
-                    Text("Generating")
-                        .foregroundStyle(SottoTheme.primary)
-                } else if error != nil {
-                    Label("Needs retry", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                } else {
-                    Label(course.activeClassId == nil ? "Ready" : "Class open", systemImage: course.activeClassId == nil ? "checkmark.circle" : "bolt.circle")
-                        .foregroundStyle(course.activeClassId == nil ? SottoTheme.success : SottoTheme.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { metadata }
+                    VStack(alignment: .leading, spacing: 4) { metadata }
                 }
-                Text("\(course.nativeLang.uppercased()) → \(course.targetLang.uppercased())")
-                    .foregroundStyle(SottoTheme.muted)
+                .font(.subheadline)
             }
-            .font(.caption)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var metadata: some View {
+        Text(course.curriculum?.title == nil ? course.currentLevel
+             : "\(course.nativeLang.uppercased()) → \(course.targetLang.uppercased()) · \(course.currentLevel)")
+            .fontWeight(.semibold)
+            .foregroundStyle(SottoTheme.muted)
+        if let generation {
+            Label { Text("Generating") } icon: {
+                SottoBrandMark(progress: generation.progress).frame(width: 18, height: 18)
+            }
+            .foregroundStyle(SottoTheme.primary)
+        } else if error != nil {
+            Label("Needs retry", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(SottoTheme.rose)
+        } else if course.activeClassId == nil {
+            Label("Ready", systemImage: "checkmark.circle")
+                .foregroundStyle(SottoTheme.success)
+        } else {
+            Label("Class open", systemImage: "play.circle")
+                .foregroundStyle(SottoTheme.primary)
+        }
     }
 }
 
@@ -400,6 +424,7 @@ private struct CourseDetailPane: View {
                 }
 
                 CourseActionGrid(
+                    lesson: course.classes.first { $0.id == course.activeClassId },
                     primaryTitle: primaryActionTitle,
                     primaryIcon: primaryActionIcon,
                     generating: generation != nil,
