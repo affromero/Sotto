@@ -4,6 +4,30 @@ import XCTest
 @testable import Sotto
 
 final class PracticePreparationTests: XCTestCase {
+    func testOnlyUnscopedCustomFlashcardsUseAutomaticRefills() {
+        let flashcards = SottoVocabularyMode.flashcards
+        XCTAssertEqual(flashcards.customPracticeFocus(courseNotesOnly: false, selected: []), .swipe)
+        XCTAssertNil(flashcards.customPracticeFocus(courseNotesOnly: true, selected: []))
+        XCTAssertNil(flashcards.customPracticeFocus(courseNotesOnly: false, selected: ["word"]))
+        for mode in SottoVocabularyMode.allCases where mode != .flashcards {
+            XCTAssertNil(mode.customPracticeFocus(courseNotesOnly: false, selected: []))
+        }
+    }
+
+    @MainActor
+    func testNewWordActionDistinguishesFirstPreparationFromRetryableFailure() throws {
+        func result(_ status: String, retry: Bool) throws -> SottoVocabularyRefillResponse {
+            try JSONDecoder().decode(SottoVocabularyRefillResponse.self, from: Data(
+                #"{"status":"\#(status)","canRetry":\#(retry)}"#.utf8))
+        }
+        XCTAssertEqual(VocabularyRefillView.preparationTitle(for: try result("AVAILABLE", retry: false)),
+                       "Prepare new words")
+        XCTAssertEqual(VocabularyRefillView.preparationTitle(for: try result("FAILED", retry: true)),
+                       "Try again for new words")
+        XCTAssertNil(VocabularyRefillView.preparationTitle(for: try result("FAILED", retry: false)))
+        XCTAssertNil(VocabularyRefillView.preparationTitle(for: try result("PENDING", retry: false)))
+    }
+
     @MainActor
     func testVocabularyAdmissionOnlyOpensTheExpectedSessionAndLearner() async throws {
         let model = model()

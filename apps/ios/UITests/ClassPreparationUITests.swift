@@ -13,14 +13,11 @@ final class ClassPreparationUITests: XCTestCase {
         app.launchEnvironment["SOTTO_UI_TEST_NAMESPACE"] = UUID().uuidString
         app.launch()
 
-        let link = app.textFields["Paste pairing link"]
-        tap(link, in: app, atCenter: true)
-        link.typeWhenFocused(server.url.absoluteString + "/?token=class-fixture")
-        tap(app.buttons["Pair from link"], in: app, atCenter: true)
-        tap(app.staticTexts["Class learner"], in: app)
-        tap(app.buttons["Allow AI processing"], in: app)
-        tap(app.staticTexts["EN to DE"], in: app)
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Take class")).firstMatch, in: app)
+        pairFromLink(server.url.absoluteString + "/?token=class-fixture", in: app)
+        tapInViewport(app.staticTexts["Class learner"], in: app)
+        tapInViewport(app.buttons["Allow AI processing"], in: app)
+        tapInViewport(app.staticTexts["EN to DE"], in: app)
+        tapInViewport(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Take class")).firstMatch, in: app)
         XCTAssertTrue(app.staticTexts["Preparing. Preparing class material"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Step 1 of 6"].exists)
         XCTAssertTrue(app.staticTexts["20%"].exists)
@@ -29,12 +26,12 @@ final class ClassPreparationUITests: XCTestCase {
         cancel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: 0, dy: 18)).tap()
         XCTAssertTrue(cancelled.waitForExistence(timeout: 15), app.debugDescription)
-        tap(app.buttons["Try class again"], in: app)
+        tapInViewport(app.buttons["Try class again"], in: app)
         let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Resume class")).firstMatch
-        tap(resume, in: app)
-        tap(app.buttons["Start practice"], in: app)
+        tapInViewport(resume, in: app)
+        tapInViewport(app.buttons["Start practice"], in: app)
         if UIDevice.current.userInterfaceIdiom == .pad {
-            tap(app.buttons["Workbook"].firstMatch, in: app, atCenter: true)
+            tapInViewport(app.buttons["Workbook"].firstMatch, in: app, atCenter: true)
             XCTAssertTrue(app.navigationBars["Class 1 workbook"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
                 "Draw on the white page with Apple Pencil.")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
@@ -53,85 +50,21 @@ final class ClassPreparationUITests: XCTestCase {
             XCTAssertLessThan(readMarks.frame.minY, beforeScroll.minY - 100, app.debugDescription)
             XCTAssertLessThan(readMarks.frame.maxY, app.frame.height * 0.85, app.debugDescription)
             XCTAssertFalse(readMarks.isEnabled)
-            tap(app.buttons["Class view"].firstMatch, in: app, atCenter: true)
+            tapInViewport(app.buttons["Class view"].firstMatch, in: app, atCenter: true)
             XCTAssertTrue(app.navigationBars["Class 1"].waitForExistence(timeout: 10))
         }
         let questionText = "Which word greets a friend?"
         let question = app.textViews.matching(NSPredicate(format: "label == %@ OR value == %@", questionText, questionText)).firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 15), app.debugDescription)
         let hallo = app.buttons["Hallo"].firstMatch
-        tap(hallo, in: app)
+        tapInViewport(hallo, in: app)
         XCTAssertTrue(hallo.wait(for: \.isSelected, toEqual: true, timeout: 5), app.debugDescription)
-        tap(app.buttons["class-section-picker"].firstMatch, in: app)
-        tap(app.buttons["Review and submit"].firstMatch, in: app)
-        tap(app.buttons["Submit"].firstMatch, in: app)
+        tapInViewport(app.buttons["class-section-picker"].firstMatch, in: app)
+        tapInViewport(app.buttons["Review and submit"].firstMatch, in: app)
+        tapInViewport(app.buttons["Submit"].firstMatch, in: app)
         XCTAssertTrue(app.staticTexts["Review needed"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["20% overall, 1 of 5 sections passed."].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(fixture.completedJourney)
-    }
-
-    private func tap(_ element: XCUIElement, in app: XCUIApplication, atCenter: Bool = false) {
-        XCTAssertTrue(element.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
-        let bounds = app.frame
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        for _ in 0..<5 {
-            let frame = element.frame
-            if !frame.isEmpty,
-               [frame.minX, frame.minY, frame.maxX, frame.maxY].allSatisfy({ $0.isFinite }) {
-                var top = bounds.minY + 8
-                var bottom = bounds.maxY - 8
-                let navigation = app.navigationBars.firstMatch
-                if navigation.exists, !navigation.frame.contains(frame) {
-                    top = max(top, navigation.frame.maxY + 4)
-                }
-                let keyboard = app.keyboards.firstMatch
-                if keyboard.exists {
-                    bottom = min(bottom, keyboard.frame.minY - 8)
-                }
-                let viewport = CGRect(x: bounds.minX + 4, y: top, width: bounds.width - 8, height: max(44, bottom - top))
-                if viewport.contains(frame) {
-                    if atCenter {
-                        guard waitForSettledFrame(element, in: viewport) else { continue }
-                        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    } else {
-                        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
-                        element.tap()
-                    }
-                    return
-                }
-                let dragX = min(max(frame.midX, viewport.minX + 20), viewport.maxX - 20) - bounds.minX
-                let upwards = frame.maxY > viewport.maxY
-                let start = origin.withOffset(CGVector(dx: dragX, dy: viewport.minY + viewport.height * (upwards ? 0.75 : 0.25) - bounds.minY))
-                let end = origin.withOffset(CGVector(dx: dragX, dy: viewport.minY + viewport.height * (upwards ? 0.25 : 0.75) - bounds.minY))
-                start.press(forDuration: 0.05, thenDragTo: end)
-            } else {
-                app.swipeUp()
-            }
-        }
-        if atCenter {
-            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        } else {
-            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
-            element.tap()
-        }
-    }
-
-    private func waitForSettledFrame(_ element: XCUIElement, in viewport: CGRect) -> Bool {
-        var previous = element.frame
-        for _ in 0..<15 {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-            let current = element.frame
-            if viewport.contains(current),
-               abs(current.minX - previous.minX) < 1,
-               abs(current.minY - previous.minY) < 1,
-               abs(current.width - previous.width) < 1,
-               abs(current.height - previous.height) < 1 {
-                return true
-            }
-            previous = current
-        }
-        return viewport.contains(previous)
     }
 }
 

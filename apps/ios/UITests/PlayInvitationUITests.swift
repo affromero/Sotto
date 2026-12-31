@@ -191,14 +191,18 @@ final class PlayInvitationUITests: XCTestCase {
             throw InteractionFailure.missingButton(title)
         }
         let nestedSwitch = named.children(matching: .switch).firstMatch
-        let control = type == .switch && nestedSwitch.exists ? nestedSwitch : named
         var scrolls = 0
         var geometryChecks = 0
         while geometryChecks < 8 {
             geometryChecks += 1
+            let control = type == .switch && nestedSwitch.exists ? nestedSwitch : named
             let frame = control.frame
             guard !frame.isEmpty,
                   [frame.minX, frame.minY, frame.maxX, frame.maxY].allSatisfy({ $0.isFinite }) else {
+                if type == .switch {
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+                    continue
+                }
                 throw InteractionFailure.invisibleButton(title)
             }
             let bounds = app.frame
@@ -212,6 +216,7 @@ final class PlayInvitationUITests: XCTestCase {
             let origin = app.coordinate(withNormalizedOffset: .zero)
             if viewport.contains(frame) {
                 if control.isEnabled {
+                    if type == .switch, !waitForSettledFrame(control, in: viewport) { continue }
                     guard control.wait(for: \.isHittable, toEqual: true, timeout: timeout) else {
                         throw InteractionFailure.invisibleButton(title)
                     }

@@ -552,6 +552,29 @@ final class LayoutAppearanceTests: XCTestCase {
         }
     }
 
+    func testNarrowVocabularySessionKeepsActionsBelowTheTitleAndTime() async throws {
+        let overview = try JSONDecoder().decode(SottoPracticeOverview.self, from: Data(#"""
+        {"due":{"vocab":2,"grammar":0},"totalVocab":12,"recent":[
+          {"id":"saved","kind":"VOCAB","status":"ACTIVE","vocabularyFormat":"FLASHCARDS",
+           "startedAt":"2026-06-12T10:00:00.000Z"}
+        ]}
+        """#.utf8))
+        let panel = PracticeDuePanel(overview: overview, onResume: { _ in }, onDelete: { _ in })
+            .padding(18).environmentObject(LayoutFixtures.model())
+        let phone = measuredSize(panel, viewport: viewports[1])
+        let tablet = measuredSize(panel, viewport: viewports[2])
+        XCTAssertGreaterThanOrEqual(phone.height, tablet.height + 44)
+        for viewport in [viewports[1], viewports[2], viewports[5], viewports[7], viewports[8]] {
+            XCTAssertLessThanOrEqual(measuredSize(panel, viewport: viewport).width, viewport.size.width + 1, viewport.name)
+            let host = try mount(ScrollView { panel }, viewport: viewport, style: .light)
+            defer { host.close() }
+            await settle()
+            let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
+            XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
+            attach(host.content.view, name: "vocabulary-resume-\(viewport.name)")
+        }
+    }
+
     func testLargeTextPracticeResumeAndLiveDirectionFitPhoneWidth() async throws {
         let viewport = viewports[0]
         let overview = try LayoutFixtures.practiceOverview()
@@ -636,11 +659,14 @@ final class LayoutAppearanceTests: XCTestCase {
     }
 
     func testVocabularyStudyFitsPhoneAndTablet() async throws {
-        for (mode, focus) in [("FLASHCARDS", "SWIPE"), ("MEANING_RECALL", "DUE")] {
+        for (mode, focus, saved) in [("FLASHCARDS", "SWIPE", false), ("FLASHCARDS", "SWIPE", true),
+                                     ("MEANING_RECALL", "DUE", false)] {
+            let variant = saved ? "saved" : focus
             let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data("""
-            {"status":"ready_vocabulary","sessionId":"vocabulary-layout-\(focus)",
+            {"status":"ready_vocabulary","sessionId":"vocabulary-layout-\(variant)",
              "courseId":"synthetic-layout-course","profileId":"layout-learner","kind":"VOCAB",
              "mode":"\(mode)","focus":"\(focus)","selfRatingSupported":true,
+             "practiceOnly":\(saved ? "true" : "null"),
              "progressRevision":0,"writingDrafts":{},"nativeLang":"es","targetLang":"de",
              "cards":[{"id":"card","prompt":"Bahnhof","feedback":null}],"receipt":null}
             """.utf8))
@@ -664,7 +690,7 @@ final class LayoutAppearanceTests: XCTestCase {
                         let answer = try XCTUnwrap(subviews.compactMap { $0 as? UITextField }.first)
                         XCTAssertEqual(answer.placeholder, "Its meaning")
                     }
-                    attach(host.content.view, name: "vocabulary-study-\(focus)-\(viewport.name)-\(style.rawValue)")
+                    attach(host.content.view, name: "vocabulary-study-\(variant)-\(viewport.name)-\(style.rawValue)")
                 }
             }
         }

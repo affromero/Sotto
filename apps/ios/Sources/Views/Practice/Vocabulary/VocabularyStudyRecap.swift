@@ -103,7 +103,7 @@ struct VocabularyStudyRecap<Continuation: View>: View {
     @ViewBuilder private var recall: some View {
         if session.cards?.isEmpty == false {
             let title = misses.isEmpty
-                ? "Test yourself again"
+                ? (flashcards ? "Type meanings for this set" : "Test yourself again")
                 : "Practice \(misses.count) \(misses.count == 1 ? "word" : "words") again"
             Button(action: onRecall) {
                 Label(title, systemImage: "arrow.counterclockwise")

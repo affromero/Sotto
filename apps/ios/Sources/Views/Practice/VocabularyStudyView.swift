@@ -164,8 +164,9 @@ struct VocabularyStudyView<Context: View>: View {
             .accessibilityLabel("Words reviewed")
             .accessibilityValue("\(reviewed) of \(cards.count)")
         if session.practiceOnly == true {
-            Text("Swipe through familiar words. Your review dates stay the same.")
+            Text("Rate saved words for this round only. Your review dates stay the same.")
                 .font(.callout).foregroundStyle(SottoTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         VocabularyCardSurface(canSwipe: mode == .flashcards && card.feedback == nil && canRate,
                               rate: { rate(card, known: $0) }) {
@@ -247,11 +248,11 @@ struct VocabularyStudyView<Context: View>: View {
 
     private func ratingActions(_ card: SottoVocabularyCard) -> some View {
         VStack(spacing: 10) {
-            VocabularyRatingButtons { known in rate(card, known: known) }.disabled(!canRate)
             Text("Swipe left to reveal and mark as still learning, or right if you know it.")
                 .font(.subheadline).foregroundStyle(SottoTheme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            VocabularyRatingButtons { known in rate(card, known: known) }.disabled(!canRate)
         }
     }
 

@@ -33,6 +33,14 @@ struct VocabularyRefillView: View {
             : "Preparing more words sends recent words to your model. Provider fees may apply."
     }
 
+    static func preparationTitle(for result: SottoVocabularyRefillResponse) -> String? {
+        switch result.status {
+        case "AVAILABLE": return "Prepare new words"
+        case "FAILED" where result.canRetry: return "Try again for new words"
+        default: return nil
+        }
+    }
+
     var body: some View {
         Group {
             if result?.status != "NOT_NEEDED" || error != nil || swipe {
@@ -84,11 +92,11 @@ struct VocabularyRefillView: View {
                     if error != nil {
                         Button("Check new words") { check() }
                             .buttonStyle(VocabularyStudyActionStyle(primary: false))
-                    } else if result?.status == "AVAILABLE" || (result?.status == "FAILED" && result?.canRetry == true) {
+                    } else if let result, let title = Self.preparationTitle(for: result) {
                         Text(feeNotice)
                             .font(.callout).foregroundStyle(SottoTheme.muted)
-                        Button(result?.status == "AVAILABLE" ? "Prepare new words" : "Try again") {
-                            check(prepare: true, retry: result?.status == "FAILED")
+                        Button(title) {
+                            check(prepare: true, retry: result.status == "FAILED")
                         }
                         .buttonStyle(VocabularyStudyActionStyle(primary: false))
                         .accessibilityHint(Text(feeNotice))

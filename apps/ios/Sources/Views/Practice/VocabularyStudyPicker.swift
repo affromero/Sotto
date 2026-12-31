@@ -1,5 +1,13 @@
 import SwiftUI
 
+private let swipeFeeNotice = "After your last new word, Sotto automatically sends recent words to your configured model for more. Provider fees may apply."
+
+extension SottoVocabularyMode {
+    func customPracticeFocus(courseNotesOnly: Bool, selected: Set<String>) -> SottoVocabularyFocus? {
+        self == .flashcards && !courseNotesOnly && selected.isEmpty ? .swipe : nil
+    }
+}
+
 struct VocabularyStudyPicker: View {
     @EnvironmentObject private var model: SottoAppModel
     @Environment(\.dismiss) private var dismiss
@@ -42,6 +50,10 @@ struct VocabularyStudyPicker: View {
 
     private var hasStudyWords: Bool {
         dictionary?.counts.hasStudyWords ?? (courseTotal != 0)
+    }
+
+    private var customFocus: SottoVocabularyFocus? {
+        mode.customPracticeFocus(courseNotesOnly: query.courseNotesOnly, selected: selected)
     }
 
     var body: some View {
@@ -198,6 +210,11 @@ struct VocabularyStudyPicker: View {
             }
             .pickerStyle(.menu)
             if selected.isEmpty && hasStudyWords {
+                if customFocus == .swipe {
+                    Text(swipeFeeNotice)
+                        .font(.subheadline).foregroundStyle(SottoTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button {
                     Task { await start() }
                 } label: {
@@ -205,6 +222,7 @@ struct VocabularyStudyPicker: View {
                         .font(.body.weight(.medium))
                         .frame(minHeight: 44)
                 }
+                .accessibilityHint(Text(swipeFeeNotice), isEnabled: customFocus == .swipe)
             }
         }
         .disabled(disabled)
@@ -275,7 +293,7 @@ struct VocabularyStudyPicker: View {
             requestId: requestId, mode: mode,
             wordIds: notes || selected.isEmpty ? nil : selected.sorted(),
             courseNotesOnly: notes ? true : nil,
-            focus: !notes && selected.isEmpty && mode == .flashcards ? .swipe : nil
+            focus: customFocus
         )
     }
 
@@ -445,7 +463,7 @@ struct VocabularyStudyOverview: View {
                 }
                 startAction(.swipe, title: "Swipe words", icon: "rectangle.stack.fill",
                             detail: counts.unseen > 0 ? "\(counts.unseen) new" : "Saved words")
-                Text("After your last new word, Sotto automatically sends recent words to your configured model for more. Provider fees may apply.")
+                Text(swipeFeeNotice)
                     .font(.subheadline).foregroundStyle(SottoTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if let recall = counts.delayedRecall, recall.total > 0 {
@@ -492,6 +510,6 @@ struct VocabularyStudyOverview: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(detail)
-        .accessibilityHint(focus == .due ? "Review up to eight words at a time." : "Meet new words first, then revisit familiar ones.")
+        .accessibilityHint(Text(focus == .due ? "Review up to eight words at a time." : swipeFeeNotice))
     }
 }
