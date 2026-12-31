@@ -1,0 +1,86 @@
+name: Compare native study layouts
+
+on:
+  push:
+    branches: [wt/pr-visual-comparisons]
+    paths: ['.github/study-captures/**', '.github/workflows/study-layout-captures.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: github.actor == github.repository_owner
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - name: Select available iPhone and iPad simulators
+        run: |
+          xcrun simctl list runtimes
+          python3 - <<'PY'
+          import json, os, subprocess
+          inventory = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '--json']))
+          runtimes = sorted(
+              (runtime for runtime in inventory['runtimes']
+               if runtime['isAvailable'] and runtime['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')),
+              key=lambda runtime: tuple(map(int, runtime['version'].split('.'))), reverse=True)
+          for runtime in runtimes:
+              devices = {device['name']: device['udid']
+                         for device in inventory['devices'].get(runtime['identifier'], [])
+                         if device['isAvailable']}
+              if 'iPhone 17' not in devices or 'iPad Pro 13-inch (M5)' not in devices:
+                  continue
+              with open(os.environ['GITHUB_ENV'], 'a') as output:
+                  output.write(f"SOTTO_IPHONE_SIMULATOR={devices['iPhone 17']}\n")
+                  output.write(f"SOTTO_IPAD_SIMULATOR={devices['iPad Pro 13-inch (M5)']}\n")
+              print(f"Testing iPhone 17 and iPad Pro 13-inch (M5) on {runtime['name']}")
+              break
+          else:
+              raise SystemExit('No available iOS runtime contains both required simulator devices')
+          PY
+      - name: Capture synthetic sessions on both revisions
+        run: |
+          set -euo pipefail
+          capture() {
+            local label="$1" commit="$2" device="$3" name="$4"
+            local path="$RUNNER_TEMP/$label"
+            local result="$path/$name.xcresult"
+            if [ ! -d "$path" ]; then
+              mkdir -p "$path"
+              git fetch --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$commit"
+              git archive "$commit" apps/ios packages/shared/fixtures/play | tar -x -C "$path"
+              python3 .github/study-captures/install.py "$path/apps/ios"
+            fi
+            echo "Rendering $label $commit $name"
+            local status=0
+            xcrun simctl bootstatus "$device" -b
+            xcodebuild test -quiet -project "$path/apps/ios/Sotto.xcodeproj" -scheme Sotto \
+              -destination "platform=iOS Simulator,id=$device" \
+              -parallel-testing-enabled NO -resultBundlePath "$result" \
+              -only-testing:SottoTests/LayoutAppearanceTests/testNativeVocabularyEvidence \
+              CODE_SIGN_IDENTITY=- || status=$?
+            xcrun simctl shutdown "$device"
+            if [ -d "$result" ]; then
+              mkdir -p "$RUNNER_TEMP/captures/$label"
+              xcrun xcresulttool export attachments --path "$result" \
+                --output-path "$RUNNER_TEMP/captures/$label/$name"
+            fi
+            return "$status"
+          }
+          for device in "$SOTTO_IPHONE_SIMULATOR" "$SOTTO_IPAD_SIMULATOR"; do
+            name=iphone
+            if [ "$device" = "$SOTTO_IPAD_SIMULATOR" ]; then name=ipad; fi
+            capture before 0722e2937b751757d7c5477b4d0b472a14f3f0b3 "$device" "$name"
+            capture after 588d568a14fc2d3732485cff5a5afba152a762d3 "$device" "$name"
+          done
+      - name: Save the test attachments
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-layouts-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/captures/
+          retention-days: 3
+          if-no-files-found: error
