@@ -89,6 +89,7 @@ describe('public proxy routes without a database', () => {
     '/terms/private',
     '/illustrations/class-conversation.svg/private',
     '/illustrations/course-book.webp/private',
+    '/illustrations/flight.webp/private',
     '/illustrations/vocabulary.webp/private',
     '/illustrations/private.webp',
     '/illustrations/private.svg',
@@ -182,6 +183,7 @@ describe('public proxy routes without a database', () => {
         '/about',
         '/illustrations/class-conversation.svg',
         '/illustrations/course-book.webp',
+        '/illustrations/flight.webp',
         '/illustrations/vocabulary.webp',
       ]) {
         const url = new URL(path, 'http://localhost:3000');

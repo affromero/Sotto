@@ -1,8 +1,18 @@
 /* Dashboard Shell - Sidebar + Content Layout */
 
 .layout {
+  --dashboard-canvas: color-mix(
+    in oklab,
+    var(--color-primary) 4%,
+    color-mix(in srgb, var(--color-background) 46%, var(--color-surface))
+  );
   min-height: var(--full-height);
-  background: var(--color-background);
+  background: var(--dashboard-canvas);
+}
+
+:global(html[data-palette='paper']) .layout,
+:global(html[data-theme='dark']) .layout {
+  --dashboard-canvas: var(--color-background);
 }
 
 .main {
@@ -17,7 +27,6 @@
   gap: var(--spacing-sm);
   min-height: var(--topbar-height);
   padding: env(safe-area-inset-top, 0px) var(--spacing-md) 0 var(--spacing-sm);
-  background: var(--color-background);
   flex-shrink: 0;
 }
 
@@ -48,8 +57,8 @@
 
 .content {
   flex: 1;
-  padding: var(--spacing-lg) var(--spacing-md);
-  padding-bottom: calc(var(--spacing-lg) + 64px + env(safe-area-inset-bottom, 0px));
+  padding: var(--spacing-ms) var(--spacing-md);
+  padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   max-width: var(--max-content-width);
   width: 100%;
   margin: 0 auto;
@@ -57,11 +66,45 @@
 
 .contentWithPlayer {
   /* body[data-mini-player] already reserves --mini-player-height + safe-area-inset-bottom */
-  padding-bottom: calc(var(--spacing-lg) + 64px);
+  padding-bottom: 104px;
+}
+
+@media (max-width: 768px) {
+  .layout:not(:has([data-vocabulary-study]))
+    .content
+    :is(a, button, summary, input, select, textarea, [tabindex], [role='alert']) {
+    scroll-margin-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .layout:not(:has([data-vocabulary-study]))
+    .contentWithPlayer
+    :is(a, button, summary, input, select, textarea, [tabindex], [role='alert']) {
+    scroll-margin-bottom: calc(
+      var(--mini-player-height) + 100px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  .layout:not(:has([data-vocabulary-study]))::after {
+    content: '';
+    position: fixed;
+    inset: auto 0 0;
+    height: calc(90px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(transparent, var(--dashboard-canvas) 30px);
+    pointer-events: none;
+    z-index: calc(var(--z-sticky) - 1);
+  }
+
+  .layout:has(.contentWithPlayer)::after {
+    bottom: var(--mini-player-height);
+  }
 }
 
 /* Desktop: sidebar visible, hide menu button */
 @media (min-width: 769px) {
+  .layout {
+    --sidebar-width: 216px;
+  }
+
   .main {
     margin-left: var(--sidebar-width);
   }
@@ -71,6 +114,33 @@
   }
 
   .content {
-    padding: var(--spacing-xl);
+    padding: clamp(24px, 3.2vw, 52px);
   }
+}
+
+/* A session can start in place or from a saved link. Keep the audio player
+   available, and return to dashboard navigation as soon as study ends. */
+.layout:has([data-vocabulary-study]) {
+  --study-clearance: env(safe-area-inset-bottom, 0px);
+  --push-prompt-display: none;
+}
+
+/* Keep an open modal usable when a slow study request finishes behind it.
+   A hidden modal dialog would leave the whole page inert. */
+.layout:has([data-vocabulary-study]) > :not(.main, dialog[open]),
+.main:has([data-vocabulary-study]) > .topBar {
+  display: none;
+}
+
+.main:has([data-vocabulary-study]) {
+  min-height: 0;
+  margin: 0;
+}
+
+.content:has([data-vocabulary-study]) {
+  padding: 0;
+}
+
+.contentWithPlayer:has([data-vocabulary-study]) {
+  --study-clearance: calc(var(--mini-player-height) + env(safe-area-inset-bottom, 0px));
 }

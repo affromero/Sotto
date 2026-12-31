@@ -32,7 +32,7 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Review due"].exists)
         XCTAssertFalse(app.buttons["Start practice"].exists)
 
-        // The iPad sidebar is also a collection. Keep gestures inside the vocabulary sheet.
+        // A second collection backs the iPad sidebar. Scope gestures to the study form.
         let form = try XCTUnwrap(app.collectionViews.allElementsBoundByIndex.first {
             $0.switches["Course notes only"].exists
         })
@@ -50,8 +50,12 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(notes.value as? String, "0")
 
+        let dictionary = app.buttons["Dictionary"]
+        tap(dictionary, in: app)
+        let search = app.textFields["Find a word or meaning"]
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         let add = app.buttons["Add meaning for Haus"]
-        for _ in 0..<4 where !add.exists || !add.isHittable { form.swipeUp() }
+        XCTAssertTrue(add.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         XCTAssertFalse(app.buttons["Select Haus"].exists)
         tap(add, in: app)
         let meaning = app.textFields["Primary meaning"]
@@ -88,7 +92,22 @@ final class VocabularyStudyUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[word].waitForExistence(timeout: 15), app.debugDescription)
             tap(app.buttons["Know it"], in: app)
         }
-        XCTAssertTrue(app.staticTexts["3 known · 0 still learning"].waitForExistence(timeout: 15), app.debugDescription)
+        let ratings = app.staticTexts["3 known · 0 still learning"]
+        XCTAssertTrue(ratings.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["3 words studied"].exists)
+        XCTAssertFalse(app.staticTexts["0 of 3 correct this round"].exists)
+        let retryStudy = app.buttons["Test yourself again"]
+        XCTAssertTrue(retryStudy.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(retryStudy.frame.height, 44)
+        let requestsBeforeRetry = server.requests.count
+        tap(retryStudy, in: app)
+        XCTAssertTrue(app.staticTexts["Your score and review dates stay the same."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Its meaning"].exists)
+        tap(app.buttons["See results"], in: app)
+        XCTAssertTrue(ratings.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(server.requests.dropFirst(requestsBeforeRetry).contains {
+            $0.hasPrefix("POST /api/v1/") || $0.hasPrefix("PATCH /api/v1/")
+        })
         tap(app.buttons["Continue with new words"], in: app)
         XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(pause.waitForExistence(timeout: 5))

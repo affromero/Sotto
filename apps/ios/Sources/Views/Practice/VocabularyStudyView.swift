@@ -90,15 +90,13 @@ struct VocabularyStudyView<Context: View>: View {
                 let words = practice == .recall && !misses.isEmpty ? misses : cards.compactMap(\.feedback)
                 VocabularyExtraPractice(session: session, words: words, kind: practice) { self.practice = nil }
             } else if let receipt = session.receipt, pending == nil, !locked, !lastMeaning {
-                VStack(alignment: .leading, spacing: 16) {
-                    recap(receipt)
-                }
-                .task {
-                    guard live, !pauseAfterSet, session.focus == .swipe else { return }
-                    // Skip flashing the previous results while a ready batch opens.
-                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-                    recapReady = true
-                }
+                recap(receipt)
+                    .task {
+                        guard live, !pauseAfterSet, session.focus == .swipe else { return }
+                        // Skip flashing the previous results while a ready batch opens.
+                        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                        recapReady = true
+                    }
             } else if cards.indices.contains(index) {
                 activeCard(cards[index])
             } else {
@@ -121,24 +119,11 @@ struct VocabularyStudyView<Context: View>: View {
         }
     }
 
-    @ViewBuilder
     private func recap(_ receipt: SottoVocabularyReceipt) -> some View {
         let showDetails = session.focus != .swipe || !live || pauseAfterSet || recapReady
-        if showDetails {
-            Text(session.focus == .swipe ? "This set" : "Session complete")
-                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-        }
-        if mode == .flashcards {
-            if showDetails {
-                if let summary = session.ratingSummary {
-                    Text("\(summary.known) known · \(summary.unknown) still learning")
-                    if summary.studied > 0 { Text("\(summary.studied) previously studied without a rating.") }
-                } else {
-                    Text("\(receipt.studied) words studied.")
-                }
-                if session.practiceOnly == true { Text("Your review dates stayed the same.").foregroundStyle(SottoTheme.muted) }
-            }
-            if session.courseNotesOnly != true, let courseId = session.courseId {
+        return VocabularyStudyRecap(session: session, receipt: receipt, misses: misses, showDetails: showDetails,
+                                    onRecall: { beginPractice(.recall) }) {
+            if mode == .flashcards, session.courseNotesOnly != true, let courseId = session.courseId {
                 VocabularyRefillView(courseId: courseId, sessionId: session.sessionId,
                     focused: session.focus == .swipe, live: live && !pauseAfterSet,
                     cyclingSaved: model.isCyclingSavedWords(for: session),
@@ -150,28 +135,6 @@ struct VocabularyStudyView<Context: View>: View {
                             model.presentVocabularyStudy(next, courseId: courseId)
                         }
                     }
-            }
-        } else {
-            Text("\(receipt.correct) of \(receipt.total) correct this round")
-            if !misses.isEmpty {
-                Text("Practice missed words now. Come back later to see what you remember.")
-                    .foregroundStyle(SottoTheme.muted)
-            }
-        }
-        if showDetails && !cards.isEmpty {
-            Button(misses.isEmpty ? "Test yourself again" : "Practice \(misses.count) \(misses.count == 1 ? "word" : "words") again") {
-                beginPractice(.recall)
-            }
-            .buttonStyle(.bordered).tint(SottoTheme.primary).controlSize(.large)
-        }
-        if showDetails && !misses.isEmpty {
-            Text(session.focus == .swipe ? "Recent words to revisit" : "Words to revisit")
-                .font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(Array(misses.enumerated()), id: \.offset) { _, feedback in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(feedback.lemma).font(.headline)
-                    Text(feedback.meaning).foregroundStyle(SottoTheme.muted)
-                }
             }
         }
     }

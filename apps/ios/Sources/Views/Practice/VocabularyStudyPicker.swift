@@ -11,6 +11,7 @@ struct VocabularyStudyPicker: View {
     @State private var selected: Set<String> = []
     @State private var query: VocabularyDictionaryQuery
     @State private var dictionary: SottoDictionary?
+    @State private var focusSearch = false
     @State private var editingWord: SottoDictionaryWord?
     @State private var courseTotal: Int?
     @State private var resumeSessionId: String?
@@ -45,72 +46,26 @@ struct VocabularyStudyPicker: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let error {
-                    Section {
-                        Text(error).foregroundStyle(SottoTheme.rose)
-                        if restoredOwner == nil { Button("Check saved work", action: restorePending) }
-                    }
-                }
-
-                if let pending {
-                    Section("Saved attempt") {
-                        Text("\(courseTitle) · \(pending.mode.title)")
-                        Button { Task { await start() } } label: {
-                            Text("Retry saved attempt").frame(maxWidth: .infinity)
+            ScrollViewReader { scroll in
+                studyForm
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { dismiss() }.disabled(busy)
                         }
-                        .buttonStyle(SottoPrimaryButtonStyle())
-                        Button("Discard saved attempt", role: .destructive) { confirmingDiscard = true }
-                    }
-                    .disabled(busy || restoredOwner == nil)
-                }
-
-                if busy { ProgressView("Opening vocabulary…") }
-                savedSessions
-
-                if let dictionary {
-                    Section {
-                        VocabularyStudyOverview(
-                            courseTitle: courseTitle, counts: dictionary.counts, total: courseTotal,
-                            courseNotesOnly: query.courseNotesOnly,
-                            onStart: { focus in Task { await start(focus: focus) } }
-                        )
-                        .disabled(disabled)
-                        if !hasStudyWords, !query.courseNotesOnly, pending == nil,
-                           !dictionary.materials.contains(where: { ["PENDING", "ACTIVE"].contains($0.status) }) {
-                            VocabularyRefillView(courseId: courseId, sessionId: nil, onContinue: admit)
-                                .disabled(disabled)
+                        if dictionary != nil {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Dictionary") {
+                                    scroll.scrollTo(VocabularyDictionaryView.searchAnchor, anchor: .top)
+                                    focusSearch = true
+                                }
+                                .disabled(busy)
+                                .accessibilityHint("Jump to your saved words and search for a meaning.")
+                            }
                         }
                     }
-                    customPractice
-                } else if dictionaryError == nil {
-                    ProgressView("Loading dictionary")
-                }
-                if let dictionaryError {
-                    Section {
-                        Text(dictionaryError).foregroundStyle(SottoTheme.rose)
-                        Button("Retry dictionary") { query.refresh += 1 }
-                    }
-                }
-                if let dictionary {
-                    VocabularyDictionaryView(
-                        courseId: courseId, dictionary: dictionary,
-                        selected: $selected, query: $query, disabled: disabled,
-                        onEdit: { editingWord = $0 },
-                        onSupportSaved: {
-                            preferredReview = preferredMode($0)
-                            mode = preferredReview
-                        }
-                    )
-                }
             }
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .background(SottoTheme.paper)
-            .safeAreaInset(edge: .bottom) { selectionActions }
             .navigationTitle("Vocabulary")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) } }
             .interactiveDismissDisabled(busy)
             .navigationDestination(item: $editingWord) { word in
                 VocabularyMeaningEditor(courseId: courseId, word: word) {
@@ -144,6 +99,72 @@ struct VocabularyStudyPicker: View {
             }
         }
         .tint(SottoTheme.primary)
+    }
+
+    private var studyForm: some View {
+        Form {
+            if let error {
+                Section {
+                    Text(error).foregroundStyle(SottoTheme.rose)
+                    if restoredOwner == nil { Button("Check saved work", action: restorePending) }
+                }
+            }
+
+            if let pending {
+                Section("Saved attempt") {
+                    Text("\(courseTitle) · \(pending.mode.title)")
+                    Button { Task { await start() } } label: {
+                        Text("Retry saved attempt").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SottoPrimaryButtonStyle())
+                    Button("Discard saved attempt", role: .destructive) { confirmingDiscard = true }
+                }
+                .disabled(busy || restoredOwner == nil)
+            }
+
+            if busy { ProgressView("Opening vocabulary…") }
+            savedSessions
+
+            if let dictionary {
+                Section {
+                    VocabularyStudyOverview(
+                        courseTitle: courseTitle, counts: dictionary.counts, total: courseTotal,
+                        courseNotesOnly: query.courseNotesOnly,
+                        onStart: { focus in Task { await start(focus: focus) } }
+                    )
+                    .disabled(disabled)
+                    if !hasStudyWords, !query.courseNotesOnly, pending == nil,
+                       !dictionary.materials.contains(where: { ["PENDING", "ACTIVE"].contains($0.status) }) {
+                        VocabularyRefillView(courseId: courseId, sessionId: nil, onContinue: admit)
+                            .disabled(disabled)
+                    }
+                }
+                customPractice
+            } else if dictionaryError == nil {
+                ProgressView("Loading dictionary")
+            }
+            if let dictionaryError {
+                Section {
+                    Text(dictionaryError).foregroundStyle(SottoTheme.rose)
+                    Button("Retry dictionary") { query.refresh += 1 }
+                }
+            }
+            if let dictionary {
+                VocabularyDictionaryView(
+                    courseId: courseId, dictionary: dictionary,
+                    selected: $selected, query: $query, focusSearch: $focusSearch, disabled: disabled,
+                    onEdit: { editingWord = $0 },
+                    onSupportSaved: {
+                        preferredReview = preferredMode($0)
+                        mode = preferredReview
+                    }
+                )
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(SottoTheme.paper)
+        .safeAreaInset(edge: .bottom) { selectionActions }
     }
 
     @ViewBuilder private var savedSessions: some View {

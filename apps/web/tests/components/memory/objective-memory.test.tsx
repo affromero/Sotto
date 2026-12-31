@@ -33,6 +33,7 @@ describe('pinned objective memory', () => {
     expect(screen.getByText('Confident').parentElement).toHaveTextContent('4');
     expect(screen.getByText('Review due').parentElement).toHaveTextContent('4');
     expect(screen.getByText(/across your saved level requirements/)).toBeVisible();
+    expect(screen.getByText('A confident objective can still be due for review.')).toBeVisible();
     expect(
       screen.getByText(/Open the learning map for your current level requirements/)
     ).toBeVisible();

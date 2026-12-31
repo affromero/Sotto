@@ -85,7 +85,7 @@ struct CourseActionGrid: View {
                 VStack(alignment: .leading, spacing: 6) { tools(horizontal: true) }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { tools(horizontal: false) }
+                    HStack(spacing: 12) { tools(horizontal: false) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 154))], alignment: .leading, spacing: 8) {
                         tools(horizontal: true)
                     }
@@ -178,7 +178,7 @@ private struct CourseTool: View {
                 Image(systemName: icon)
                     .font(.headline)
                     .foregroundStyle(tint)
-                    .frame(width: 44, height: 44)
+                    .frame(minWidth: 44, minHeight: 44)
                     .background(tint.opacity(0.11), in: Circle())
                 Text(title)
                     .font(.subheadline.weight(.medium))

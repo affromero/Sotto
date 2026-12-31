@@ -1,23 +1,33 @@
 .content {
-  width: min(420px, 100%);
-  padding: clamp(24px, 5vw, 40px);
-  border-radius: var(--radius-2xl);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 456px);
+  overflow: hidden;
+  border-radius: var(--entry-radius);
   background: var(--color-surface);
+  box-shadow: var(--entry-shadow);
+}
+
+.scene {
+  position: relative;
+  height: clamp(128px, min(49vw, 23dvh), 210px);
 }
 
 .illustration {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: min(240px, 84%);
-  height: auto;
-  margin: 0 auto 20px;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right 12%;
 }
 
-.heading {
-  color: var(--color-text-primary);
-  font: 500 clamp(32px, 4vw, 40px)/1.1 var(--font-heading);
-  letter-spacing: -0.025em;
-  margin-bottom: 24px;
-  text-align: center;
+.signIn {
+  display: grid;
+  align-content: center;
+  gap: 24px;
+  padding: clamp(24px, 5vw, 40px);
 }
 
 .access {
@@ -32,7 +42,7 @@
 
 .label {
   font-size: 0.9375rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--color-text-primary);
 }
 
@@ -40,11 +50,11 @@
 .secondary,
 .button {
   min-width: 44px;
-  min-height: 48px;
-  padding: 10px 14px;
+  min-height: 52px;
+  padding: 10px 16px;
   color: var(--color-text-primary);
-  border: 1px solid color-mix(in srgb, var(--color-text-secondary) 65%, var(--color-surface));
-  border-radius: var(--radius-xl);
+  border: 1px solid var(--entry-input-border);
+  border-radius: 14px;
   font: inherit;
   background: var(--color-surface);
 }
@@ -52,11 +62,12 @@
 .input {
   width: 100%;
   font-size: 1rem;
+  scroll-margin-block: 16px 90px;
 }
 
 .button,
 .secondary {
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -64,6 +75,10 @@
   background: var(--color-primary);
   color: var(--color-text-inverse);
   border-color: transparent;
+}
+
+.input + .button {
+  margin-top: 8px;
 }
 
 .secondary {
@@ -106,15 +121,42 @@
   margin-bottom: 20px;
 }
 
-.input:focus-visible,
-.secondary:focus-visible,
-.button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 3px;
+@media (min-width: 820px) and (min-height: 561px) {
+  .content {
+    width: min(100%, 1024px);
+    grid-template-columns: 1.1fr minmax(384px, 1fr);
+  }
+
+  .scene {
+    height: auto;
+    min-height: clamp(412px, 56dvh, 536px);
+  }
+
+  .illustration {
+    object-position: right center;
+  }
+
+  .signIn {
+    padding: clamp(36px, 4vw, 56px);
+    gap: 32px;
+  }
 }
 
 @media (max-height: 560px) {
-  .illustration {
+  .scene {
     display: none;
+  }
+
+  .signIn {
+    gap: 12px;
+    padding: 20px;
+  }
+
+  .form {
+    gap: 8px;
+  }
+
+  .input + .button {
+    margin-top: 4px;
   }
 }

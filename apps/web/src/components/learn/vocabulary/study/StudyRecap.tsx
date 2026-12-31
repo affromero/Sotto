@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Layers, RotateCcw } from 'lucide-react';
 import type { VocabularyStudySession } from '@sotto/shared';
 import { vocabularyAnswerMatches } from '@/lib/vocabulary/study-state';
 import { VocabularyRefill } from '../VocabularyRefill';
@@ -13,6 +13,8 @@ import styles from '../VocabularyStudyRunner.module.css';
 type Review = 'SWIPE' | 'RECALL';
 export type ReviewedCard = VocabularyStudySession['cards'][number] & {
   feedback: NonNullable<VocabularyStudySession['cards'][number]['feedback']>;
+  // The last eight misses can span several swipe sets.
+  originSessionId?: string;
 };
 
 interface RecapProps {
@@ -66,6 +68,23 @@ export function StudyRecap({
     <section className={styles.root} aria-label="Study results">
       {showResults && !review && (
         <header className={styles.recap}>
+          {flashcards ? (
+            <Layers className={styles.completed} size={36} aria-hidden="true" />
+          ) : (
+            <div className={styles.score} aria-hidden="true">
+              <svg viewBox="0 0 80 80" width="80" height="80">
+                <circle cx="40" cy="40" r="35" />
+                <circle
+                  cx="40"
+                  cy="40"
+                  r="35"
+                  pathLength="100"
+                  strokeDasharray={`${(receipt.correct * 100) / receipt.total} 100`}
+                />
+              </svg>
+              <Check size={34} strokeWidth={2.5} />
+            </div>
+          )}
           <p className={styles.eyebrow}>{swipe ? 'Flashcards' : 'Session complete'}</p>
           <h2 ref={title} tabIndex={-1} className={styles.title}>
             {flashcards
@@ -78,7 +97,7 @@ export function StudyRecap({
                 ? `${rated.known} known · ${rated.unknown} still learning.${rated.studied ? ` ${rated.studied} studied without a rating.` : ''}`
                 : 'You can now check what you remember.'
               : misses.length
-                ? 'Practice missed words now. Come back later to see what you remember.'
+                ? 'Try the missed words again. Your score and review dates stay the same.'
                 : 'Come back at your next review to see what you remember.'}
           </p>
         </header>
@@ -115,6 +134,7 @@ export function StudyRecap({
                   className={swipe ? styles.secondary : styles.primary}
                   onClick={() => begin('RECALL')}
                 >
+                  <RotateCcw size={18} aria-hidden="true" />
                   {misses.length
                     ? `Practice ${misses.length} ${misses.length === 1 ? 'word' : 'words'} again`
                     : 'Test yourself again'}
@@ -125,13 +145,20 @@ export function StudyRecap({
               <section className={styles.misses} aria-label="Words to revisit">
                 <h3>Words to revisit</h3>
                 <dl>
-                  {misses.map(({ id, feedback }) => (
+                  {misses.map(({ id, feedback, originSessionId }) => (
                     <div key={id}>
                       <dt lang={session.targetLang} dir="auto">
                         {feedback.lemma}
                       </dt>
                       <dd lang={session.nativeLang} dir="auto">
                         {feedback.meaning}
+                      </dd>
+                      <dd>
+                        <LocalPronunciation
+                          endpoint={`/api/v1/practice/${originSessionId ?? session.sessionId}/vocabulary/${id}/audio`}
+                          profileId={session.profileId}
+                          forWord={feedback.lemma}
+                        />
                       </dd>
                     </div>
                   ))}

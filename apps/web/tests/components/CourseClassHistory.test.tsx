@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   CourseClassHistory,
   type CourseClassHistoryItem,
@@ -43,20 +43,27 @@ describe('CourseClassHistory', () => {
       />
     );
 
-    expect(screen.getByRole('heading', { name: /class history/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'German for English speakers class history' })
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: /class history/i })).toBeVisible();
     expect(screen.getByText(/2 classes/i)).toBeInTheDocument();
     expect(screen.getByText('Ordering coffee')).toBeInTheDocument();
     expect(screen.getByText('Bundestag election explainer')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^Resume$/i })).toHaveAttribute(
+    const current = within(screen.getByRole('group', { name: 'Ordering coffee actions' }));
+    const passed = within(
+      screen.getByRole('group', { name: 'Bundestag election explainer actions' })
+    );
+    expect(current.getByRole('link', { name: /^Resume$/i })).toHaveAttribute(
       'href',
       '/learn/class/class-active'
     );
-    expect(screen.getByRole('link', { name: /^Review$/i })).toHaveAttribute(
+    expect(passed.getByRole('link', { name: /^Review$/i })).toHaveAttribute(
       'href',
       '/learn/class/class-passed'
     );
     expect(
-      screen.getByRole('link', {
+      passed.getByRole('link', {
         name: /open Bundestag election explainer workbook for iPad or PDF annotation/i,
       })
     ).toHaveAttribute('href', '/classes/class-passed/worksheet');
@@ -83,7 +90,7 @@ describe('CourseClassHistory', () => {
 
     const event = new Event('pointerdown') as PointerEvent;
     Object.defineProperty(event, 'pointerType', { value: 'pen' });
-    window.dispatchEvent(event);
+    fireEvent(window, event);
 
     expect(await screen.findByText('Pencil ready')).toBeInTheDocument();
     expect(await screen.findByText('Ready')).toBeInTheDocument();

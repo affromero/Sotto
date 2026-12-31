@@ -14,8 +14,10 @@ describe('PedagogySelector', () => {
 
   it('renders all five approaches and the current basis', () => {
     render(<PedagogySelector courseId="c1" current="IMMERSION" />);
-    const select = screen.getByLabelText('Teaching approach') as HTMLSelectElement;
-    expect(select.value).toBe('IMMERSION');
+    const select = screen.getByRole('combobox', { name: 'Teaching approach' });
+    expect(select).toBeEnabled();
+    expect(select).toHaveValue('IMMERSION');
+    expect(select).toHaveAccessibleDescription(/Krashen/);
     for (const label of [
       'Balanced',
       'Immersion',
@@ -35,12 +37,15 @@ describe('PedagogySelector', () => {
     const user = userEvent.setup();
     render(<PedagogySelector courseId="c1" current="BALANCED" />);
 
-    await user.selectOptions(screen.getByLabelText('Teaching approach'), 'GRAMMAR');
+    const select = await screen.findByRole('combobox', { name: 'Teaching approach' });
+    await user.selectOptions(select, 'GRAMMAR');
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/courses/c1/pedagogy',
       expect.objectContaining({ method: 'PATCH' })
     );
     expect(await screen.findByText(/Applies to your next class/)).toBeInTheDocument();
+    expect(select).toBeEnabled();
+    expect(select).toHaveValue('GRAMMAR');
   });
 });

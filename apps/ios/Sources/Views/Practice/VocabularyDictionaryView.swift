@@ -11,11 +11,14 @@ struct VocabularyDictionaryQuery: Equatable {
 }
 
 struct VocabularyDictionaryView: View {
+    static let searchAnchor = "vocabulary-dictionary-search"
+
     @EnvironmentObject private var model: SottoAppModel
     let courseId: String
     let dictionary: SottoDictionary
     @Binding var selected: Set<String>
     @Binding var query: VocabularyDictionaryQuery
+    @Binding var focusSearch: Bool
     let disabled: Bool
     let onEdit: (SottoDictionaryWord) -> Void
     let onSupportSaved: (String?) -> Void
@@ -24,6 +27,7 @@ struct VocabularyDictionaryView: View {
     @State private var busyMaterial: String?
     @State private var supportChoice: String?
     @State private var savingSupport = false
+    @AccessibilityFocusState private var searchFocused: Bool
 
     private var support: String {
         supportChoice ?? dictionary.vocabularySupport ?? ""
@@ -35,6 +39,14 @@ struct VocabularyDictionaryView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onChange(of: query.search) { _, _ in query.page = 1 }
+                .accessibilityFocused($searchFocused)
+                .onChange(of: focusSearch, initial: true) { _, requested in
+                    // The row may be created only after the form scrolls into the dictionary.
+                    guard requested else { return }
+                    searchFocused = true
+                    focusSearch = false
+                }
+                .id(Self.searchAnchor)
             Picker("Show", selection: $query.filter) {
                 Text("All words").tag("all")
                 Text("New").tag("unseen")

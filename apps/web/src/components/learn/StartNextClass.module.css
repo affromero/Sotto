@@ -1,8 +1,89 @@
 .root {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   width: 100%;
   overflow-wrap: anywhere;
+}
+
+.preparation {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 22px;
+  min-height: 204px;
+  border-radius: 22px;
+  padding: clamp(20px, 3cqi, 36px);
+  background: #3547b7;
+  color: white;
+  box-shadow: 0 5px 14px rgb(23 37 96 / 10%);
+}
+
+.cover .button {
+  width: auto;
+  color: #283b9b;
+  background: white;
+  min-height: 50px;
+  padding-inline: 18px;
+  border-radius: 15px;
+  font-size: 16px;
+  box-shadow:
+    0 3px 0 #c3cafe,
+    0 5px 14px rgb(19 29 84 / 22%);
+}
+
+.cover .button:hover:not(:disabled) {
+  color: #1b2b81;
+  background: #f2f4ff;
+}
+
+.cover button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+}
+
+.cover .button:active:not(:disabled) {
+  box-shadow: 0 1px 0 #c3cafe;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cover .button {
+    transition: transform 140ms var(--ease);
+  }
+
+  .cover .button:active:not(:disabled) {
+    transform: translateY(2px);
+  }
+}
+
+.cover .preparationStatus,
+.cover .statusButton {
+  color: white;
+}
+
+.cover .statusButton {
+  width: auto;
+}
+
+.actions {
+  max-width: 100%;
+}
+
+.actions:has(.statusLine:not([data-idle], [data-ready])) {
+  border-radius: 16px;
+  padding: 12px;
+  background: #2c3d9c;
 }
 
 .actions,
@@ -86,7 +167,8 @@
   align-items: center;
 }
 
-.statusLine[data-idle] {
+.statusLine[data-idle],
+.statusLine[data-ready] .preparationStatus {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -102,7 +184,19 @@
 .statusLine .statusButton {
   width: fit-content;
   min-width: 44px;
-  padding-inline: 4px;
+  padding-inline: 12px;
+  background: #293c9c;
+}
+
+.statusLine[data-ready] .statusButton {
+  padding: 0;
+  border-radius: 50%;
+  color: white;
+  background: rgb(25 36 123 / 80%);
+}
+
+.statusLine[data-ready] .statusButton:hover {
+  background: #172476;
 }
 
 .preparationStatus:not([role]) {
@@ -148,7 +242,10 @@
 }
 
 details.schedule {
-  border-top: 1px solid var(--line);
+  padding-inline: clamp(16px, 2.2cqi, 26px);
+  background: var(--color-surface);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
 }
 
 .schedule summary {
@@ -156,7 +253,9 @@ details.schedule {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 52px;
+  min-height: 56px;
+  color: var(--ink);
+  font: 500 15px/1.4 var(--sans);
   padding-block: 8px;
   cursor: pointer;
   list-style: none;
@@ -259,5 +358,20 @@ details.schedule {
   .options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 32px;
+  }
+}
+
+@container (min-width: 840px) {
+  .root {
+    grid-template-columns: minmax(0, 1.92fr) minmax(284px, 1fr);
+    gap: 20px;
+  }
+
+  .schedule {
+    grid-column: 1 / -1;
+  }
+
+  .cover {
+    min-height: 256px;
   }
 }

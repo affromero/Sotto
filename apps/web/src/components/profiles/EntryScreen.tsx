@@ -6,7 +6,7 @@ export function EntryScreen({ children }: { children: ReactNode }) {
   return (
     <main className={styles.root}>
       <p className={styles.brand}>
-        <Image src="/brand/sotto-mark.svg" alt="" width={26} height={26} unoptimized />
+        <Image src="/brand/sotto-mark.svg" alt="" width={24} height={24} unoptimized />
         Sotto
       </p>
       {children}

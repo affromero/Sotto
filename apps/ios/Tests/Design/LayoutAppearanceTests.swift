@@ -44,13 +44,17 @@ final class LayoutAppearanceTests: XCTestCase {
                 onLive: {}, onExam: {}, onPlacement: {}, onWorkbook: {}, onMemory: {})
         }
         .padding(18).background(SottoTheme.paper)
-        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3], viewports[5], viewports[6], viewports[7]] {
+        let narrow = Viewport(name: "phone375-extra-large", size: CGSize(width: 375, height: 812),
+                              layout: .compact, textSize: .xLarge)
+        for viewport in [viewports[0], viewports[1], viewports[2], viewports[3], viewports[5], viewports[6], viewports[7], narrow] {
             let size = measuredSize(actions, viewport: viewport)
             XCTAssertLessThanOrEqual(size.width, viewport.size.width + 1)
             let host = try mount(ScrollView { actions }, viewport: viewport, style: .light)
+            defer { host.close() }
             await settle()
+            let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
+            XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
             attach(host.content.view, name: "course-practice-actions-\(viewport.name)")
-            host.close()
         }
     }
 
@@ -666,6 +670,35 @@ final class LayoutAppearanceTests: XCTestCase {
         }
     }
 
+    func testVocabularyResultsWrapLongMissedWordsAtLargeTextSizes() async throws {
+        for swipe in [false, true] {
+            let session = try JSONDecoder().decode(SottoPracticeStart.self, from: Data("""
+            {"status":"ready_vocabulary","sessionId":"completed","kind":"VOCAB",
+             "mode":"\(swipe ? "FLASHCARDS" : "MEANING_RECALL")","focus":"\(swipe ? "SWIPE" : "DUE")",
+             "selfRatingSupported":true,"ratingSummary":\(swipe ? #"{"known":0,"unknown":1,"studied":0}"# : "null"),
+             "cards":[{"id":"card","prompt":"Geschwindigkeitsbegrenzung",
+             "feedback":{"lemma":"Geschwindigkeitsbegrenzung","meaning":"maximum permitted speed on this road",
+             "answer":"","outcome":"\(swipe ? "STUDIED" : "REVEALED")",
+             "correct":\(swipe ? "null" : "false"),"selfRating":\(swipe ? #""UNKNOWN""# : "null")}}],
+             "receipt":{"total":1,"correct":0,"studied":\(swipe ? 1 : 0)}}
+            """.utf8))
+            let receipt = try XCTUnwrap(session.receipt)
+            let missed = try XCTUnwrap(session.cards?.first?.feedback)
+            let recap = VocabularyStudyRecap(session: session, receipt: receipt, misses: [missed],
+                                             showDetails: true, onRecall: {}) { EmptyView() }
+                .padding(16).background(SottoTheme.paper)
+            for viewport in [viewports[1], viewports[2], viewports[7], viewports[8]] {
+                XCTAssertLessThanOrEqual(measuredSize(recap, viewport: viewport).width, viewport.size.width + 1, viewport.name)
+                let host = try mount(ScrollView { recap }, viewport: viewport, style: swipe ? .dark : .light)
+                defer { host.close() }
+                await settle()
+                let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
+                XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1, viewport.name)
+                attach(host.content.view, name: "vocabulary-results-\(swipe ? "swipe" : "due")-\(viewport.name)")
+            }
+        }
+    }
+
     func testFailedClassRecoveryActionsFitPhoneAndTabletAtLargeTextSizes() async throws {
         for viewport in [viewports[0], viewports[3]] {
             let content = ClassGenerationErrorPanel(
@@ -689,6 +722,7 @@ final class LayoutAppearanceTests: XCTestCase {
 
         var contentSizeCategory: UIContentSizeCategory {
             switch textSize {
+            case .xLarge: return .extraLarge
             case .accessibility3: return .accessibilityExtraLarge
             case .accessibility5: return .accessibilityExtraExtraExtraLarge
             case .xxxLarge: return .extraExtraExtraLarge

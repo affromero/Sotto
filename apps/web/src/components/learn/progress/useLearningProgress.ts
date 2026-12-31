@@ -523,6 +523,9 @@ async function flushPending(endpoint: string, material: string, queue: ProgressQ
   }
 }
 
+/** This failure is already published to the editor's save recovery controls. */
+export class ProgressSaveError extends Error {}
+
 /** Confirm all queued edits before an operation replaces learning material. */
 export async function flushLearningProgress(
   endpoint: string,
@@ -534,7 +537,7 @@ export async function flushLearningProgress(
   if (queue.reconciling) throw new Error('Wait for the saved progress check to finish.');
   await flush(endpoint, material, queue);
   if (isHeld(endpoint)) throw new Error('Wait for the class check to finish.');
-  if (queue.error) throw new Error(queue.error);
+  if (queue.error) throw new ProgressSaveError(queue.error);
   if (queue.pending || queue.saving || queue.reconciling)
     throw new Error('Wait for your progress to finish saving.');
   return queue.revision;

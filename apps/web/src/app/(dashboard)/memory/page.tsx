@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { memoryGraphResponseSchema, type LearningObjectiveMemory } from '@sotto/shared';
 import { MemoryGraph } from '@/components/memory/MemoryGraph';
 import { ObjectiveMemorySummary } from '@/components/memory/ObjectiveMemorySummary';
@@ -97,12 +98,36 @@ export default function MemoryPage() {
     <main className={styles.root}>
       <header className={styles.header}>
         <h1 className={styles.title}>Memory Graph</h1>
-        <p className={styles.subtitle}>
-          Objective progress and your vocabulary and grammar review network.
-        </p>
+        {selectedCourse && courses.length === 1 && (
+          <p className={styles.course}>
+            {courseLabel(selectedCourse)} · {selectedCourse.currentLevel}
+          </p>
+        )}
+        {courses.length > 1 && (
+          <div className={styles.selectorRow}>
+            <label htmlFor="course-select" className={styles.selectorLabel}>
+              Course
+            </label>
+            <select
+              id="course-select"
+              className={styles.selector}
+              value={selectedCourseId ?? ''}
+              onChange={(e) => {
+                setSelectedCourseId(e.target.value);
+                setGraphResult(null);
+              }}
+              aria-label="Select course to view memory graph"
+            >
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {courseLabel(c)}, {c.currentLevel}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </header>
 
-      {/* Course states */}
       {coursesState === 'loading' && (
         <div className={styles.statusRow} role="status" aria-live="polite">
           <SottoSpinner size="small" label="Loading courses" />
@@ -119,72 +144,47 @@ export default function MemoryPage() {
         <div className={styles.emptyState} role="status">
           <p className={styles.emptyHeading}>No courses yet.</p>
           <p className={styles.emptyBody}>
-            Take a placement test to start a course and build your memory graph.
+            Choose a course to track the words and grammar you learn.
           </p>
+          <Link className={styles.start} href="/learn/placement">
+            Take placement test
+          </Link>
         </div>
       )}
 
-      {coursesState === 'idle' && courses.length > 0 && (
-        <div className={styles.body}>
-          {/* Course selector — only shown when the learner has more than one */}
-          {courses.length > 1 && (
-            <div className={styles.selectorRow}>
-              <label htmlFor="course-select" className={styles.selectorLabel}>
-                Course
-              </label>
-              <select
-                id="course-select"
-                className={styles.selector}
-                value={selectedCourseId ?? ''}
-                onChange={(e) => {
-                  setSelectedCourseId(e.target.value);
-                  setGraphResult(null);
-                }}
-                aria-label="Select course to view memory graph"
-              >
-                {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {courseLabel(c)}, {c.currentLevel}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+      {coursesState === 'idle' && selectedCourseId && (
+        <>
+          <section aria-label="Vocabulary and grammar review network">
+            {graphState === 'loading' && (
+              <div className={styles.graphOverlay} role="status" aria-live="polite">
+                <SottoSpinner size="medium" label="Loading graph" />
+              </div>
+            )}
 
-          {graphState === 'idle' && graph && selectedCourseId && (
+            {graphState === 'error' && (
+              <div className={styles.errorBox} role="alert">
+                Could not load the memory graph. Please try again.
+              </div>
+            )}
+
+            {graphState === 'idle' && graph && (
+              <MemoryGraph
+                graph={graph}
+                courseId={selectedCourseId}
+                courseTitle={selectedCourse ? courseLabel(selectedCourse) : undefined}
+              />
+            )}
+            {graphState === 'idle' && graph && graph.nodes.length > 0 && (
+              <p className={styles.subtitle}>
+                Graph strengths summarize vocabulary and broad grammar reviews. See the learning map
+                for level requirements.
+              </p>
+            )}
+          </section>
+          {graphState === 'idle' && graph && (
             <ObjectiveMemorySummary courseId={selectedCourseId} objectives={graph.objectives} />
           )}
-
-          <section aria-labelledby="review-network-heading">
-            <h2 id="review-network-heading">Vocabulary and grammar review network</h2>
-            <p className={styles.subtitle}>
-              Graph strengths summarize vocabulary and broad grammar reviews. See the learning map
-              for assessed objectives and level requirements.
-            </p>
-            {/* Graph area */}
-            <div className={styles.graphWrapper}>
-              {graphState === 'loading' && (
-                <div className={styles.graphOverlay} role="status" aria-live="polite">
-                  <SottoSpinner size="medium" label="Loading graph" />
-                </div>
-              )}
-
-              {graphState === 'error' && (
-                <div className={styles.errorBox} role="alert">
-                  Could not load the memory graph. Please try again.
-                </div>
-              )}
-
-              {graphState === 'idle' && graph && (
-                <MemoryGraph
-                  graph={graph}
-                  courseId={selectedCourseId ?? undefined}
-                  courseTitle={selectedCourse ? courseLabel(selectedCourse) : undefined}
-                />
-              )}
-            </div>
-          </section>
-        </div>
+        </>
       )}
     </main>
   );

@@ -1,95 +1,102 @@
-/* CourseNotesPanel — enrolled-course context notes and imports. */
+.root,
+.opener {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-2xl);
+  background: var(--color-primary-subtle);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
 
 .root {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  width: 100%;
-  padding: 16px;
-  background: var(--well, #efeeea);
-  border: 1px solid var(--line, rgba(30, 33, 40, 0.12));
-  border-radius: var(--r, 4px);
+  padding-block: 4px 16px;
 }
 
-.opener {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-height: 44px;
-  padding: 8px 14px;
-  background: transparent;
-  border: 1px dashed var(--line-strong, rgba(30, 33, 40, 0.24));
-  border-radius: var(--r, 4px);
-  cursor: pointer;
-  text-align: left;
-  transition:
-    border-color 0.18s,
-    background 0.18s;
-}
-
-.opener:hover {
-  border-color: var(--accent, #3f4fb0);
-  background: var(--accent-soft, rgba(63, 79, 176, 0.1));
-}
-
-.openerLede {
-  font-family: var(--serif, Georgia, serif);
-  font-size: 16px;
-  color: var(--ink, #1e2128);
-}
-
-.openerHint {
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  color: var(--ink-mute, #8a8f9c);
-}
-
+.opener,
 .head,
 .metaRow,
-.actions {
+.actions,
+.studyActions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.head {
+.opener,
+.head,
+.metaRow {
   justify-content: space-between;
 }
 
-.eyebrow {
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--accent, #3f4fb0);
+.opener,
+.title,
+.studyTitle {
+  margin: 0;
+  font: 600 1rem/1.4 var(--font-body);
 }
 
-.close {
-  min-height: 32px;
-  padding: 0 10px;
-  color: var(--ink-mute, #8a8f9c);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r, 4px);
+.opener {
+  min-height: 52px;
+  color: var(--color-primary);
+  text-align: start;
   cursor: pointer;
 }
 
-.close:hover:not(:disabled) {
-  color: var(--ink, #1e2128);
-  border-color: var(--line, rgba(30, 33, 40, 0.12));
+.opener svg,
+.close {
+  flex-shrink: 0;
 }
 
-.close:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.openerHint {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+
+.openerHint,
+.hint,
+.metaRow,
+.studyNote,
+.status,
+.error {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.hint,
+.studyNote,
+.status,
+.error {
+  margin: 0;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.opener:hover,
+.close:hover:enabled {
+  background: var(--color-surface-nested);
+  color: var(--color-primary);
 }
 
 .fieldLabel {
-  font-size: 12.5px;
-  color: var(--ink-soft, #565b68);
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .textarea {
@@ -97,29 +104,42 @@
   min-height: 150px;
   resize: vertical;
   padding: 12px 14px;
-  font-family: var(--sans, system-ui, sans-serif);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink, #1e2128);
-  background: var(--paper, #f5f4f0);
-  border: 1px solid var(--line-strong, rgba(30, 33, 40, 0.24));
-  border-radius: var(--r, 4px);
+  font: 1rem/1.5 var(--font-body);
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-xl);
 }
 
 .textarea::placeholder {
-  color: var(--ink-mute, #8a8f9c);
+  color: var(--color-text-secondary);
 }
 
-.textarea:focus {
-  outline: none;
-  border-color: var(--accent, #3f4fb0);
+.root input[type='file'] {
+  min-width: 0;
+  width: 100%;
+  color: var(--color-text-secondary);
+  font: 0.875rem/1.4 var(--font-body);
+  transition-property: none;
 }
 
-.metaRow {
-  justify-content: space-between;
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 10.5px;
-  color: var(--ink-mute, #8a8f9c);
+.root input[type='file']::file-selector-button {
+  min-height: 44px;
+  margin-right: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.metaRow,
+.actions,
+.studyActions {
+  flex-wrap: wrap;
 }
 
 .actions {
@@ -131,117 +151,91 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: var(--r, 4px);
-  font-family: var(--sans, system-ui, sans-serif);
-  font-weight: 600;
-  font-size: 14px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xl);
+  font: 600 0.9375rem/1.3 var(--font-body);
+  text-align: center;
+  text-decoration: none;
   cursor: pointer;
-  transition:
-    filter 0.18s,
-    opacity 0.18s,
-    border-color 0.18s;
 }
 
 .primary {
-  color: var(--accent-fg, #f0f2ff);
-  background: var(--accent, #3f4fb0);
-  border: 1px solid transparent;
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+}
+
+.primary:hover:enabled {
+  background: var(--color-primary-hover);
 }
 
 .secondary {
-  color: var(--accent, #3f4fb0);
-  background: var(--paper, #f5f4f0);
-  border: 1px solid var(--accent-line, rgba(63, 79, 176, 0.35));
-  text-decoration: none;
-}
-
-.studySection {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  background: var(--paper, #f5f4f0);
-  border: 1px solid var(--line, rgba(30, 33, 40, 0.12));
-  border-radius: var(--r, 4px);
-}
-
-.studyCopy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.studyTitle {
-  margin: 0;
-  font-family: var(--serif, Georgia, serif);
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--ink, #1e2128);
-}
-
-.studyHint,
-.studyNote {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--ink-soft, #565b68);
-}
-
-.studyNote {
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 11px;
-  color: var(--accent, #3f4fb0);
-}
-
-.studyActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-primary);
 }
 
 .secondary:hover:not(:disabled) {
-  border-color: var(--accent, #3f4fb0);
+  border-color: var(--color-primary);
 }
 
+.close,
+.primary,
+.secondary {
+  transition-property: none;
+}
+
+.close:disabled,
 .primary:disabled,
 .secondary:disabled {
   opacity: 0.5;
-  cursor: not-allowed;
-  filter: none;
+  cursor: default;
 }
 
-.fileInput {
-  display: none;
+.opener:focus-visible,
+.root :is(button, a, textarea):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
-.status,
-.error {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
+.studySection,
+.studyCopy,
+.materials {
+  display: grid;
+  gap: 12px;
+}
+
+.studySection {
+  padding-block: 16px 4px;
+  border-top: 1px solid var(--color-border-hover);
+}
+
+.studyCopy {
+  gap: 4px;
+}
+
+.studyNote {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.studyActions > * {
+  flex: 1 1 auto;
 }
 
 .status {
-  color: var(--good, #1f8a5b);
+  color: color-mix(in oklab, var(--color-success-hover) 70%, var(--color-text-primary));
 }
 
 .error {
-  color: var(--bad, #be4a2c);
+  color: color-mix(in oklab, var(--color-error) 68%, var(--color-text-primary));
 }
 
 .materials {
   margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  gap: 12px;
 }
 
 .materialLink,
@@ -252,10 +246,7 @@
   overflow-wrap: anywhere;
 }
 
-.materialText {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  max-height: 300px;
-  overflow: auto;
+.materialLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

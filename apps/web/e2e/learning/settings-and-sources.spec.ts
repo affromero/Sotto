@@ -69,21 +69,29 @@ test('a sourced class rejects an unreadable link and lets the learner edit their
   const sourceBottom = await source.evaluate((element) => element.getBoundingClientRect().bottom);
   const alertTop = await alert.evaluate((element) => element.getBoundingClientRect().top);
   expect(alertTop - sourceBottom).toBeLessThan(24);
-  const alertBottom = await alert.evaluate((element) => element.getBoundingClientRect().bottom);
   const mobileNavigationTop = await page
     .getByRole('navigation', { name: 'Mobile navigation' })
     .evaluate((element) => element.getBoundingClientRect().top);
-  expect(alertBottom).toBeLessThan(mobileNavigationTop);
+  await expect
+    .poll(() => alert.evaluate((element) => element.getBoundingClientRect().bottom))
+    .toBeLessThan(mobileNavigationTop);
+  await expect(source).toBeInViewport({ ratio: 1 });
   await expect(source).toHaveValue(url);
   await expect(card.getByRole('button', { name: 'Build a class from this link' })).toBeEnabled();
   expect(await database.courseClass.count({ where: { courseId: course.id } })).toBe(classCount);
   await page.screenshot({ path: test.info().outputPath('sourced-class-rejection-375.png') });
+  await source.fill('https://example.org/another-article');
+  await expect(alert).toHaveCount(0);
+  await expect(source).toHaveAccessibleDescription('');
+  await expect(source).toHaveValue('https://example.org/another-article');
   const lastTopic = card.getByRole('button', { name: 'A turning point in history' });
   await lastTopic.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await expect(lastTopic).toBeInViewport({ ratio: 1 });
   const topicBottom = await lastTopic.evaluate((element) => element.getBoundingClientRect().bottom);
   expect(topicBottom).toBeLessThan(mobileNavigationTop);
   await lastTopic.click({ trial: true });
+  const topicSize = await lastTopic.boundingBox();
+  expect(topicSize?.height).toBeGreaterThanOrEqual(44);
 });
 
 test('a mobile learner saves appearance and switches audio off and back on across reloads', async ({

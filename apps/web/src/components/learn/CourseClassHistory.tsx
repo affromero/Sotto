@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BookOpenCheck, Clock3, RotateCcw } from 'lucide-react';
+import { BookOpenCheck, ChartNoAxesColumn, RotateCcw } from 'lucide-react';
 import { WorkbookLink } from './WorkbookLink';
 import styles from './CourseClassHistory.module.css';
 
@@ -75,17 +75,13 @@ export function CourseClassHistory({ classes, courseTitle }: CourseClassHistoryP
   return (
     <section className={styles.root} aria-label={`${courseTitle} class history`}>
       <div className={styles.header}>
-        <div>
-          <h3 className={styles.title}>Class history</h3>
-          <p className={styles.subtitle}>
-            Open any class again on web, or use the workbook on iPad.
-          </p>
-        </div>
+        <h3 className={styles.title}>Class history</h3>
         {classes.length > 0 && (
           <span className={styles.count}>
             {classes.length} {classes.length === 1 ? 'class' : 'classes'}
           </span>
         )}
+        <p className={styles.subtitle}>Open any class again on web, or use the workbook on iPad.</p>
       </div>
 
       {classes.length === 0 ? (
@@ -125,13 +121,13 @@ export function CourseClassHistory({ classes, courseTitle }: CourseClassHistoryP
                     )}
                     {score && (
                       <span className={styles.kind}>
-                        <Clock3 size={13} aria-hidden="true" /> {score}
+                        <ChartNoAxesColumn size={16} aria-hidden="true" /> {score}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className={styles.actions} aria-label={`${title} actions`}>
+                <div className={styles.actions} role="group" aria-label={`${title} actions`}>
                   <Link
                     className={`${styles.action} ${styles.primary}`}
                     href={`/learn/class/${cls.id}`}

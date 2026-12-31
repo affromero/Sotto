@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Shield, X } from 'lucide-react';
 import { AccountSwitcher } from './AccountSwitcher';
-import { dashboardDestination, dashboardLinks } from './MobileNav';
+import { DashboardLinks } from './MobileNav';
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown';
 import { AgentUsageStatus } from '@/components/layout/AgentUsageStatus';
 import styles from './Sidebar.module.css';
@@ -55,7 +55,6 @@ export function Sidebar({
   user,
 }: SidebarProps) {
   const mobile = useSyncExternalStore(subscribeLayout, isMobile, () => false);
-  const active = dashboardDestination(currentPath);
   const drawer = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
@@ -89,20 +88,7 @@ export function Sidebar({
       </div>
 
       <nav className={styles.nav} aria-label="Dashboard navigation">
-        {dashboardLinks.map(({ href, label, icon: Icon }) => {
-          const isActive = href === active;
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={styles.navLink}
-              aria-current={isActive ? 'page' : undefined}
-            >
-              <Icon size={21} aria-hidden="true" />
-              {label}
-            </Link>
-          );
-        })}
+        <DashboardLinks currentPath={currentPath} linkClass={styles.navLink} />
       </nav>
 
       <AgentUsageStatus enabled={showAgentUsageStatus} />

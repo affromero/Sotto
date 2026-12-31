@@ -1,96 +1,242 @@
-/* MemoryGraph - interactive atlas: Cytoscape canvas + timeline + insight controls */
-
 .root {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  --graph-due: #c32d3b;
+  --graph-weak: #b14d0a;
+  --graph-building: #3f4fb0;
+  --graph-strong: #147d64;
   width: 100%;
-  gap: var(--spacing-md);
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
 }
 
-.commandDeck {
+:global(html[data-theme='dark']) .root {
+  --graph-due: #ff8289;
+  --graph-weak: #f6a85b;
+  --graph-building: #7ba5ff;
+  --graph-strong: #47be9a;
+}
+
+.stage,
+.sidebar,
+.filters,
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.sidebar {
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+}
+
+.explorer,
+.insightPanel {
+  min-width: 0;
+  padding: 14px;
+  background: var(--color-surface);
+  border-radius: var(--panel-radius, 16px);
+  box-shadow: var(--shadow-sm);
+}
+
+.explorer {
   container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
 }
 
 .metricRail {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-border);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 10px;
+  text-align: center;
 }
 
 .metric {
-  min-height: 72px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: color-mix(in srgb, var(--color-surface) 92%, var(--color-primary) 8%);
+  min-width: 0;
+}
+
+.metric + .metric {
+  border-left: 1px solid var(--color-border);
 }
 
 .metricValue {
-  font-family: var(--font-mono);
-  font-size: clamp(1.35rem, 5vw, 2.35rem);
-  line-height: 1;
-  color: var(--color-text-primary);
-  font-weight: 700;
+  display: block;
+  font: 600 clamp(21px, 4cqi, 28px)/1.2 var(--font-body);
+  letter-spacing: -0.035em;
 }
 
 .metricLabel,
-.controlLabel,
-.insightCount {
-  font: var(--text-overline);
+.timelineMeta,
+.insightCount,
+.truncationNote {
   color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font: 500 13px/1.4 var(--font-body);
+}
+
+.filters {
+  gap: 6px;
+}
+
+.segmentGroup {
+  display: grid;
+  gap: 2px;
+  grid-template-columns:
+    minmax(44px, 0.85fr) repeat(2, minmax(44px, 1fr)) minmax(56px, 1.2fr)
+    minmax(48px, 1.1fr);
+  padding: 3px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-surface));
+}
+
+.segmentGroup + .segmentGroup {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.segmentGroup .segmentButton {
+  align-content: center;
+  gap: 4px;
+  line-height: 1.15;
+  padding: 0;
+}
+
+.segmentGroup + .segmentGroup .segmentButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.segmentButton,
+.iconButton {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--color-text-secondary);
+  border: none;
+  background: transparent;
+  border-radius: 11px;
+  font: 600 14px/1.3 var(--font-body);
+  cursor: pointer;
+}
+
+.segmentButton:hover {
+  color: var(--color-primary);
+}
+
+.segmentButtonActive {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.iconButton {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+}
+
+.iconButton:hover:not(:disabled),
+.insightButton:hover {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.iconButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.root :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.canvasShell {
+  position: relative;
+  margin-block: 8px;
+  overflow: hidden;
+  min-height: clamp(258px, 82cqi, 510px);
+  background: color-mix(in srgb, var(--color-primary) 4%, var(--color-surface));
+  border-radius: 14px;
+}
+
+.canvasAtmosphere {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--color-primary) 12%, transparent) 1px,
+    transparent 1.3px
+  );
+  background-size: 22px 22px;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.stageHud {
+  position: absolute;
+  z-index: 4;
+  left: 10px;
+  top: 8px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  color: var(--color-text-secondary);
+  font: var(--text-caption);
+  pointer-events: none;
+}
+
+.stageHud span + span::before {
+  content: '·';
+  margin-right: 6px;
+}
+
+.explorer:has(input[type='search']:not(:placeholder-shown)) .stageHud span + span {
+  display: none;
 }
 
 .controls {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--spacing-sm);
-}
-
-.timelinePanel,
-.segmentGroup,
-.controlCluster {
-  min-height: 54px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-}
-
-.timelinePanel {
-  flex-direction: column;
-  align-items: stretch;
-  min-height: 112px;
+  gap: 12px;
 }
 
 .timelineTop,
-.timelineControls {
+.timelineControls,
+.controlCluster,
+.toggleLabel {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: 8px;
 }
 
-.timelineTop {
+.timelineTop,
+.controlCluster {
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 
+.timelineTop {
+  font: 600 15px/1.4 var(--font-body);
+}
+
 .timelineDate {
-  font: var(--text-label);
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
+  font: 500 14px/1.4 var(--font-body);
+}
+
+.timelineControls {
+  margin-block: 4px;
+}
+
+.timelineControls > .iconButton:first-child {
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  border-radius: 50%;
 }
 
 .timelineRange {
@@ -101,58 +247,10 @@
   cursor: pointer;
 }
 
-.timelineMeta {
-  font: var(--text-caption);
-  color: var(--color-text-secondary);
-}
-
-.segmentGroup {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 4px;
-}
-
-.segmentGroup + .segmentGroup {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.segmentButton {
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: var(--text-label);
-  cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast),
-    transform var(--transition-fast);
-}
-
-.segmentButton:hover {
-  background: var(--color-surface-hover);
-  color: var(--color-text-primary);
-}
-
-.segmentButtonActive {
-  background: var(--color-primary);
-  color: var(--color-text-inverse);
-  box-shadow: var(--shadow-sm);
-}
-
-.controlCluster {
-  flex-wrap: wrap;
-}
-
 .toggleLabel {
+  font: 500 14px/1.4 var(--font-body);
   min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: 0 var(--spacing-sm);
-  font: var(--text-label);
-  color: var(--color-text-primary);
+  cursor: pointer;
 }
 
 .toggleLabel input {
@@ -162,302 +260,117 @@
 }
 
 .layoutSelect {
-  min-width: 150px;
-  height: 44px;
-  padding: 0 var(--spacing-sm);
+  flex: 1;
+  min-width: 124px;
+  max-width: 100%;
+  height: max(44px, 2.75em);
+  padding: 0 5px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: 11px;
   color: var(--color-text-primary);
-  font: var(--text-body-sm);
-  font-size: max(16px, var(--font-size-sm));
-}
-
-.iconButton {
-  width: 44px;
-  height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
+  font: 400 16px/1.4 var(--font-body);
   cursor: pointer;
-  transition:
-    border-color var(--transition-fast),
-    background var(--transition-fast),
-    transform var(--transition-fast);
-}
-
-.iconButton:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  background: var(--color-surface-hover);
-  transform: translateY(-1px);
-}
-
-.iconButton:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.iconButton:focus-visible,
-.timelineRange:focus-visible,
-.segmentButton:focus-visible,
-.layoutSelect:focus-visible,
-.toggleLabel input:focus-visible,
-.insightButton:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.stage {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--spacing-md);
-}
-
-.canvasShell {
-  position: relative;
-  min-height: 470px;
-  overflow: hidden;
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--color-primary) 9%, transparent),
-      transparent 36%
-    ),
-    radial-gradient(
-      circle at 85% 20%,
-      color-mix(in srgb, #147d64 13%, transparent),
-      transparent 32%
-    ),
-    var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
-}
-
-.canvasAtmosphere {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--color-border) 45%, transparent) 1px, transparent 1px),
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--color-border) 45%, transparent) 1px,
-      transparent 1px
-    );
-  background-size: 36px 36px;
-  mask-image: radial-gradient(circle at 50% 45%, black 0%, transparent 78%);
-  opacity: 0.55;
-}
-
-.canvas {
-  position: absolute;
-  inset: 0;
-  min-height: 470px;
-  overflow: hidden;
-}
-
-.stageHud {
-  position: absolute;
-  left: var(--spacing-sm);
-  bottom: var(--spacing-sm);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  flex-wrap: wrap;
-  max-width: calc(100% - var(--spacing-xl));
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-surface) 86%, transparent);
-  color: var(--color-text-secondary);
-  font: var(--text-caption);
-  backdrop-filter: blur(12px);
-  z-index: 4;
-}
-
-.stageHud span + span::before {
-  content: '/';
-  margin-right: var(--spacing-xs);
-  color: var(--color-text-tertiary);
 }
 
 .insightPanel {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--spacing-md);
+  padding: 16px 18px;
 }
 
-.insightBlock {
-  min-width: 0;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-md);
+.insightBlock + .insightBlock {
+  border-top: 1px solid var(--color-border);
+  margin-top: 14px;
+  padding-top: 16px;
 }
 
 .insightHeader {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-sm);
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .insightTitle {
-  font: var(--text-h4);
-  color: var(--color-text-primary);
+  font: 600 18px/1.3 var(--font-body);
+  letter-spacing: -0.02em;
 }
 
 .insightList {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 0;
-  margin: 0;
   list-style: none;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: var(--color-border);
 }
 
 .insightButton {
+  display: grid;
   width: 100%;
   min-height: 46px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px;
+  gap: 6px;
   align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 0;
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  text-align: left;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  text-align: start;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: 12px;
   cursor: pointer;
 }
 
-.insightButton:hover {
-  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
+.insightButton[aria-current] {
+  color: var(--color-primary);
+  background: var(--color-primary-subtle);
 }
 
 .insightName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--text-label);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  font: 600 16px/1.35 var(--font-body);
 }
 
 .insightMeta {
-  font: var(--text-caption);
-  color: var(--color-text-secondary);
-  white-space: nowrap;
+  font: 500 13px/1.3 var(--font-body);
 }
 
 .insightEmpty {
-  min-height: 46px;
-  display: flex;
-  align-items: center;
-  margin: 0;
-  font: var(--text-body-sm);
   color: var(--color-text-secondary);
-}
-
-.legendList {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.legendList li {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--spacing-sm);
-  min-height: 32px;
   font: var(--text-body-sm);
-  color: var(--color-text-secondary);
 }
 
-.legendDot,
-.legendShape {
-  display: inline-block;
-  width: 22px;
-  height: 22px;
-  justify-self: center;
-  border: 4px solid;
-  box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 80%, #1e2128 20%);
+.marker {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid currentColor;
 }
 
-.legendDot {
-  border-radius: 999px;
+.marker[data-tone='due'] {
+  color: var(--graph-due);
+  background: radial-gradient(circle, currentColor 48%, transparent 52%);
 }
 
-.legendDue {
-  color: #c2410c;
-  border-color: #dc2626;
+.marker[data-tone='weak'] {
+  color: var(--graph-weak);
 }
 
-.legendStrong {
-  color: #147d64;
-  border-color: #147d64;
+.marker[data-tone='building'] {
+  color: var(--graph-building);
+  background: linear-gradient(to right, currentColor 50%, transparent 50%);
 }
 
-.legendShapeRow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+.marker[data-tone='strong'] {
+  color: var(--graph-strong);
+  background: currentColor;
 }
 
-.legendShape {
-  width: 18px;
-  height: 18px;
+.marker[data-kind] {
+  border-width: 1px;
+  background: repeating-linear-gradient(135deg, transparent 0 2px, currentColor 2px 3px);
 }
 
-.legendVocab {
-  border-radius: 999px;
-  color: #3f4fb0;
-  border-color: #eef0f6;
-}
-
-.legendGrammar {
-  border-radius: 6px;
-  color: #2a3550;
-  border-color: #eef0f6;
-}
-
-.legendScale {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-}
-
-.legendScale span {
-  display: inline-block;
-  border-radius: 999px;
-  background: #3f4fb0;
-  border: 2px solid #eef0f6;
-}
-
-.legendScale span:first-child {
-  width: 12px;
-  height: 12px;
-}
-
-.legendScale span:last-child {
-  width: 24px;
-  height: 24px;
+.marker[data-kind='grammar'] {
+  border-radius: 4px;
 }
 
 .filteredEmpty,
@@ -468,9 +381,8 @@
   justify-content: center;
   text-align: center;
   gap: var(--spacing-xs);
-  min-height: 300px;
+  min-height: 220px;
   background: var(--color-surface);
-  border: 1px dashed var(--color-border);
   border-radius: var(--radius-xl);
   padding: var(--spacing-xl);
 }
@@ -494,56 +406,60 @@
 }
 
 .truncationNote {
-  font: var(--text-caption);
-  color: var(--color-text-tertiary);
-  text-align: right;
-  padding: 0 var(--spacing-xs);
+  margin-top: 12px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .segmentButton,
-  .iconButton {
-    transition: none;
+@container (min-width: 590px) {
+  .filters {
+    grid-template-columns: minmax(300px, 5fr) minmax(272px, 3.6fr);
+    gap: 12px;
   }
 
-  .iconButton:hover:not(:disabled) {
-    transform: none;
+  .explorer {
+    padding: 18px;
   }
 }
 
-@media (min-width: 768px) {
-  .metricRail {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+@container (max-width: 345px) {
+  .canvasShell {
+    min-height: clamp(230px, 100svh - 580px, 82cqi);
   }
 
-  .canvasShell,
-  .canvas {
-    min-height: 620px;
+  .stageHud span + span {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 
-@container (min-width: 548px) {
+@container (max-width: 302px) {
+  .segmentGroup .segmentButton {
+    font-size: 13px;
+  }
+
+  .segmentGroup + .segmentGroup .segmentButton {
+    gap: 4px;
+  }
+
+  .layoutSelect {
+    flex-basis: 100%;
+  }
+
+  .toggleLabel {
+    margin-right: auto;
+  }
+}
+
+@container (min-width: 630px) {
   .controls {
-    grid-template-columns: minmax(280px, 1.2fr) minmax(260px, 0.9fr);
-  }
-
-  .timelinePanel {
-    grid-row: span 2;
-  }
-
-  .controlCluster {
-    grid-column: 2;
+    align-items: center;
+    grid-template-columns: minmax(250px, 1fr) 310px;
+    gap: 24px;
   }
 }
 
-@media (min-width: 1120px) {
+@container (min-width: 835px) {
   .stage {
-    grid-template-columns: minmax(0, 1fr) 300px;
-    align-items: stretch;
-  }
-
-  .insightPanel {
-    grid-template-columns: 1fr;
-    align-content: start;
+    grid-template-columns: minmax(0, 1fr) minmax(285px, 30%);
+    gap: 20px;
   }
 }

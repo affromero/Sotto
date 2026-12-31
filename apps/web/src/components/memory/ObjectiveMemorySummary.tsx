@@ -1,4 +1,5 @@
 import type { LearningObjectiveMemory } from '@sotto/shared';
+import { ArrowRight, ChevronRight, Map as MapIcon } from 'lucide-react';
 import styles from './ObjectiveMemorySummary.module.css';
 
 interface Props {
@@ -27,13 +28,15 @@ export function ObjectiveMemorySummary({ courseId, objectives }: Props) {
 
   return (
     <section className={styles.root} aria-labelledby="objective-memory-heading">
-      <h2 id="objective-memory-heading">Objective progress</h2>
+      <h2 id="objective-memory-heading">
+        <MapIcon size={21} aria-hidden="true" />
+        Objective progress
+      </h2>
       {objectives.length ? (
         <>
           <p>
-            {objectives.length} objectives across your saved level requirements. Status reflects
-            assessments against specific skill criteria. Open the learning map for your current
-            level requirements.
+            {objectives.length} {objectives.length === 1 ? 'objective' : 'objectives'} across your
+            saved level requirements. Open the learning map for your current level requirements.
           </p>
           <dl className={styles.counts}>
             {counts.map(({ status, label, count }) => (
@@ -47,9 +50,7 @@ export function ObjectiveMemorySummary({ courseId, objectives }: Props) {
               <dd>{due}</dd>
             </div>
           </dl>
-          <p>
-            Confidence and review due are independent. A confident objective can still need review.
-          </p>
+          <p>A confident objective can still be due for review.</p>
           <ul className={styles.objectives} aria-label="Objectives to inspect">
             {highlights.map(({ objective, progress }) => (
               <li key={objective.id}>
@@ -58,9 +59,10 @@ export function ObjectiveMemorySummary({ courseId, objectives }: Props) {
                 >
                   <span>{objective.title}</span>
                   <span className={styles.detail}>
-                    {objective.level}. {labels[progress.status]}
-                    {progress.reviewDue ? '. Review due' : ''}
+                    {objective.level} · {labels[progress.status]}
+                    {progress.reviewDue ? ' · Review due' : ''}
                   </span>
+                  <ChevronRight size={17} aria-hidden="true" />
                 </a>
               </li>
             ))}
@@ -76,6 +78,7 @@ export function ObjectiveMemorySummary({ courseId, objectives }: Props) {
       )}
       <a className={styles.mapLink} href={mapUrl}>
         Open learning map
+        <ArrowRight size={18} aria-hidden="true" />
       </a>
     </section>
   );

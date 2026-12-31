@@ -5,7 +5,8 @@ import { VocabularyStudio } from '@/components/learn/vocabulary/VocabularyStudio
 import type { VocabularyImport } from '@/components/learn/vocabulary/VocabularyImports';
 
 const replace = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace, push }) }));
 
 const fetchMock = vi.fn<typeof fetch>();
 const course = { courseId: 'german', courseName: 'German', support: null, profileId: 'learner' };
@@ -97,6 +98,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   fetchMock.mockReset();
   replace.mockReset();
+  push.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
 
@@ -104,6 +106,26 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('keeps the original URL in history when leaving an unconfirmed rating', async () => {
+  const saved = session({ mode: 'FLASHCARDS', focus: 'SWIPE', selfRatingSupported: true });
+  fetchMock.mockImplementation(async (url, options) => {
+    if (options?.method === 'POST') return Response.json({ error: 'Offline' }, { status: 503 });
+    return Response.json(String(url).endsWith(saved.sessionId) ? saved : wordsDue());
+  });
+  render(<VocabularyStudio {...course} sessionId={saved.sessionId} />);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Know it' }));
+  await advance(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Leave for now' }));
+  await advance(0);
+  expect(screen.getByRole('heading', { name: 'Vocabulary' })).toBeVisible();
+  expect(push).toHaveBeenCalledWith('/learn/vocabulary?course=german');
+  expect(replace).not.toHaveBeenCalled();
+  localStorage.removeItem(
+    `vocabulary-rating:${saved.profileId}:${saved.courseId}:${saved.sessionId}`
+  );
 });
 
 describe('vocabulary import progress', () => {
@@ -475,7 +497,7 @@ describe('vocabulary practice', () => {
     expect(screen.getByText('21 words')).toBeVisible();
     expect(screen.getByText('You recalled 6 of 8 after a day or more.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Swipe words' })).toHaveAccessibleDescription(
-      /After the last new word.*sends recent words to your model for an automatic refill.*Fees may apply/
+      /After the last new word.*auto-refill sends recent words to your model.*Fees may apply/
     );
     expect(screen.getByRole('button', { name: 'Review due' })).toHaveAccessibleDescription(
       /8 words/
@@ -553,6 +575,9 @@ describe('vocabulary practice', () => {
       'href',
       '#selection'
     );
+    expect(screen.getByText('Practice mode')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: /Change practice mode/ }));
+    expect(screen.getByText('Practice mode')).toBeVisible();
     fireEvent.click(screen.getByRole('radio', { name: 'Flashcards' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'due' } });
     await advance(0);

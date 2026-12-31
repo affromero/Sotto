@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { AccessSecurity } from 'thesidedoor/react';
 import 'thesidedoor/styles.css';
 import { EntryScreen } from '@/components/profiles/EntryScreen';
@@ -13,7 +14,9 @@ export function SecurityScreen() {
   return (
     <EntryScreen>
       <div className={styles.content}>
+        <h1 className={styles.srOnly}>Security settings</h1>
         <Link className={styles.back} href="/dashboard">
+          <ArrowLeft size={18} aria-hidden="true" />
           Back to learning
         </Link>
         <AccessSecurity

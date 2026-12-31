@@ -1,0 +1,97 @@
+.root {
+  margin-top: 6px;
+  color: var(--color-text-secondary);
+}
+
+.field,
+.summary,
+.matches button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.field {
+  border-radius: 14px;
+  padding-inline: 12px 3px;
+  border: 1px solid var(--color-border);
+}
+
+.field:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-subtle);
+}
+
+.root .field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  background: transparent;
+  border: none;
+  color: var(--color-text-primary);
+  font: 400 16px/1.4 var(--font-body);
+  outline: none;
+}
+
+.field input::placeholder {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.root button {
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.root button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.root button:enabled:hover,
+.root button[aria-current] {
+  background: var(--color-primary-subtle);
+}
+
+.summary {
+  font: 500 14px/1.4 var(--font-body);
+}
+
+.summary span:not(:empty) {
+  flex: 1;
+  padding: 8px;
+}
+
+.matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.matches button {
+  padding: 6px 8px;
+  text-align: start;
+  width: 100%;
+  color: var(--color-text-secondary);
+  font: 400 15px/1.35 var(--font-body);
+  overflow-wrap: anywhere;
+}
+
+.matches button span:first-child {
+  margin-inline-end: auto;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.matches svg {
+  flex-shrink: 0;
+}

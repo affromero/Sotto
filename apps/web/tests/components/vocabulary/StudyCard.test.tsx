@@ -56,6 +56,8 @@ describe('StudyCard', () => {
     props.session.cards[0]!.feedback = correction;
     render(<StudyCard {...props} draft="a later edit" />);
     expect(screen.getByText('Keep practicing')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Check answer' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Rate this word' })).toBeNull();
     expect(screen.getByText('railway')).toHaveAttribute('lang', 'en');
     expect(screen.getByText('station')).toHaveAttribute('lang', 'en');
     expect(screen.getByText('railway station')).toBeVisible();
@@ -81,6 +83,7 @@ describe('StudyCard', () => {
     render(<StudyCard {...props} />);
     expect(screen.getByText('station')).toBeVisible();
     expect(screen.getByText(/does not count as a successful recall/)).toBeVisible();
+    expect(screen.queryByText('What does this mean?')).not.toBeInTheDocument();
     expect(screen.queryByText('Your answer')).not.toBeInTheDocument();
   });
 
@@ -195,6 +198,23 @@ describe('StudyCard', () => {
     expect(props.onAct).not.toHaveBeenCalled();
     fireEvent.pointerDown(prompt, start);
     fireEvent.pointerUp(prompt, { ...start, clientX: 20 });
+    expect(props.onAct).toHaveBeenCalledWith('RATE', 'UNKNOWN');
+  });
+
+  it('rates only on release at the threshold, including after a change of direction', () => {
+    const props = study();
+    render(<StudyCard {...props} />);
+    const heading = screen.getByRole('heading', { name: 'Bahnhof' });
+    const point = { isPrimary: true, pointerId: 5, clientX: 120, clientY: 80, button: 0 };
+    fireEvent.pointerDown(heading, point);
+    fireEvent.pointerMove(heading, { ...point, clientX: 200 });
+    fireEvent.pointerMove(heading, point);
+    fireEvent.pointerUp(heading, { ...point, clientX: 199 });
+    fireEvent.pointerDown(heading, point);
+    fireEvent.pointerMove(heading, { ...point, clientX: 215 });
+    fireEvent.pointerMove(heading, { ...point, clientX: 40 });
+    expect(props.onAct).not.toHaveBeenCalled();
+    fireEvent.pointerUp(heading, { ...point, clientX: 40 });
     expect(props.onAct).toHaveBeenCalledWith('RATE', 'UNKNOWN');
   });
 

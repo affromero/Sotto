@@ -1,47 +1,57 @@
 .root {
   composes: surface from '../sottoLearn.module.css';
   width: 100%;
-  max-width: 900px;
+  max-width: 1100px;
   margin-inline: auto;
   container-type: inline-size;
   font: 400 16px/1.5 var(--sans);
   overflow-wrap: anywhere;
 }
 
-.header,
+.root[data-vocabulary-study] {
+  max-width: 750px;
+}
+
+.root[data-vocabulary-study] > .scopeNotice {
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 14px;
+}
+
 .resume {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  margin-bottom: 20px;
+  padding: max(env(safe-area-inset-top, 0px), 22px) 16px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
 .header h1,
 .resume h1 {
-  font: 500 clamp(36px, 4vw, 42px)/1.1 var(--serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(26px, 5cqi, 34px)/1.32 var(--sans);
+  letter-spacing: -0.035em;
 }
 
 .course {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.course p {
-  margin-top: 4px;
-}
-
-.course > div {
-  flex: 1;
   min-width: 0;
 }
 
-.mobileArt {
-  max-width: 27%;
-  height: auto;
+.course p {
+  margin-top: 6px;
+  font: 500 15px/1.4 var(--sans);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 20px;
 }
 
 .header p,
@@ -78,7 +88,7 @@
 
 .back {
   color: var(--ink-soft);
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
 .back,
@@ -93,9 +103,29 @@
   text-underline-offset: 3px;
 }
 
+.primary,
+.secondary {
+  border-radius: 14px;
+  min-height: 48px;
+  font-size: 16px;
+}
+
 .primary {
   background: var(--accent);
+  box-shadow: inset 0 -3px color-mix(in srgb, var(--ink) 20%, transparent);
   color: var(--accent-fg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .primary,
+  .secondary {
+    transition: transform 140ms var(--ease);
+  }
+
+  .primary:active:enabled,
+  .secondary:active:enabled {
+    transform: scale(0.98);
+  }
 }
 
 .primary:enabled:hover {
@@ -134,25 +164,27 @@
 }
 
 .practice {
-  --inset: clamp(18px, 4cqi, 32px);
-  border-radius: var(--radius-2xl);
+  --inset: clamp(14px, 3cqi, 24px);
+  border-radius: 20px;
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
-  padding: 6px var(--inset);
+  padding: 4px var(--inset);
 }
 
 .overview {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 18px;
-  padding-block: calc(var(--inset) - 2px) 20px;
+  gap: 12px;
+  padding-block: var(--inset) 12px;
   border-bottom: 1px solid var(--line);
 }
 
 .overview h2,
 .title h2 {
-  font: 500 clamp(28px, 4cqi, 32px)/1.15 var(--serif);
-  letter-spacing: -0.015em;
+  font: 600 clamp(20px, 3.4cqi, 24px)/1.15 var(--sans);
+  letter-spacing: -0.025em;
 }
 
 .overview h2 span {
@@ -161,27 +193,44 @@
 }
 
 .overview p {
-  margin-top: 8px;
+  margin-top: 6px;
+  font-size: 15px;
   max-width: 51ch;
+}
+
+.overview:has(.illustration) h2,
+.counts + p {
+  padding-right: 68px;
 }
 
 .overview .caption {
   font-size: 14px;
-  margin-top: 12px;
+  line-height: 1.35;
+  margin-top: 10px;
 }
 
 .overview .recall {
-  margin-top: 16px;
-  padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--accent-line);
-  font: 500 15px/1.45 var(--sans);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font: 500 14px/1.4 var(--sans);
   color: var(--ink);
 }
 
+.recall svg {
+  flex-shrink: 0;
+  color: var(--color-speaker-2);
+}
+
 .illustration {
-  display: none;
-  width: 100%;
+  display: block;
+  position: absolute;
+  top: 12px;
+  right: -6px;
+  width: 72px;
   height: auto;
+  pointer-events: none;
 }
 
 .actions,
@@ -194,7 +243,13 @@
 }
 
 .overview .actions {
-  margin-top: 18px;
+  margin-top: 14px;
+}
+
+.overview .actions button {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+  gap: 6px;
 }
 
 .custom > summary,
@@ -278,8 +333,8 @@
   grid-area: 1 / 1;
   width: 18px;
   height: 18px;
-  border: 1.5px solid var(--ink-soft);
-  border-radius: var(--radius-sm);
+  border: 1.5px solid color-mix(in srgb, var(--ink-soft), var(--color-surface) 22%);
+  border-radius: 6px;
 }
 
 .mode input[type='radio']::before {
@@ -347,7 +402,19 @@
 }
 
 .dictionary {
-  margin-block: 32px 24px;
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.dictionary .scopeNotice {
+  padding: 0 2px 8px;
+  font-size: 14px;
+}
+
+.selectionHelp {
+  margin: 0 2px 8px;
+  font-size: 14px;
+  color: var(--color-text-secondary);
 }
 
 .title {
@@ -355,7 +422,7 @@
   align-items: baseline;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .title span,
@@ -368,7 +435,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .search,
@@ -404,11 +471,20 @@
   color: var(--ink);
   background: var(--color-surface);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xl);
+  border-radius: 14px;
   font: 400 16px/1.4 var(--sans);
 }
 
+.tools select,
+.search input {
+  min-height: 46px;
+  border: none;
+  box-shadow: var(--shadow-sm);
+  font-weight: 500;
+}
+
 .tools select {
+  height: max(46px, 2.875em);
   appearance: none;
   padding-right: 32px;
   cursor: pointer;
@@ -451,38 +527,50 @@
 
 .words {
   list-style: none;
-  border-top: 1px solid var(--line);
+  background: var(--color-surface);
+  border-radius: 18px;
+  padding: 0 14px 0 2px;
+  box-shadow: var(--shadow-sm);
 }
 
 .row {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   align-items: start;
-  border-bottom: 1px solid var(--line);
+}
+
+.row + .row .word {
+  border-top: 1px solid var(--line);
 }
 
 .check {
   justify-content: center;
-  margin-top: 15px;
+  margin-top: 10px;
+}
+
+.check input::before {
+  width: 21px;
+  height: 21px;
 }
 
 .word > summary {
-  min-height: 74px;
-  padding: 12px 2px;
+  min-height: 60px;
+  padding: 7px 2px;
   font-weight: 400;
 }
 
 .entry {
   flex: 1;
   display: grid;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  font-size: 16px;
+  font: 400 15px/1.3 var(--sans);
   color: var(--ink-soft);
 }
 
 .entry strong {
-  font: 500 23px/1.15 var(--serif);
+  font: 600 18px/1.25 var(--sans);
+  letter-spacing: -0.015em;
   color: var(--ink);
 }
 
@@ -498,7 +586,8 @@
   font-weight: 600;
 }
 
-.wordState[data-state='learning'] {
+.wordState[data-state='strong'] {
+  color: color-mix(in srgb, var(--color-speaker-2) 64%, var(--ink));
   font-weight: 500;
 }
 
@@ -575,11 +664,6 @@
 }
 
 @container (max-width: 420px) {
-  .overview .actions button {
-    flex: 1 1 auto;
-    padding-inline: 8px;
-    gap: 6px;
-  }
   .tools select {
     padding-left: 10px;
     max-width: 124px;
@@ -604,14 +688,13 @@
 }
 
 @container (min-width: 540px) {
-  .modes,
   .entry {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
     gap: 8px 16px;
   }
   .wordState {
-    width: 164px;
+    width: 128px;
   }
   .details {
     padding-right: 24px;
@@ -622,15 +705,66 @@
   }
 }
 
-@container (min-width: 640px) {
-  .mobileArt {
-    display: none;
+@container (min-width: 530px) and (max-width: 865px) {
+  .modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
   }
-  .overview {
-    grid-template-columns: minmax(0, 1fr) min(27%, 210px);
+  .overview:has(.illustration) {
+    grid-template-columns: minmax(0, 1fr) 22%;
+  }
+  .overview:has(.illustration) h2,
+  .counts + p {
+    padding-right: 0;
   }
   .illustration {
-    display: block;
-    justify-self: end;
+    position: static;
+    width: 100%;
+  }
+}
+
+@container (min-width: 866px) {
+  .workspace {
+    grid-template-columns: minmax(332px, 34%) minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .header {
+    margin-bottom: 24px;
+  }
+
+  .overview:has(.illustration) h2,
+  .counts + p {
+    padding-right: 0;
+  }
+
+  .illustration {
+    position: static;
+    grid-row: 1;
+    justify-self: center;
+    width: 140px;
+  }
+
+  .overview .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .overview {
+    padding-bottom: 20px;
+  }
+
+  .overview .recall {
+    margin-top: 16px;
+  }
+
+  .custom > summary {
+    min-height: 54px;
+  }
+
+  .title {
+    min-height: 40px;
   }
 }

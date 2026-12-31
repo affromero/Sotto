@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown, Info } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -11,6 +11,7 @@ interface StartNextClassProps {
   courseId: string;
   profileId: string;
   activeClassId: string | null;
+  lesson?: ReactNode;
   children?: ReactNode;
 }
 
@@ -62,6 +63,7 @@ function CourseClassPreparation({
   courseId,
   profileId,
   activeClassId,
+  lesson,
   children,
 }: StartNextClassProps) {
   const router = useRouter();
@@ -525,13 +527,18 @@ function CourseClassPreparation({
   if (phase === 'requirements') {
     return (
       <div className={styles.root}>
-        <p className={styles.done} role="status">
-          Sequential lessons for this level are complete. Review its objectives and readiness before
-          advancing.
-        </p>
-        <Link href={`/learn/map?course=${encodeURIComponent(courseId)}`} className={styles.button}>
-          View level requirements
-        </Link>
+        <div className={styles.preparation}>
+          <p className={styles.done} role="status">
+            Sequential lessons for this level are complete. Review its objectives and readiness
+            before advancing.
+          </p>
+          <Link
+            href={`/learn/map?course=${encodeURIComponent(courseId)}`}
+            className={styles.button}
+          >
+            View level requirements
+          </Link>
+        </div>
         {children}
       </div>
     );
@@ -607,82 +614,97 @@ function CourseClassPreparation({
 
   return (
     <div className={styles.root}>
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
-      {activityView}
-      {recoveryView}
-      {generation?.subscriptionResetAt && (
-        <p className={styles.preparationStatus}>
-          Subscription window resets{' '}
-          <time dateTime={generation.subscriptionResetAt}>
-            {new Date(generation.subscriptionResetAt).toLocaleString()}
-          </time>
-          .
-        </p>
-      )}
-      <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.button}
-          disabled={!canStart}
-          onClick={() => void handleContinue()}
-          aria-label={
-            generation?.canResume
-              ? undefined
-              : activeClassId
-                ? 'Resume active class'
-                : 'Take a class at this level'
-          }
-        >
-          {buttonLabel}
-          <ArrowRight size={18} aria-hidden="true" />
-        </button>
-        {generation?.canResume && (
-          <button
-            type="button"
-            className={styles.statusButton}
-            disabled={!canStart}
-            onClick={() => void handleContinue(true)}
-          >
-            Start over
-          </button>
-        )}
-        <div
-          className={styles.statusLine}
-          data-idle={(canStart && (!generation || generation.status === 'IDLE')) || undefined}
-        >
-          <p className={styles.preparationStatus} role="status">
-            {statusUnavailable
-              ? 'Could not read class preparation status.'
-              : generation
-                ? generation.status === 'IDLE'
-                  ? 'No class is being prepared.'
-                  : generation.operationStatus === 'QUEUED' && generation.availableAt
-                    ? `Scheduled for ${new Date(generation.availableAt).toLocaleString(undefined, {
-                        timeZone: generation.timeZone,
-                      })}.`
-                    : isClassReadyToOpen(generation)
-                      ? 'Your class is ready.'
-                      : generation.detail
-                : statusChecked
-                  ? 'No class is being prepared.'
-                  : 'Checking class preparation status...'}
+      <div className={styles.preparation}>
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
           </p>
-          {(statusUnavailable || (generation && generation.status !== 'IDLE')) && (
+        )}
+        {activityView}
+        {recoveryView}
+        {generation?.subscriptionResetAt && (
+          <p className={styles.preparationStatus}>
+            Subscription window resets{' '}
+            <time dateTime={generation.subscriptionResetAt}>
+              {new Date(generation.subscriptionResetAt).toLocaleString()}
+            </time>
+            .
+          </p>
+        )}
+        <div className={styles.cover}>
+          {lesson}
+          <div className={styles.actions}>
             <button
               type="button"
-              className={styles.statusButton}
+              className={styles.button}
+              disabled={!canStart}
+              onClick={() => void handleContinue()}
               aria-label={
-                statusUnavailable ? 'Retry preparation status' : 'View preparation details'
+                generation?.canResume
+                  ? undefined
+                  : activeClassId
+                    ? 'Resume active class'
+                    : 'Take a class at this level'
               }
-              onClick={() => startPolling(true, true, false)}
             >
-              {statusUnavailable ? 'Retry' : 'Details'}
+              {buttonLabel}
+              <ArrowRight size={18} aria-hidden="true" />
             </button>
-          )}
+            {generation?.canResume && (
+              <button
+                type="button"
+                className={styles.statusButton}
+                disabled={!canStart}
+                onClick={() => void handleContinue(true)}
+              >
+                Start over
+              </button>
+            )}
+            <div
+              className={styles.statusLine}
+              data-idle={(canStart && (!generation || generation.status === 'IDLE')) || undefined}
+              data-ready={isClassReadyToOpen(generation) || undefined}
+            >
+              <p className={styles.preparationStatus} role="status">
+                {statusUnavailable
+                  ? 'Could not read class preparation status.'
+                  : generation
+                    ? generation.status === 'IDLE'
+                      ? 'No class is being prepared.'
+                      : generation.operationStatus === 'QUEUED' && generation.availableAt
+                        ? `Scheduled for ${new Date(generation.availableAt).toLocaleString(
+                            undefined,
+                            {
+                              timeZone: generation.timeZone,
+                            }
+                          )}.`
+                        : isClassReadyToOpen(generation)
+                          ? 'Your class is ready.'
+                          : generation.detail
+                    : statusChecked
+                      ? 'No class is being prepared.'
+                      : 'Checking class preparation status...'}
+              </p>
+              {(statusUnavailable || (generation && generation.status !== 'IDLE')) && (
+                <button
+                  type="button"
+                  className={styles.statusButton}
+                  aria-label={
+                    statusUnavailable ? 'Retry preparation status' : 'View preparation details'
+                  }
+                  onClick={() => startPolling(true, true, false)}
+                >
+                  {statusUnavailable ? (
+                    'Retry'
+                  ) : isClassReadyToOpen(generation) ? (
+                    <Info size={21} aria-hidden="true" />
+                  ) : (
+                    'Details'
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
       {children}

@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Volume2 } from 'lucide-react';
 import { vocabularyAudioResponseSchema } from '@sotto/shared';
 import styles from './LocalPronunciation.module.css';
 
-type Subject = { endpoint: string; profileId?: string };
+type Subject = { endpoint: string; profileId?: string; forWord?: string };
 const labels = {
   idle: 'Hear pronunciation',
   preparing: 'Preparing…',
@@ -140,11 +141,15 @@ function PronunciationPlayer(subject: Subject) {
       <audio ref={audio} hidden />
       <button
         type="button"
+        aria-label={subject.forWord ? `${labels[status]} · ${subject.forWord}` : undefined}
+        title={subject.forWord ? labels[status] : undefined}
+        className={subject.forWord ? styles.replay : undefined}
         aria-disabled={status === 'preparing'}
         onClick={() => void play()}
         aria-busy={status === 'preparing'}
       >
-        {labels[status]}
+        <Volume2 size={18} aria-hidden="true" />
+        {!subject.forWord && labels[status]}
       </button>
       {error && <small role="alert">{error}</small>}
     </div>

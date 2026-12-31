@@ -37,6 +37,9 @@ old invitation commands and proofs retain their original session recovery.
 - Study retries preserve the original admission and answer requests. Flush
   typed drafts before leaving. Word-recall and listening cards must not reveal
   their answer through labels, audio URLs, or surrounding content.
+- The course shortcut in `learn/vocabulary/study/QuickReview` and the dictionary
+  use `useStudyAdmission`. Verify the selected profile, course, mode, focus and
+  request ID before showing a session or navigating to its saved URL.
 
 - `LessonAudioPlayer` uses the owned episode detail endpoint for native seeking,
   visible speaker avatars and transcript turns, existing turn replay and ordered
