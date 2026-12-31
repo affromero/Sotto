@@ -118,8 +118,16 @@ def study(mode: str, answered: int, *, saved: bool = False) -> dict[str, object]
 
 
 def responses() -> dict[str, object]:
+    active = course(COURSE_ID, "de", "A2", "Everyday German")
+    active["activeClassId"] = identifier(77)
+    active["classes"] = [
+        dict(
+            id=identifier(77), order=1, status="AVAILABLE", attempt=1,
+            lesson=dict(title="At the train station", level="A2"),
+        )
+    ]
     courses = [
-        course(COURSE_ID, "de", "A2", "Everyday German"),
+        active,
         course("travel-spanish", "es", "A1", "Spanish for travel"),
         course(BLANK_ID, "de", "A2", "German travel notes"),
     ]
@@ -135,9 +143,9 @@ def responses() -> dict[str, object]:
         "activity": dict(
             timeZone="UTC", todayIso="2026-06-12", currentStreak=3,
             longestStreak=5, days={
-                "2026-06-10": {"vocabulary": 2},
-                "2026-06-11": {"vocabulary": 4},
-                "2026-06-12": {"vocabulary": 3},
+                "2026-06-10": {"vocab": 2},
+                "2026-06-11": {"class": 1},
+                "2026-06-12": {"vocab": 3},
             },
         ),
         "overview": dict(

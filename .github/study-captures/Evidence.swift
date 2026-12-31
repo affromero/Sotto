@@ -85,6 +85,16 @@ private func evidenceCourse(_ viewport: Viewport, _ style: UIUserInterfaceStyle,
     XCTAssertNil(model.errorMessage)
     XCTAssertEqual(model.practiceOverview?.totalVocab, 6)
     attach(host.window, name: prefix + "02-course")
+    if let scroll = verticalScrollView(in: host.content.view) {
+        let top = -scroll.adjustedContentInset.top
+        let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+        let offset = min(top + 360, bottom)
+        if offset > top + 44 {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            for _ in 0..<6 { await settle() }
+            attach(host.window, name: prefix + "17-activity")
+        }
+    }
 }
 
 private func evidencePicker(_ viewport: Viewport, _ style: UIUserInterfaceStyle,

@@ -73,8 +73,8 @@ jobs:
           for device in "$SOTTO_IPHONE_SIMULATOR" "$SOTTO_IPAD_SIMULATOR"; do
             name=iphone
             if [ "$device" = "$SOTTO_IPAD_SIMULATOR" ]; then name=ipad; fi
-            capture before 0722e2937b751757d7c5477b4d0b472a14f3f0b3 "$device" "$name"
-            capture after 588d568a14fc2d3732485cff5a5afba152a762d3 "$device" "$name"
+            capture before 588d568a14fc2d3732485cff5a5afba152a762d3 "$device" "$name"
+            capture after 8595dade4c9c66bf6e18bf706d7d30c54904a460 "$device" "$name"
           done
       - name: Save the test attachments
         if: success() || failure()
