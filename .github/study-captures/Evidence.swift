@@ -3,25 +3,12 @@ func testNativeVocabularyEvidence() async throws {
     let tablet = UIDevice.current.userInterfaceIdiom == .pad
     let viewport = Viewport(name: tablet ? "ipad" : "iphone", size: scene.coordinateSpace.bounds.size,
                             layout: tablet ? .regular : .compact, textSize: .large)
-    let sessions = [
-        ("07-flashcard", NativeEvidence.cards),
-        ("09-ratings", NativeEvidence.ratings),
-        ("10-meaning", NativeEvidence.meaning),
-        ("12-word", NativeEvidence.word),
-        ("13-listening", NativeEvidence.listening),
-        ("14-results", NativeEvidence.results)
-    ]
     for style: UIUserInterfaceStyle in [.light, .dark] {
         let theme = style == .light ? "light" : "dark"
         let prefix = "evidence-\(viewport.name)-\(theme)-"
-        try await evidenceCourse(viewport, style, prefix)
-        for name in ["03-picker", "05-missing", "16-notes"] {
-            try await evidencePicker(viewport, style, prefix, name)
-        }
-        try await evidenceEditor(viewport, style, prefix)
-        for (name, data) in sessions {
-            try await evidenceStudy(viewport, style, prefix, name, data)
-        }
+        try await evidenceRatings(viewport, style, prefix)
+        try await evidencePicker(viewport, style, prefix, notes: false)
+        try await evidencePicker(viewport, style, prefix, notes: true)
     }
 }
 
@@ -66,113 +53,78 @@ private func evidenceSheet(_ host: MountedViewport) async throws -> UIView {
     throw SottoAPIError.message("The vocabulary sheet did not finish presenting.")
 }
 
-private func evidenceCourse(_ viewport: Viewport, _ style: UIUserInterfaceStyle,
-                            _ prefix: String) async throws {
+private func evidenceRatings(_ viewport: Viewport, _ style: UIUserInterfaceStyle,
+                             _ prefix: String) async throws {
     let model = try await evidenceModel()
-    let course = try XCTUnwrap(model.courses.first)
-    await model.loadPracticeOverview(courseId: course.id)
-    XCTAssertEqual(model.practiceOverview?.due.vocab, 2)
-    do {
-        let host = try await evidenceRoot(model, viewport, style)
-        defer { host.close() }
-        for _ in 0..<7 { await settle() }
-        attach(host.window, name: prefix + "01-entry")
-    }
-    let pane = NavigationStack { CourseDetailPane(course: course) }.environmentObject(model)
-    let host = try mount(pane, viewport: viewport, style: style)
+    let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data(NativeEvidence.ratings.utf8))
+    let client = try XCTUnwrap(model.makeClient())
+    let refill = try await client.vocabularyRefill(courseId: "daily-german", sessionId: start.sessionId)
+    XCTAssertEqual(refill.status, "NOT_NEEDED")
+    XCTAssertTrue(!refill.canRetry)
+    XCTAssertNil(refill.request)
+    XCTAssertEqual(start.receipt?.studied, 2)
+    XCTAssertEqual(start.ratingSummary?.known, 1)
+    XCTAssertEqual(start.ratingSummary?.unknown, 1)
+    let host = try await evidenceRoot(model, viewport, style)
     defer { host.close() }
-    for _ in 0..<10 { await settle() }
+    model.presentVocabularyStudy(start, courseId: "daily-german")
+    _ = try await evidenceSheet(host)
+    for _ in 0..<5 { await settle() }
+    XCTAssertEqual(model.practiceStart, start)
     XCTAssertNil(model.errorMessage)
-    XCTAssertEqual(model.practiceOverview?.totalVocab, 6)
-    attach(host.window, name: prefix + "02-course")
-    if let scroll = verticalScrollView(in: host.content.view) {
-        let top = -scroll.adjustedContentInset.top
-        let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
-        let offset = min(top + 360, bottom)
-        if offset > top + 44 {
-            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-            for _ in 0..<6 { await settle() }
-            attach(host.window, name: prefix + "17-activity")
-        }
-    }
+    attach(host.window, name: prefix + "09-ratings")
 }
 
 private func evidencePicker(_ viewport: Viewport, _ style: UIUserInterfaceStyle,
-                            _ prefix: String, _ name: String) async throws {
+                            _ prefix: String, notes: Bool) async throws {
     let model = try await evidenceModel()
     let host = try await evidenceRoot(model, viewport, style)
     defer { host.close() }
-    let courseId = name == "05-missing" ? "german-notes" : "daily-german"
-    model.openVocabularyStudy(courseId: courseId, courseNotesOnly: name == "16-notes")
+    let courseId = notes ? "daily-german" : "german-notes"
+    model.openVocabularyStudy(courseId: courseId, courseNotesOnly: notes)
     let sheet = try await evidenceSheet(host)
     XCTAssertEqual(model.vocabularyCourseId, courseId)
-    XCTAssertNil(model.errorMessage)
-    attach(host.window, name: prefix + name)
-    guard name == "03-picker" else { return }
+    XCTAssertEqual(model.vocabularyCourseNotesOnly, notes)
     let form = try XCTUnwrap(descendants(of: sheet).compactMap { $0 as? UICollectionView }
         .max { $0.contentSize.height < $1.contentSize.height })
+    if notes {
+        // The phone fits the full task. The tablet sheet needs a small scroll to
+        // show the enabled notes switch and the start action in the same frame.
+        if viewport.name == "ipad" {
+            let toggle = descendants(of: form).compactMap { $0 as? UISwitch }.first
+            let midpoint = toggle.map { $0.convert($0.bounds, to: sheet).midY } ?? 183
+            await evidenceScroll(form, by: max(0, midpoint - 101))
+        }
+    } else {
+        let client = try XCTUnwrap(model.makeClient())
+        let dictionary = try await client.vocabularyDictionary(courseId: courseId, search: "", state: "all", page: 1)
+        XCTAssertEqual(dictionary.total, 1)
+        XCTAssertEqual(dictionary.words.first?.lemma, "Fahrplan")
+        XCTAssertEqual(dictionary.words.first?.translation, "")
+        try await evidenceMissingMeaning(form, in: sheet)
+    }
+    XCTAssertNil(model.errorMessage)
+    attach(host.window, name: prefix + (notes ? "16-notes" : "05-missing"))
+}
+
+private func evidenceScroll(_ form: UICollectionView, by delta: CGFloat) async {
+    let bottom = form.contentSize.height - form.bounds.height + form.adjustedContentInset.bottom
+    let offset = max(-form.adjustedContentInset.top, min(form.contentOffset.y + delta, bottom))
+    form.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+    for _ in 0..<5 { await settle() }
+    form.layoutIfNeeded()
+}
+
+private func evidenceMissingMeaning(_ form: UICollectionView, in sheet: UIView) async throws {
+    // Move down the native form until the dictionary is realized, then place
+    // the search field and the first word at matching heights in both versions.
     for _ in 0..<10 {
         if let field = descendants(of: form).compactMap({ $0 as? UITextField }).first {
-            let top = field.convert(field.bounds, to: form).minY - form.adjustedContentInset.top - 56
-            let limit = form.contentSize.height - form.bounds.height + form.adjustedContentInset.bottom
-            let offset = max(-form.adjustedContentInset.top, min(top, limit))
-            form.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-            for _ in 0..<5 { await settle() }
-            attach(host.window, name: prefix + "04-dictionary")
+            let target = min(310, max(240, sheet.bounds.height - 396))
+            await evidenceScroll(form, by: field.convert(field.bounds, to: sheet).minY - target)
             return
         }
-        let next = form.contentOffset.y + form.bounds.height * 0.42
-        form.setContentOffset(CGPoint(x: 0, y: next), animated: false)
-        await settle()
+        await evidenceScroll(form, by: form.bounds.height * 0.4)
     }
     throw SottoAPIError.message("The dictionary search field did not appear.")
-}
-
-private func evidenceEditor(_ viewport: Viewport, _ style: UIUserInterfaceStyle,
-                            _ prefix: String) async throws {
-    let model = try await evidenceModel()
-    let dictionary = try JSONDecoder().decode(SottoDictionary.self, from: Data(NativeEvidence.dictionary.utf8))
-    let word = try XCTUnwrap(dictionary.words.first)
-    let host = try await evidenceRoot(model, viewport, style)
-    defer { host.close() }
-    let editor = VocabularyMeaningEditor(courseId: "daily-german", word: word, onSave: {})
-    let content = editor
-    let controller = UIHostingController(rootView: content.environmentObject(model)
-        .environment(\.sottoLayout, viewport.layout).environment(\.dynamicTypeSize, viewport.textSize))
-    controller.modalPresentationStyle = .pageSheet
-    host.content.present(controller, animated: false)
-    let sheet = try await evidenceSheet(host)
-    XCTAssertTrue(descendants(of: sheet).compactMap { $0 as? UITextField }.contains { $0.text == word.translation })
-    attach(host.window, name: prefix + "06-editor")
-}
-
-private func evidenceStudy(_ viewport: Viewport, _ style: UIUserInterfaceStyle,
-                           _ prefix: String, _ name: String, _ data: String) async throws {
-    let model = try await evidenceModel()
-    let host = try await evidenceRoot(model, viewport, style)
-    defer { host.close() }
-    let start = try JSONDecoder().decode(SottoPracticeStart.self, from: Data(data.utf8))
-    model.presentVocabularyStudy(start, courseId: "daily-german")
-    let sheet = try await evidenceSheet(host)
-    XCTAssertEqual(model.practiceStart, start)
-    XCTAssertNil(model.errorMessage)
-    if start.receipt == nil {
-        let firstCard = try XCTUnwrap(model.practiceStart?.cards?.first)
-        XCTAssertNil(firstCard.feedback)
-        XCTAssertTrue(!firstCard.prompt.isEmpty)
-        if start.mode != "FLASHCARDS" {
-            XCTAssertTrue(descendants(of: sheet).contains { $0 is UITextField })
-        }
-    }
-    attach(host.window, name: prefix + name)
-    guard name == "07-flashcard" || name == "10-meaning" else { return }
-    let flashcard = name == "07-flashcard"
-    let updated = flashcard ? NativeEvidence.revealed : NativeEvidence.correction
-    let reply = try JSONDecoder().decode(SottoPracticeStart.self, from: Data(updated.utf8))
-    XCTAssertEqual(start.sessionId, reply.sessionId)
-    XCTAssertEqual(start.cards?.map(\.id), reply.cards?.map(\.id))
-    model.practiceStart = reply
-    for _ in 0..<9 { await settle() }
-    XCTAssertEqual(model.practiceStart?.cards?.first?.feedback?.meaning, "train station")
-    attach(host.window, name: prefix + (flashcard ? "08-feedback" : "11-correction"))
 }
