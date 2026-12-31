@@ -51,6 +51,39 @@ afterEach(() => {
 });
 
 describe('PracticePanel recent sessions', () => {
+  it('keeps skills available and restores reviews and history after a failed course read', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, 503));
+    render(<PracticePanel courseId="de" courseName="German" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('saved sessions');
+    expect(screen.getByRole('button', { name: 'Practice Grammar' })).toBeEnabled();
+    expect(screen.queryByRole('link', { name: 'History for German' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'History for German' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Practice Grammar, 1 to review' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps history available while switching between course and notes practice', async () => {
+    render(<PracticePanel courseId="de" courseName="German" />);
+    const history = await screen.findByRole('link', { name: 'History for German' });
+    expect(
+      screen.getByRole('button', { name: 'Practice Full catch-up, 4 to review' })
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Course notes only' }));
+    expect(screen.getByRole('status')).toHaveTextContent('saved notes and uploaded materials');
+    expect(screen.getByRole('button', { name: 'Practice Full catch-up' })).toBeEnabled();
+    expect(screen.queryByText('Plan a short practice')).not.toBeInTheDocument();
+    expect(history).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Course review' }));
+    expect(
+      screen.getByRole('button', { name: 'Practice Full catch-up, 4 to review' })
+    ).toBeEnabled();
+    expect(screen.getByText('Plan a short practice')).toBeVisible();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('returns to the menu when a linked session disappears during navigation', async () => {
     const result = Promise.withResolvers<Response>();
     fetchMock.mockImplementation((path: string) =>
@@ -68,7 +101,7 @@ describe('PracticePanel recent sessions', () => {
     expect(screen.getByRole('button', { name: 'Course review' })).toBeEnabled();
   });
 
-  it('distinguishes saved vocabulary formats and same-time sessions', async () => {
+  it('links dictionary sessions by course and session while reopening generated exercises in place', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({
         ...OVERVIEW,
@@ -97,16 +130,33 @@ describe('PracticePanel recent sessions', () => {
             score: null,
             startedAt: '2026-11-06T13:00:00.000Z',
           },
+          {
+            id: 'd',
+            kind: 'VOCAB',
+            vocabularyFormat: 'MEANING_RECALL',
+            status: 'COMPLETED',
+            score: 1,
+          },
         ],
       })
     );
     render(<PracticePanel courseId="course-1" courseName="German" />);
     expect(await screen.findAllByText('Vocabulary · Flashcards')).toHaveLength(2);
     expect(screen.getByText('Vocabulary · Exercises')).toBeInTheDocument();
-    const first = screen.getByRole('button', { name: /Resume Vocabulary · Flashcards.*1 of 2/ });
-    const second = screen.getByRole('button', { name: /Resume Vocabulary · Flashcards.*2 of 2/ });
-    expect(first).toBeInTheDocument();
-    expect(second).toBeInTheDocument();
+    const first = screen.getByRole('link', { name: /Resume Vocabulary · Flashcards.*1 of 2/ });
+    const second = screen.getByRole('link', { name: /Resume Vocabulary · Flashcards.*2 of 2/ });
+    expect(first).toHaveAttribute('href', '/learn/vocabulary?course=course-1&session=a');
+    expect(second).toHaveAttribute('href', '/learn/vocabulary?course=course-1&session=b');
+    expect(
+      screen.getByRole('link', { name: /View results for Vocabulary · Remember the meaning/ })
+    ).toHaveAttribute('href', '/learn/vocabulary?course=course-1&session=d');
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...savedExercises('c'), kind: 'VOCAB' }));
+    fireEvent.click(screen.getByRole('button', { name: /Resume Vocabulary · Exercises/ }));
+    expect(await screen.findByText('Choose a greeting for Mia.')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/practice/c',
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
   });
   it('shows qualified objective reviews once in full catch-up and in each applicable channel', async () => {
     fetchMock.mockResolvedValue(
@@ -122,12 +172,20 @@ describe('PracticePanel recent sessions', () => {
     );
     render(<PracticePanel courseId="course-1" courseName="German" />);
     expect(
-      await screen.findByRole('button', { name: 'Practice Full catch-up, 6 due' })
+      await screen.findByRole('button', { name: 'Practice Full catch-up, 6 to review' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Practice Grammar, 2 due' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Practice Reading, 2 due' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Practice Writing, 1 due' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Practice Vocabulary, 3 due' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Practice Grammar, 2 to review' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Practice Reading, 2 to review' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Practice Writing, 1 to review' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Practice Vocabulary' })).not.toHaveTextContent(
+      'to review'
+    );
   });
   it('opens the course dictionary for vocabulary practice without generating a quiz', async () => {
     render(<PracticePanel courseId="course-1" courseName="German" />);
@@ -206,6 +264,7 @@ describe('PracticePanel suggestions', () => {
     );
     fireEvent.click(screen.getByText('Plan a short practice'));
     expect(await screen.findByRole('button', { name: 'Start writing' })).toBeVisible();
+    expect(screen.getByText('3 suggested reviews')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '1 activity' }));
     expect(screen.queryByRole('button', { name: 'Start writing' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Read a familiar passage aloud'));
@@ -249,7 +308,7 @@ describe('PracticePanel suggestions', () => {
       })
     );
     fireEvent.click(plan);
-    expect(await screen.findByText('1 due for review')).toBeVisible();
+    expect(await screen.findByText('1 suggested review')).toBeVisible();
     expect(screen.queryByText('Read a familiar passage aloud')).not.toBeInTheDocument();
   });
 });
@@ -348,6 +407,8 @@ describe('PracticePanel durable generation', () => {
     expect(await screen.findByText('Preparing')).toBeInTheDocument();
     expect(screen.getByText('Generation failed')).toBeInTheDocument();
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^View status for Reading/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^View status for Full catch-up/ })).toBeEnabled();
     fetchMock.mockResolvedValueOnce(jsonResponse(queued));
     fireEvent.click(
       screen.getByRole('button', { name: 'Resume Grammar, Started earlier practice' })
@@ -406,7 +467,7 @@ describe('PracticePanel durable generation', () => {
       'aria-pressed',
       'true'
     );
-    expect(screen.queryByText(/due$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/to review$/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Practice Vocabulary' }));
     expect(navigation.push).toHaveBeenCalledWith('/learn/vocabulary?course=course-1&scope=notes');

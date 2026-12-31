@@ -24,9 +24,11 @@ const LABELS: Record<string, string> = {
 export function VocabularyImports({
   materials,
   onChanged,
+  profileId,
 }: {
   materials: VocabularyImport[];
   onChanged: () => void;
+  profileId?: string;
 }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -37,7 +39,10 @@ export function VocabularyImports({
     try {
       const response = await fetch(`/api/v1/materials/${material.id}/vocabulary-index`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(profileId && { 'x-sotto-expected-profile-id': profileId }),
+        },
         body: JSON.stringify({ retry: ['FAILED', 'UNRESOLVED'].includes(material.status) }),
       });
       const body = (await response.json()) as { error?: string };
@@ -53,12 +58,8 @@ export function VocabularyImports({
     <section className={styles.root} aria-label="Material vocabulary imports">
       <div className={styles.heading}>
         <h2>Words from your materials</h2>
-        <span>One dictionary, every source.</span>
       </div>
-      <p>
-        Each source section is indexed and checked for missing entries. Importing a word adds it to
-        your dictionary without assuming you know it.
-      </p>
+      <p>We check each section for missing entries. Imported words start as unseen.</p>
       <ul>
         {materials.map((material) => (
           <li key={material.id}>

@@ -62,7 +62,7 @@ function statusClass(status: ClassStatus): string {
   return styles.statusActive;
 }
 
-function classTitle(cls: CourseClassHistoryItem): string {
+export function classTitle(cls: CourseClassHistoryItem): string {
   return cls.sourceTitle?.trim() || cls.lesson.title;
 }
 

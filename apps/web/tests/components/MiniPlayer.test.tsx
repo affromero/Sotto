@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MiniPlayer } from '@/components/player/MiniPlayer';
 import * as AudioPlayerProvider from '@/components/providers/AudioPlayerProvider';
@@ -138,6 +138,26 @@ describe('MiniPlayer', () => {
     expect(onExpand).toHaveBeenCalled();
   });
 
+  it('keeps the artwork and episode title keyboard accessible before playback controls', async () => {
+    const user = userEvent.setup();
+    const onExpand = vi.fn();
+    vi.mocked(AudioPlayerProvider.usePlayer).mockReturnValue(mockPlayer);
+    render(<MiniPlayer episodeTitle="Ordering lunch" onExpand={onExpand} onClose={vi.fn()} />);
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Expand player' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: /Ordering lunch/ })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onExpand).toHaveBeenCalled();
+    await user.tab();
+    expect(screen.getByRole('slider', { name: 'Seek' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Pause' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Close player' })).toHaveFocus();
+  });
+
   it('renders close button when onClose is provided', () => {
     const onClose = vi.fn();
     vi.mocked(AudioPlayerProvider.usePlayer).mockReturnValue(mockPlayer);
@@ -160,26 +180,31 @@ describe('MiniPlayer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('displays progress line with correct width', () => {
+  it('exposes elapsed and total time and seeks to a selected position in seconds', () => {
     vi.mocked(AudioPlayerProvider.usePlayer).mockReturnValue({
       ...mockPlayer,
       currentTime: 90,
       duration: 180,
     });
-    const { container } = render(<MiniPlayer />);
-    const seekFill = container.querySelector('[class*="seekFill"]');
-    expect(seekFill).toHaveStyle({ width: '50%' });
+    render(<MiniPlayer />);
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    expect(seek).toHaveValue('90');
+    expect(seek).toHaveAttribute('aria-valuetext', '1:30 of 3:00');
+    expect(seek).toHaveAttribute('max', '180');
+    fireEvent.change(seek, { target: { value: '42.5' } });
+    expect(mockPlayer.seek).toHaveBeenCalledWith(42.5);
   });
 
-  it('shows zero progress when duration is zero', () => {
+  it.each([0, Infinity])('disables seeking while duration is unavailable (%s)', (duration) => {
     vi.mocked(AudioPlayerProvider.usePlayer).mockReturnValue({
       ...mockPlayer,
       currentTime: 0,
-      duration: 0,
+      duration,
     });
-    const { container } = render(<MiniPlayer />);
-    const seekFill = container.querySelector('[class*="seekFill"]');
-    expect(seekFill).toHaveStyle({ width: '0%' });
+    render(<MiniPlayer />);
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    expect(seek).toBeDisabled();
+    expect(seek).toHaveAttribute('aria-valuetext', '0:00 of 0:00');
   });
 
   it('capitalizes first letter of lowercase title when paused', () => {

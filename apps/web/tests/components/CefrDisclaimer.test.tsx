@@ -11,6 +11,8 @@ describe('CefrDisclaimer', () => {
 
   it('keeps the not-a-certificate message in the compact variant', () => {
     render(<CefrDisclaimer variant="compact" />);
-    expect(screen.getByText(/not an official CEFR certificate/i)).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/tracks your progress/i);
+    expect(screen.getByRole('note')).toHaveTextContent(/not an official CEFR certificate/i);
+    expect(screen.queryByText(/accredited institution/i)).toBeNull();
   });
 });

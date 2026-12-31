@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { vocabularyStudyRequestSchema } from '@sotto/shared';
 import {
   vocabularyAnswerMatches,
   publicVocabularyStudy,
+  vocabularyStudyStateSchema,
   type VocabularyStudyState,
 } from '@/lib/vocabulary/study-state';
 
@@ -33,6 +35,52 @@ const session = {
   writingDrafts: null,
   submissionResult: null,
 };
+
+describe('focused practice', () => {
+  it.each([
+    { focus: 'SWIPE', mode: 'WORD_RECALL' },
+    { focus: 'SWIPE', mode: 'FLASHCARDS', courseNotesOnly: true },
+    { focus: 'DUE', mode: 'FLASHCARDS' },
+    { focus: 'DUE', mode: 'LISTENING_RECALL', wordIds: ['word-1'] },
+    { focus: 'SWIPE', mode: 'FLASHCARDS', practiceOnly: true },
+  ])('rejects inconsistent or client-selected study scope %o', (fields) => {
+    expect(
+      vocabularyStudyRequestSchema.safeParse({ requestId: state.requestId, ...fields }).success
+    ).toBe(false);
+  });
+
+  it('keeps the review at admission private and accepts earlier due sessions', () => {
+    const due = { ...state, focus: 'DUE' };
+    const dueReview = { lastReviewed: '2026-10-20T12:00:00.000Z', lapses: 2 };
+    const cards = [{ ...card, dueReview }];
+    const saved = vocabularyStudyStateSchema.parse({ ...due, cards });
+    expect(saved.cards[0]?.dueReview).toEqual(dueReview);
+    expect(publicVocabularyStudy(saved, session).cards).toEqual([
+      { id: card.id, prompt: card.lemma, feedback: null },
+    ]);
+    expect(vocabularyStudyStateSchema.safeParse(due).success).toBe(true);
+    expect(vocabularyStudyStateSchema.safeParse({ ...state, cards }).success).toBe(false);
+  });
+
+  it('exposes a practice-only swipe without leaking its answer or dictionary key', () => {
+    const reviewCursor = { wordId: card.wordId, lastReviewed: '2026-10-20T12:00:00.000Z' };
+    const practice = vocabularyStudyStateSchema.parse({
+      ...state,
+      mode: 'FLASHCARDS',
+      focus: 'SWIPE',
+      practiceOnly: true,
+      reviewCursor,
+    });
+    const view = publicVocabularyStudy(practice, session);
+    expect(view).toMatchObject({ focus: 'SWIPE', practiceOnly: true });
+    expect(view).not.toHaveProperty('reviewCursor');
+    expect(vocabularyStudyStateSchema.safeParse({ ...state, reviewCursor }).success).toBe(false);
+    expect(view.cards).toEqual([{ id: card.id, prompt: card.lemma, feedback: null }]);
+    expect(vocabularyStudyStateSchema.safeParse({ ...state, practiceOnly: true }).success).toBe(
+      false
+    );
+  });
+});
 
 describe('dictionary recall answers', () => {
   it('accepts explicit native meanings with normalized spaces and case', () => {

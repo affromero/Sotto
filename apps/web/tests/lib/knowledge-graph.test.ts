@@ -528,10 +528,24 @@ describe('getMemoryGraph', () => {
     mockVocabEdgeFindMany.mockResolvedValue([]);
   });
 
-  it('maps vocab rows to nodes with kind="vocab", label=lemma, strength=mastery, due based on dueAt', async () => {
+  it('shows only previously reviewed words as due on the memory graph', async () => {
     mockLearnerVocabFindMany.mockResolvedValue([
-      { id: 'v1', lemma: 'hola', translation: 'hello', mastery: 0.7, dueAt: PAST_DATE },
-      { id: 'v2', lemma: 'adios', translation: 'goodbye', mastery: 0.9, dueAt: FUTURE_DATE },
+      {
+        id: 'v1',
+        lemma: 'hola',
+        translation: 'hello',
+        mastery: 0.7,
+        lastReviewed: PAST_DATE,
+        dueAt: PAST_DATE,
+      },
+      {
+        id: 'v2',
+        lemma: 'adios',
+        translation: 'goodbye',
+        mastery: 0.9,
+        lastReviewed: null,
+        dueAt: PAST_DATE,
+      },
     ]);
     mockLearnerGrammarFindMany.mockResolvedValue([]);
 
@@ -548,6 +562,7 @@ describe('getMemoryGraph', () => {
 
     const node2 = graph.nodes.find((n) => n.id === 'v2')!;
     expect(node2.due).toBe(false);
+    expect(node2.dueAt).toBeNull();
   });
 
   it('maps grammar rows to nodes with kind="grammar", label=title, due=false', async () => {

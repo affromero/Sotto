@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Prisma } from '@/generated/prisma/client';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
 import { sottoJobExecutions } from '@/lib/sidedoor/jobs/core/job-execution-lifetime';
-import { unseenVocabularyWhere } from '@/lib/learning/vocabulary/memory';
+import { unratedStudyWords } from '@/lib/learning/vocabulary/study-queue';
+import { durableQueueOperationId } from '@/lib/sidedoor/jobs/core/durable-queue';
 import { readVocabularyRefillSource, validateRefillTrigger, VocabularyRefillError } from './source';
 import {
   readVocabularyRefillOutcome,
@@ -25,9 +26,38 @@ export async function readVocabularyRefillStatus(
   );
   if (!(await validateRefillTrigger(database, courseId, userId, sessionId)))
     return { source, row, response: { status: 'NOT_NEEDED' as const, canRetry: false } };
-  const unseen = await database.learnerVocab.count({
-    where: { courseId, ...unseenVocabularyWhere() },
-  });
+  // The same completed batch always opens the same successor, even in two tabs.
+  // Use a separate identity from the explicit word list of legacy refill clients.
+  const swipeId = (parent: string) =>
+    durableQueueOperationId('vocabulary-swipe', JSON.stringify([userId, courseId, parent]));
+  // Saved words use the same admission as a fresh batch even if generation is
+  // delayed or unavailable. The server picks the eligible words at admission.
+  const continuation = sessionId ? { nextSwipeId: swipeId(sessionId) } : {};
+  if (sessionId) {
+    const nextSwipeId = swipeId(sessionId);
+    const admitted = await database.practiceRequestReceipt.findUnique({
+      where: { id: nextSwipeId },
+      select: { courseId: true },
+    });
+    if (admitted) {
+      // A stale tab must never dispatch another provider job for a used or discarded handoff.
+      const active =
+        admitted.courseId === courseId &&
+        (await database.practiceSession.findFirst({
+          where: { id: nextSwipeId, courseId, kind: 'VOCAB', status: 'ACTIVE' },
+          select: { id: true },
+        }));
+      return {
+        source,
+        row,
+        response: {
+          status: 'NOT_NEEDED' as const,
+          canRetry: false,
+          ...(active && { nextSwipeId }),
+        },
+      };
+    }
+  }
   const ready = async (operationId: string, added: number, wordIds: string[]) => {
     if (!wordIds.length || wordIds.length > 8 || new Set(wordIds).size !== wordIds.length)
       throw new VocabularyRefillError('The saved words could not be verified.', 409);
@@ -39,6 +69,7 @@ export async function readVocabularyRefillStatus(
       canRetry: false,
       added,
       nextSessionId: operationId,
+      nextSwipeId: swipeId(sessionId ?? operationId),
       wordIds,
     };
   };
@@ -98,10 +129,15 @@ export async function readVocabularyRefillStatus(
         response: {
           status: 'FAILED' as const,
           canRetry: false,
+          ...continuation,
           error: 'The vocabulary refill needs server recovery before another request.',
         },
       };
-    return { source, row, response: { status: 'PENDING' as const, canRetry: false } };
+    return {
+      source,
+      row,
+      response: { status: 'PENDING' as const, canRetry: false, ...continuation },
+    };
   }
   if (row?.status === 'READY' && row.triggerSessionId === sessionId) {
     const record = await sottoJobOutbox(database).read(row.operationId);
@@ -125,8 +161,16 @@ export async function readVocabularyRefillStatus(
       throw new VocabularyRefillError('The saved refill could not be verified.', 409);
     return { source, row, response: await ready(row.operationId, outcome.added, outcome.wordIds) };
   }
-  if (unseen > 0)
-    return { source, row, response: { status: 'NOT_NEEDED' as const, canRetry: false } };
+  if ((await unratedStudyWords(database, courseId, 1)).length)
+    return {
+      source,
+      row,
+      response: {
+        status: 'NOT_NEEDED' as const,
+        canRetry: false,
+        ...continuation,
+      },
+    };
   const { generation, sourceHash } = source.context;
   const request = {
     operationId: vocabularyRefillOperationId(courseId, generation),
@@ -155,6 +199,7 @@ export async function readVocabularyRefillStatus(
         status: 'FAILED' as const,
         canRetry,
         request,
+        ...continuation,
         error: canRetry
           ? 'New words could not be prepared. You can try again.'
           : 'The previous refill needs server recovery.',
@@ -164,6 +209,6 @@ export async function readVocabularyRefillStatus(
   return {
     source,
     row,
-    response: { status: 'AVAILABLE' as const, canRetry: false, request },
+    response: { status: 'AVAILABLE' as const, canRetry: false, request, ...continuation },
   };
 }

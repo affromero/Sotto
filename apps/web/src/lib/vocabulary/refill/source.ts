@@ -77,7 +77,7 @@ export async function validateRefillTrigger(
     throw new VocabularyRefillError('Completed vocabulary practice not found.', 404);
   const state = vocabularyStudyStateSchema.parse(session.vocabularyStudy);
   assertVocabularyStudyOwner(state, session, userId);
-  if (state.mode !== 'FLASHCARDS') return false;
+  if (state.mode !== 'FLASHCARDS' || state.courseNotesOnly) return false;
   if (state.requestedWordIds.length === 0) return true;
   const { sottoJobOutbox } = await import('@/lib/sidedoor/jobs/core/job-delivery');
   const { readVocabularyRefillOutcome, vocabularyRefillOperationId, vocabularyRefillWorkSchema } =

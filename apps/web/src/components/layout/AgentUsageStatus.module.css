@@ -3,10 +3,7 @@
   flex-direction: column;
   gap: var(--spacing-sm);
   margin: 0 var(--spacing-md) var(--spacing-sm);
-  padding: var(--spacing-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-background);
+  padding: 0 var(--spacing-sm) var(--spacing-sm);
 }
 
 .header {
@@ -34,13 +31,19 @@
 }
 
 .settingsLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   font: var(--text-caption);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   text-decoration: none;
 }
 
 .settingsLink:hover {
   color: var(--color-primary);
+  text-decoration: underline;
 }
 
 .provider {

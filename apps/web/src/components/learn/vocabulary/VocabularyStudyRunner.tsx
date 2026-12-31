@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   vocabularyStudyActionSchema,
   vocabularyStudySessionSchema,
@@ -13,23 +13,22 @@ import {
   useLearningProgress,
 } from '../progress/useLearningProgress';
 import { LearningSaveRecovery } from '../progress/LearningSaveRecovery';
-import { LocalPronunciation } from './LocalPronunciation';
-import { VocabularyExamples } from './VocabularyExamples';
-import { VocabularyRefill } from './VocabularyRefill';
+import { StudyCard } from './study/StudyCard';
+import { PracticeRound, StudyRecap, type ReviewedCard } from './study/StudyRecap';
 import styles from './VocabularyStudyRunner.module.css';
 
 export const STUDY_MODES = {
   FLASHCARDS: {
     title: 'Flashcards',
-    hint: 'Swipe left if you’re still learning, or right if you know it. Your rating updates your review schedule.',
+    hint: 'Think of the meaning, then swipe left or right.',
   },
   MEANING_RECALL: {
     title: 'Remember the meaning',
-    hint: 'Look at the word. Try to retrieve its meaning before checking.',
+    hint: 'Try to remember the meaning before checking.',
   },
   WORD_RECALL: {
     title: 'Find the word',
-    hint: 'Write the target word from its meaning. Keep its spelling, accents, and capitals.',
+    hint: 'Write the word with its accents and capital letters.',
   },
   LISTENING_RECALL: {
     title: 'Listen and remember',
@@ -47,12 +46,18 @@ export function VocabularyStudyRunner({
   onSessionChange?: (session: VocabularyStudySession) => void;
 }) {
   const [current, setCurrent] = useState(start);
+  const [recent, setRecent] = useState<ReviewedCard[]>([]);
+  const [cycleSaved, setCycleSaved] = useState(false);
   return (
     <VocabularyStudyRunnerContent
       key={current.sessionId}
       start={current}
+      recent={recent}
+      cycleSaved={cycleSaved}
       onDone={onDone}
-      onContinue={(next) => {
+      onContinue={(next, missed) => {
+        setRecent(missed);
+        setCycleSaved(Boolean(next.practiceOnly));
         setCurrent(next);
         onSessionChange?.(next);
       }}
@@ -60,14 +65,65 @@ export function VocabularyStudyRunner({
   );
 }
 
+function swipeMisses(recent: ReviewedCard[], session: VocabularyStudySession) {
+  if (session.focus !== 'SWIPE') return [];
+  const words = new Map(recent.map((card) => [card.feedback.lemma, card]));
+  for (const card of session.cards) {
+    if (card.feedback?.selfRating !== 'UNKNOWN') continue;
+    words.delete(card.feedback.lemma);
+    words.set(card.feedback.lemma, { ...card, feedback: card.feedback });
+  }
+  return [...words.values()].slice(-8);
+}
+
+function sameStudy(a: VocabularyStudySession, b: VocabularyStudySession) {
+  return (
+    a.sessionId === b.sessionId &&
+    a.courseId === b.courseId &&
+    a.mode === b.mode &&
+    a.focus === b.focus &&
+    a.practiceOnly === b.practiceOnly &&
+    Boolean(a.courseNotesOnly) === Boolean(b.courseNotesOnly) &&
+    a.profileId === b.profileId &&
+    a.cards.length === b.cards.length &&
+    a.cards.every((item, position) => item.id === b.cards[position]?.id)
+  );
+}
+
+function readRating(
+  raw: string,
+  session: VocabularyStudySession,
+  input?: VocabularyStudyAction | null
+) {
+  const saved = vocabularyStudyActionSchema.parse(JSON.parse(raw));
+  if (saved.action !== 'RATE') throw new Error('Invalid saved rating.');
+  const index = session.cards.findIndex((item) => item.id === saved.itemId);
+  if (index < 0) throw new Error('Saved rating belongs to another card.');
+  const matches =
+    input?.action === 'RATE' &&
+    saved.itemId === input.itemId &&
+    saved.expectedRevision === input.expectedRevision &&
+    saved.rating === input.rating;
+  return { saved, index, matches };
+}
+
+// Another tab can have moved on and saved a different card while our POST was in flight.
+function clearRating(key: string, raw: string) {
+  if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+}
+
 function VocabularyStudyRunnerContent({
   start,
+  recent,
+  cycleSaved,
   onDone,
   onContinue,
 }: {
   start: VocabularyStudySession;
+  recent: ReviewedCard[];
+  cycleSaved: boolean;
   onDone: () => void;
-  onContinue: (session: VocabularyStudySession) => void;
+  onContinue: (session: VocabularyStudySession, missed: ReviewedCard[]) => void;
 }) {
   const [session, setSession] = useState(start);
   const [index, setIndex] = useState(() => {
@@ -86,15 +142,18 @@ function VocabularyStudyRunnerContent({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<VocabularyStudyAction | null>(null);
-  const [ratingConflict, setRatingConflict] = useState(false);
+  const [sessionConflict, setSessionConflict] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [ratingReady, setRatingReady] = useState(
     () => start.mode !== 'FLASHCARDS' || !start.selfRatingSupported || !start.profileId
   );
   const [ratingStorageError, setRatingStorageError] = useState(false);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const pointerStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const unreadable = useRef<string | null>(null);
+  const submitting = useRef(false);
+  const [showLastMeaning, setShowLastMeaning] = useState(false);
+  const [finishedHere, setFinishedHere] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const flashcards = session.mode === 'FLASHCARDS';
-  const revealConsequenceId = useId();
   const saveError = useLearningProgress(
     endpoint,
     { writingDrafts: drafts },
@@ -124,20 +183,23 @@ function VocabularyStudyRunnerContent({
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (cancelled) return;
+      let raw: string | null = null;
       try {
-        const raw = localStorage.getItem(ratingKey);
-        if (raw) {
-          const saved = vocabularyStudyActionSchema.parse(JSON.parse(raw));
-          if (saved.action !== 'RATE') throw new Error('Invalid saved rating.');
-          const savedIndex = start.cards.findIndex((item) => item.id === saved.itemId);
-          if (savedIndex < 0) throw new Error('Saved rating belongs to another card.');
+        raw = localStorage.getItem(ratingKey);
+        if (raw !== null) {
+          const { saved, index: savedIndex } = readRating(raw, start);
           setPending(saved);
           setIndex(savedIndex);
-          setError('A saved rating needs confirmation. Retry it or check saved progress.');
+          setError('A saved rating needs confirmation. Retry it to continue.');
         }
       } catch {
+        unreadable.current = raw;
         setRatingStorageError(true);
-        setError('The saved rating could not be read on this device.');
+        setError(
+          raw === null
+            ? 'Allow storage on this device to save flashcard ratings.'
+            : 'This device could not read a saved rating. Use server progress to replace the unreadable rating.'
+        );
       }
       setRatingReady(true);
     });
@@ -145,56 +207,6 @@ function VocabularyStudyRunnerContent({
       cancelled = true;
     };
   }, [ratingKey, start]);
-
-  useEffect(() => {
-    const element = cardRef.current;
-    if (!canSwipe || !element) return;
-    let touch: { id: number; x: number; y: number; axis: 'horizontal' | 'vertical' | null } | null =
-      null;
-    const onTouchStart = (event: TouchEvent) => {
-      const targetElement =
-        event.target instanceof Element
-          ? event.target
-          : event.target instanceof Node
-            ? event.target.parentElement
-            : null;
-      if (
-        event.touches.length !== 1 ||
-        targetElement?.closest('button, input, textarea, select, a')
-      ) {
-        touch = null;
-        return;
-      }
-      const point = event.touches[0]!;
-      touch = { id: point.identifier, x: point.clientX, y: point.clientY, axis: null };
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      if (!touch) return;
-      const point = Array.from(event.touches).find((item) => item.identifier === touch!.id);
-      if (!point) return;
-      const dx = Math.abs(point.clientX - touch.x);
-      const dy = Math.abs(point.clientY - touch.y);
-      if (!touch.axis && (dx >= 10 || dy >= 10)) {
-        touch.axis = dx > dy ? 'horizontal' : 'vertical';
-      }
-      if (touch.axis === 'horizontal' && event.cancelable) {
-        event.preventDefault();
-      }
-    };
-    const clearTouch = () => {
-      touch = null;
-    };
-    element.addEventListener('touchstart', onTouchStart, { passive: true });
-    element.addEventListener('touchmove', onTouchMove, { passive: false });
-    element.addEventListener('touchend', clearTouch, { passive: true });
-    element.addEventListener('touchcancel', clearTouch, { passive: true });
-    return () => {
-      element.removeEventListener('touchstart', onTouchStart);
-      element.removeEventListener('touchmove', onTouchMove);
-      element.removeEventListener('touchend', clearTouch);
-      element.removeEventListener('touchcancel', clearTouch);
-    };
-  }, [canSwipe, card.id]);
 
   async function leave() {
     setBusy(true);
@@ -215,7 +227,8 @@ function VocabularyStudyRunnerContent({
     action: 'ANSWER' | 'REVEAL' | 'RATE' | 'COMPLETE',
     rating?: 'KNOWN' | 'UNKNOWN'
   ) {
-    if (action === 'RATE' && !rating && !pending) return;
+    if (submitting.current || (action === 'RATE' && !rating && !pending)) return;
+    submitting.current = true;
     setBusy(true);
     setError('');
     try {
@@ -229,20 +242,27 @@ function VocabularyStudyRunnerContent({
             : action === 'RATE'
               ? { action, expectedRevision: revision, itemId: card.id, rating: rating! }
               : { action, expectedRevision: revision });
+      let submittedRating: string | null = null;
       if (input.action === 'RATE') {
         if (!session.profileId) throw new Error('The current learner could not be verified.');
-        const retained = localStorage.getItem(ratingKey);
-        if (retained) {
-          const previous = vocabularyStudyActionSchema.parse(JSON.parse(retained));
-          if (
-            previous.action !== 'RATE' ||
-            previous.itemId !== input.itemId ||
-            previous.expectedRevision !== input.expectedRevision ||
-            previous.rating !== input.rating
-          )
-            throw new Error('A different rating is awaiting confirmation on this device.');
+        let retained: string | null = null;
+        try {
+          retained = localStorage.getItem(ratingKey);
+          submittedRating = retained ?? JSON.stringify(input);
+          if (retained !== null && !readRating(retained, session, input).matches) {
+            setPending(input);
+            setSessionConflict(true);
+            setError('Another tab saved a different rating. Check saved progress to continue.');
+            return;
+          }
+          if (retained === null) localStorage.setItem(ratingKey, submittedRating);
+        } catch {
+          unreadable.current = retained;
+          setRatingStorageError(true);
+          throw new Error(
+            'Your rating could not be saved. Free up space or allow storage on this device.'
+          );
         }
-        localStorage.setItem(ratingKey, JSON.stringify(input));
       }
       setPending(input);
       const response = await fetch(`${endpoint}/vocabulary`, {
@@ -253,13 +273,13 @@ function VocabularyStudyRunnerContent({
         },
         body: JSON.stringify(input),
       });
-      const body: unknown = await response.json();
+      const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        if (input.action === 'RATE' && response.status === 409) setRatingConflict(true);
-        else {
-          if (input.action === 'RATE' && [400, 422].includes(response.status))
-            localStorage.removeItem(ratingKey);
-          if (input.action !== 'RATE' || [400, 422].includes(response.status)) setPending(null);
+        if ([401, 403, 404, 410].includes(response.status)) setUnavailable(true);
+        else if (response.status === 409) setSessionConflict(true);
+        else if ([400, 422].includes(response.status)) {
+          if (submittedRating !== null) clearRating(ratingKey, submittedRating);
+          setPending(null);
         }
         throw new Error(
           body && typeof body === 'object' && 'error' in body
@@ -268,12 +288,7 @@ function VocabularyStudyRunnerContent({
         );
       }
       const updated = vocabularyStudySessionSchema.parse(body);
-      if (
-        updated.sessionId !== session.sessionId ||
-        updated.courseId !== session.courseId ||
-        updated.mode !== session.mode ||
-        updated.profileId !== session.profileId
-      )
+      if (!sameStudy(session, updated))
         throw new Error(
           'The saved vocabulary response could not be verified. Retry the saved response.'
         );
@@ -283,10 +298,17 @@ function VocabularyStudyRunnerContent({
           input.rating
       )
         throw new Error('The server did not confirm this rating. Retry the saved response.');
-      if (input.action === 'RATE') localStorage.removeItem(ratingKey);
+      if (input.action === 'RATE') {
+        if (submittedRating !== null) clearRating(ratingKey, submittedRating);
+        if (input.rating === 'KNOWN') {
+          const next = updated.cards.findIndex((item) => !item.feedback);
+          if (next >= 0) setIndex(next);
+        } else if (updated.focus === 'SWIPE' && updated.receipt) {
+          setShowLastMeaning(true);
+        }
+      }
+      setFinishedHere(Boolean(updated.receipt && !session.receipt));
       setSession(updated);
-      if (input.action === 'RATE' && input.rating === 'KNOWN' && index + 1 < updated.cards.length)
-        setIndex(index + 1);
       setPending(null);
     } catch (cause) {
       setError(
@@ -295,6 +317,7 @@ function VocabularyStudyRunnerContent({
           : 'The response was lost. Retry to check your saved answer.'
       );
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -306,21 +329,45 @@ function VocabularyStudyRunnerContent({
         cache: 'no-store',
         headers: session.profileId ? { 'x-sotto-expected-profile-id': session.profileId } : {},
       });
-      if (!response.ok) throw new Error('Saved practice could not be loaded.');
+      if (!response.ok) {
+        if ([401, 403, 404, 410].includes(response.status)) setUnavailable(true);
+        throw new Error('Saved practice could not be loaded.');
+      }
       const latest = vocabularyStudySessionSchema.parse(await response.json());
-      if (
-        latest.sessionId !== session.sessionId ||
-        latest.courseId !== session.courseId ||
-        latest.mode !== session.mode ||
-        latest.profileId !== session.profileId
-      )
-        throw new Error('The saved practice could not be verified.');
+      if (!sameStudy(session, latest)) throw new Error('The saved practice could not be verified.');
       const next = latest.cards.findIndex((item) => !item.feedback);
+      if (flashcards) {
+        let raw: string | null = null;
+        try {
+          raw = localStorage.getItem(ratingKey);
+          const restored =
+            raw !== null && raw !== unreadable.current ? readRating(raw, latest, pending) : null;
+          if (restored && !restored.matches) {
+            setSession(latest);
+            setIndex(restored.index);
+            setPending(restored.saved);
+            setSessionConflict(false);
+            setRatingStorageError(false);
+            setError('Another tab saved a rating for this card. Retry it to continue.');
+            return;
+          }
+          if (raw !== null) clearRating(ratingKey, raw);
+          unreadable.current = null;
+        } catch {
+          unreadable.current = raw;
+          setRatingStorageError(true);
+          throw new Error(
+            raw === null
+              ? 'Allow storage on this device to save flashcard ratings.'
+              : 'This device could not read a saved rating. Use server progress to replace the unreadable rating.'
+          );
+        }
+        setRatingStorageError(false);
+      } else setDrafts(latest.writingDrafts);
       setSession(latest);
       setIndex(next < 0 ? latest.cards.length - 1 : next);
-      localStorage.removeItem(ratingKey);
       setPending(null);
-      setRatingConflict(false);
+      setSessionConflict(false);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Saved practice could not be loaded.');
@@ -329,69 +376,45 @@ function VocabularyStudyRunnerContent({
     }
   }
 
-  function startSwipe(event: PointerEvent<HTMLDivElement>) {
-    if (
-      !canSwipe ||
-      event.isPrimary === false ||
-      event.button !== 0 ||
-      (event.target instanceof Element &&
-        event.target.closest('button, input, textarea, select, a'))
-    )
-      return;
-    if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId);
-    pointerStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  }
-
-  function cancelSwipe(event: PointerEvent<HTMLDivElement>) {
-    if (pointerStart.current?.id === event.pointerId) pointerStart.current = null;
-  }
-
-  function finishSwipe(event: PointerEvent<HTMLDivElement>) {
-    const startPoint = pointerStart.current;
-    if (!startPoint || startPoint.id !== event.pointerId) return;
-    pointerStart.current = null;
-    if (busy || pending || saveError || card.feedback) return;
-    const x = event.clientX - startPoint.x;
-    const y = event.clientY - startPoint.y;
-    if (Math.abs(x) >= 80 && Math.abs(x) > Math.abs(y) * 1.5)
-      void act('RATE', x > 0 ? 'KNOWN' : 'UNKNOWN');
-  }
-
-  if (session.receipt && ratingReady && !pending)
+  const missed = swipeMisses(recent, session);
+  if (unavailable)
     return (
-      <section className={styles.root}>
-        <p className={styles.eyebrow}>Session complete</p>
-        <h2 className={styles.title}>
-          {flashcards ? 'A little more familiar.' : 'Recall checked.'}
-        </h2>
-        <p className={styles.summary}>
-          {flashcards
-            ? session.ratingSummary
-              ? `${session.ratingSummary.known} known · ${session.ratingSummary.unknown} still learning.${session.ratingSummary.studied ? ` ${session.ratingSummary.studied} previously studied without a rating.` : ''}`
-              : `${session.receipt.studied} ${session.receipt.studied === 1 ? 'word' : 'words'} studied.`
-            : `${session.receipt.correct} of ${session.receipt.total} recalled. Your next reviews now reflect these answers.`}
+      <section className={styles.root} aria-label={description.title}>
+        <p className={styles.error} role="alert">
+          {error || 'This session is no longer available.'}
         </p>
-        {flashcards && (
-          <VocabularyRefill
-            courseId={session.courseId}
-            profileId={session.profileId}
-            sessionId={session.sessionId}
-            onContinue={onContinue}
-          />
-        )}
-        <button className={styles.primary} onClick={onDone}>
+        <button className={styles.secondary} onClick={onDone}>
           Back to vocabulary
         </button>
       </section>
     );
+  if (reviewing && missed.length) {
+    return (
+      <section className={styles.root} aria-label="Recall recent words">
+        <PracticeRound
+          session={session}
+          cards={missed}
+          review="RECALL"
+          finishLabel="Back to swiping"
+          onEnd={() => setReviewing(false)}
+        />
+      </section>
+    );
+  }
 
-  const pronunciation = (session.mode !== 'WORD_RECALL' || card.feedback) && (
-    <LocalPronunciation
-      key={`audio-${card.id}`}
-      endpoint={`${endpoint}/vocabulary/${card.id}/audio`}
-    />
-  );
+  if (session.receipt && ratingReady && !pending && !showLastMeaning && !ratingStorageError)
+    return (
+      <StudyRecap
+        session={session}
+        cycleSaved={cycleSaved}
+        recentMisses={missed}
+        live={finishedHere}
+        onDone={onDone}
+        onContinue={(next) => onContinue(next, missed)}
+      />
+    );
 
+  const nextIndex = session.cards.findIndex((item) => !item.feedback);
   return (
     <section className={styles.root} aria-label={description.title}>
       <div className={styles.topline}>
@@ -406,167 +429,45 @@ function VocabularyStudyRunnerContent({
         value={session.cards.filter((item) => item.feedback).length}
         aria-label="Words reviewed"
       />
-      <p className={styles.hint}>{description.hint}</p>
-      <div
-        ref={cardRef}
-        className={`${styles.card} ${flashcards ? styles.swipeCard : ''}`}
-        onPointerDown={startSwipe}
-        onPointerUp={finishSwipe}
-        onPointerCancel={cancelSwipe}
-        onLostPointerCapture={cancelSwipe}
-      >
-        <p className={styles.eyebrow}>
-          {session.mode === 'WORD_RECALL'
-            ? 'Meaning'
-            : flashcards
-              ? 'Meet this word'
-              : 'What does this mean?'}
+      {!card.feedback ? (
+        <p className={styles.hint}>
+          {session.practiceOnly ? (
+            'Swipe through familiar words. Your review dates stay the same.'
+          ) : flashcards ? (
+            <>
+              <span className={styles.touchHint}>{description.hint}</span>
+              <span className={styles.keyHint}>
+                Think of the meaning, then use the left or right arrow key.
+              </span>
+            </>
+          ) : (
+            description.hint
+          )}
         </p>
-        <h2
-          className={styles.word}
-          lang={session.mode === 'WORD_RECALL' ? session.nativeLang : session.targetLang}
-        >
-          {card.prompt}
-        </h2>
-        {flashcards ? (
-          <div className={styles.studyAids} role="group" aria-label="Study aids">
-            {pronunciation}
-            <VocabularyExamples
-              key={card.id}
-              sessionId={session.sessionId}
-              cardId={card.id}
-              profileId={session.profileId}
-              revealed={!!card.feedback}
-            />
-          </div>
-        ) : (
-          pronunciation
-        )}
-        {!card.feedback && !flashcards && (
-          <form
-            className={styles.answer}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void act('ANSWER');
-            }}
-          >
-            <label htmlFor={`answer-${card.id}`}>
-              {session.mode === 'WORD_RECALL' ? 'The word' : 'Its meaning'}
-            </label>
-            <input
-              id={`answer-${card.id}`}
-              value={drafts[card.id] ?? ''}
-              maxLength={1000}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={busy || pending !== null}
-              onChange={(event) =>
-                setDrafts((current) => ({ ...current, [card.id]: event.target.value }))
-              }
-            />
-            <button
-              className={styles.primary}
-              disabled={busy || awaitingConfirmation || !drafts[card.id]?.trim() || !!saveError}
-            >
-              {busy ? 'Checking…' : 'Check answer'}
-            </button>
-          </form>
-        )}
-        {card.feedback ? (
-          <div className={styles.feedback} aria-live="polite">
-            <p className={styles.verdict}>
-              {flashcards
-                ? card.feedback.selfRating === 'KNOWN'
-                  ? 'Known'
-                  : card.feedback.selfRating === 'UNKNOWN'
-                    ? 'Still learning'
-                    : 'Study card'
-                : card.feedback.correct
-                  ? 'Recalled'
-                  : 'Keep practicing'}
-            </p>
-            {session.mode !== 'MEANING_RECALL' && !flashcards && (
-              <h3 lang={session.targetLang}>{card.feedback.lemma}</h3>
-            )}
-            <p lang={session.nativeLang}>{card.feedback.meaning}</p>
-            {!flashcards && card.feedback.outcome === 'REVEALED' && (
-              <small>
-                Revealing an answer schedules more practice. It does not count as a successful
-                recall.
-              </small>
-            )}
-          </div>
-        ) : flashcards ? (
-          <div className={styles.ratingActions} role="group" aria-label="Rate this word">
-            <div className={styles.ratingButtons}>
-              <button
-                className={styles.secondary}
-                disabled={
-                  busy ||
-                  awaitingConfirmation ||
-                  !!saveError ||
-                  !session.selfRatingSupported ||
-                  !session.profileId ||
-                  !ratingReady ||
-                  ratingStorageError
-                }
-                onClick={() => void act('RATE', 'UNKNOWN')}
-              >
-                Still learning
-              </button>
-              <button
-                className={styles.primary}
-                disabled={
-                  busy ||
-                  awaitingConfirmation ||
-                  !!saveError ||
-                  !session.selfRatingSupported ||
-                  !session.profileId ||
-                  !ratingReady ||
-                  ratingStorageError
-                }
-                onClick={() => void act('RATE', 'KNOWN')}
-              >
-                Know it
-              </button>
-            </div>
-            <small id={revealConsequenceId}>Revealing the meaning counts as still learning.</small>
-            <button
-              className={styles.secondary}
-              aria-describedby={revealConsequenceId}
-              disabled={
-                busy ||
-                awaitingConfirmation ||
-                !!saveError ||
-                !session.selfRatingSupported ||
-                !session.profileId ||
-                !ratingReady ||
-                ratingStorageError
-              }
-              onClick={() => void act('RATE', 'UNKNOWN')}
-            >
-              Reveal meaning
-            </button>
-            {!session.selfRatingSupported && (
-              <p role="alert">Update your Sotto server to use flashcard ratings.</p>
-            )}
-          </div>
-        ) : (
-          <button
-            className={flashcards ? styles.primary : styles.secondary}
-            disabled={busy || awaitingConfirmation || !!saveError}
-            onClick={() => void act('REVEAL')}
-          >
-            I can’t recall it
-          </button>
-        )}
-      </div>
+      ) : (
+        flashcards &&
+        card.feedback.selfRating === 'UNKNOWN' && (
+          <p className={styles.hint}>Say the word and its meaning together.</p>
+        )
+      )}
+      <StudyCard
+        key={card.id}
+        session={session}
+        index={index}
+        busy={busy}
+        canSwipe={canSwipe}
+        pending={pending}
+        saveError={saveError}
+        draft={drafts[card.id] ?? ''}
+        onDraftChange={(value) => setDrafts((current) => ({ ...current, [card.id]: value }))}
+        onAct={act}
+      />
       {error && (
         <p className={styles.error} role="alert">
           {error}
         </p>
       )}
-      {awaitingConfirmation && !ratingConflict && (
+      {awaitingConfirmation && !sessionConflict && (
         <button
           className={styles.primary}
           onClick={() =>
@@ -576,27 +477,38 @@ function VocabularyStudyRunnerContent({
           Retry saved response
         </button>
       )}
-      {ratingConflict && (
+      {(sessionConflict || ratingStorageError) && (
         <button
           className={styles.primary}
           disabled={busy}
           onClick={() => void checkSavedProgress()}
         >
-          Check saved progress
+          {ratingStorageError ? 'Use server progress' : 'Check saved progress'}
         </button>
       )}
       <LearningSaveRecovery endpoint={endpoint} error={saveError} />
       <div className={styles.actions}>
         <button
           className={styles.secondary}
-          onClick={() => void leave()}
-          disabled={busy || pending?.action === 'RATE' || ratingStorageError}
+          onClick={() => (ratingStorageError ? onDone() : void leave())}
+          disabled={busy || (pending?.action === 'RATE' && !ratingStorageError)}
         >
-          Save and leave
+          {ratingStorageError ? 'Back to vocabulary' : 'Save and leave'}
         </button>
+        {canSwipe && missed.length > 0 && (
+          <button className={styles.secondary} onClick={() => setReviewing(true)}>
+            Recall {missed.length} {missed.length === 1 ? 'word' : 'words'}
+          </button>
+        )}
         {card.feedback &&
-          (index < session.cards.length - 1 ? (
-            <button className={styles.primary} onClick={() => setIndex(index + 1)}>
+          !pending &&
+          !ratingStorageError &&
+          (nextIndex >= 0 || showLastMeaning ? (
+            <button
+              className={styles.primary}
+              disabled={busy}
+              onClick={() => (showLastMeaning ? setShowLastMeaning(false) : setIndex(nextIndex))}
+            >
               Next word
             </button>
           ) : (

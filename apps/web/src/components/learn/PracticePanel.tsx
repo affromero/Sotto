@@ -1,7 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ChevronRight,
+  Headphones,
+  History,
+  Layers,
+  ListChecks,
+  Mic,
+  PenLine,
+  SpellCheck,
+  Trash2,
+} from 'lucide-react';
 import { SottoSpinner } from '@/components/ui/SottoSpinner';
 import { PracticeRunner, type PracticeStart } from './PracticeRunner';
 import { PracticePlan } from './plan/PracticePlan';
@@ -10,6 +25,7 @@ import type { PracticePreparing, LearningSkill } from '@sotto/shared';
 import {
   startPracticeRequestSchema,
   startPracticeResponseSchema,
+  vocabularyStudyModeSchema,
   type LearningSelectionRequest,
 } from '@sotto/shared';
 
@@ -46,29 +62,38 @@ interface Overview {
 
 type StartResponse = PracticeStart | PracticePreparing | { status: 'unavailable'; reason: string };
 
-const KINDS: Array<{ kind: string; label: string; blurb: string }> = [
+const KINDS = [
   {
     kind: 'FULL',
     label: 'Full catch-up',
-    blurb: 'Mixed review across weak spots',
+    blurb: 'Review several skills in one session',
+    icon: ListChecks,
   },
-  { kind: 'VOCAB', label: 'Vocabulary', blurb: 'Recall words from memory' },
-  { kind: 'GRAMMAR', label: 'Grammar', blurb: 'Fresh grammar questions' },
+  {
+    kind: 'VOCAB',
+    label: 'Vocabulary',
+    blurb: 'Review words and flashcards',
+    icon: Layers,
+  },
+  { kind: 'GRAMMAR', label: 'Grammar', blurb: 'Use patterns in context', icon: SpellCheck },
   {
     kind: 'READING',
     label: 'Reading',
-    blurb: 'Short passages + comprehension',
+    blurb: 'Answer questions about a passage',
+    icon: BookOpen,
   },
   {
     kind: 'LISTENING',
     label: 'Listening',
-    blurb: 'A short adaptive audio clip',
+    blurb: 'Listen for details in a short clip',
+    icon: Headphones,
   },
-  { kind: 'SPEAKING', label: 'Speaking', blurb: 'Say phrases, get feedback' },
+  { kind: 'SPEAKING', label: 'Speaking', blurb: 'Get pronunciation feedback', icon: Mic },
   {
     kind: 'WRITING',
     label: 'Writing',
-    blurb: 'Write a reply, get inline corrections',
+    blurb: 'Write a reply and review corrections',
+    icon: PenLine,
   },
 ];
 
@@ -83,15 +108,24 @@ type Phase = 'overview' | 'opening' | 'starting' | 'running' | 'unavailable';
 /** At or above this, the session counts as passed rather than merely finished. */
 const PASS_SCORE = 0.7;
 
-type SessionState = { label: string; tone: 'progress' | 'passed' | 'done' };
+type SessionState = {
+  label: string;
+  tone: 'progress' | 'passed' | 'done';
+  action: 'Resume' | 'View status' | 'View results';
+};
 
 function sessionState(session: Overview['recent'][number]): SessionState {
-  if (session.status === 'ACTIVE') return { label: 'In progress', tone: 'progress' };
-  if (session.status === 'GENERATING') return { label: 'Preparing', tone: 'progress' };
-  if (session.status === 'FAILED') return { label: 'Generation failed', tone: 'done' };
-  if (session.status === 'CANCELLED') return { label: 'Cancelled', tone: 'done' };
-  if ((session.score ?? 0) >= PASS_SCORE) return { label: 'Passed', tone: 'passed' };
-  return { label: 'Done', tone: 'done' };
+  if (session.status === 'ACTIVE')
+    return { label: 'In progress', tone: 'progress', action: 'Resume' };
+  if (session.status === 'GENERATING')
+    return { label: 'Preparing', tone: 'progress', action: 'Resume' };
+  if (session.status === 'FAILED')
+    return { label: 'Generation failed', tone: 'done', action: 'View status' };
+  if (session.status === 'CANCELLED')
+    return { label: 'Cancelled', tone: 'done', action: 'View status' };
+  if ((session.score ?? 0) >= PASS_SCORE)
+    return { label: 'Passed', tone: 'passed', action: 'View results' };
+  return { label: 'Done', tone: 'done', action: 'View results' };
 }
 
 export function PracticePanel({
@@ -106,12 +140,15 @@ export function PracticePanel({
   onComplete,
 }: PracticePanelProps) {
   const router = useRouter();
+  const courseHeading = useId();
+  const historyHeading = useId();
   const autoStarted = useRef(false);
   const canToggleScope = !initialFocusTargetId && !initialLearningSelection;
   const [courseNotesOnly, setCourseNotesOnly] = useState(
     Boolean(initialCourseNotesOnly && canToggleScope)
   );
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [overviewUnavailable, setOverviewUnavailable] = useState(false);
   const [phase, setPhase] = useState<Phase>(initialSessionId ? 'opening' : 'overview');
   const [start, setStart] = useState<PracticeStart | null>(null);
   const [message, setMessage] = useState('');
@@ -119,6 +156,7 @@ export function PracticePanel({
   const [selectedKind, setSelectedKind] = useState<string | null>(null);
   const [preparation, setPreparation] = useState<PracticePreparing | null>(null);
   const pendingSessionId = useRef<string | null>(null);
+  const overviewController = useRef<AbortController | null>(null);
   const startController = useRef<AbortController | null>(null);
   useEffect(() => () => startController.current?.abort(), []);
 
@@ -134,11 +172,21 @@ export function PracticePanel({
   }, []);
 
   const loadOverview = useCallback(async () => {
+    overviewController.current?.abort();
+    const controller = new AbortController();
+    overviewController.current = controller;
+    const { signal } = controller;
     try {
-      const res = await fetch(`/api/v1/courses/${courseId}/practice`);
-      if (res.ok) setOverview((await res.json()) as Overview);
+      const res = await fetch(`/api/v1/courses/${courseId}/practice`, { signal });
+      if (!res.ok) throw new Error('Practice overview unavailable');
+      const next: Overview = await res.json();
+      if (signal.aborted) return;
+      setOverview(next);
+      setOverviewUnavailable(false);
     } catch {
-      /* non-fatal. The picker still works */
+      if (signal.aborted) return;
+      setOverview(null);
+      setOverviewUnavailable(true);
     }
   }, [courseId]);
 
@@ -146,6 +194,7 @@ export function PracticePanel({
     void (async () => {
       await loadOverview();
     })();
+    return () => overviewController.current?.abort();
   }, [loadOverview]);
 
   const startKind = useCallback(
@@ -217,8 +266,6 @@ export function PracticePanel({
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  /// Discarding a session the learner does not intend to finish. The row goes
-  /// immediately; a failure puts it back by reloading the overview.
   const deleteSession = useCallback(
     async (sessionId: string, label: string) => {
       if (!window.confirm(`Delete this ${label} session? Its answers and recordings go with it.`)) {
@@ -440,8 +487,10 @@ export function PracticePanel({
             onClick={backToOverview}
             aria-label="Back to practice menu"
           >
-            ← Practice menu
+            <ArrowLeft size={18} aria-hidden="true" />
+            Practice menu
           </button>
+          <h2 className={styles.courseName}>{courseName}</h2>
         </header>
         {initialLearningSelection && (
           <p role="status">
@@ -458,11 +507,10 @@ export function PracticePanel({
     );
   }
 
-  const dueBadge: Record<string, number | undefined> = {
+  const reviewCounts: Record<string, number | undefined> = {
     FULL: overview
       ? overview.due.vocab + overview.due.grammar + (overview.due.objectives ?? 0)
       : undefined,
-    VOCAB: overview?.due.vocab,
     GRAMMAR: overview ? overview.due.grammar + (overview.due.bySkill?.GRAMMAR ?? 0) : undefined,
     READING: overview?.due.bySkill?.READING,
     WRITING: overview?.due.bySkill?.WRITING,
@@ -471,24 +519,25 @@ export function PracticePanel({
   };
 
   return (
-    <div className={styles.root}>
+    <section className={styles.root} aria-labelledby={courseHeading}>
       <header className={styles.header}>
-        <h2 className={styles.courseName}>{courseName}</h2>
-        {initialLearningSelection && (
-          <p role="status">
-            Focused practice at {initialLearningSelection.level}. Your course level stays the same.
-          </p>
+        <h2 id={courseHeading} className={styles.courseName}>
+          {courseName}
+        </h2>
+        {overview && overview.recent.length > 0 && (
+          <a
+            className={styles.historyLink}
+            href={`#${historyHeading}`}
+            aria-label={`History for ${courseName}`}
+          >
+            <History size={17} aria-hidden="true" />
+            History
+          </a>
         )}
-        <p className={styles.subtitle}>
-          {courseNotesOnly
-            ? 'Focused only on your saved course notes and uploaded materials.'
-            : 'Quick, ungated review. Separate from your graded classes.'}
-        </p>
         {canToggleScope && (
           <div className={styles.scopeToggle} role="group" aria-label="Practice scope">
             <button
               type="button"
-              className={`${styles.scopeOption} ${!courseNotesOnly ? styles.scopeActive : ''}`}
               aria-pressed={!courseNotesOnly}
               disabled={phase === 'starting'}
               onClick={() => setCourseNotesOnly(false)}
@@ -497,7 +546,6 @@ export function PracticePanel({
             </button>
             <button
               type="button"
-              className={`${styles.scopeOption} ${courseNotesOnly ? styles.scopeActive : ''}`}
               aria-pressed={courseNotesOnly}
               disabled={phase === 'starting'}
               onClick={() => setCourseNotesOnly(true)}
@@ -507,6 +555,17 @@ export function PracticePanel({
           </div>
         )}
       </header>
+
+      {initialLearningSelection && (
+        <p className={styles.notice} role="status">
+          Focused practice at {initialLearningSelection.level}. Your course level stays the same.
+        </p>
+      )}
+      {courseNotesOnly && (
+        <p className={styles.notice} role="status">
+          New exercises use only your saved notes and uploaded materials.
+        </p>
+      )}
 
       {phase === 'starting' && (
         <div className={styles.startingPanel} role="status" aria-live="polite">
@@ -556,30 +615,45 @@ export function PracticePanel({
         </p>
       )}
 
+      {overviewUnavailable && phase === 'overview' && (
+        <p className={styles.notice} role="alert">
+          Couldn’t load your review counts or saved sessions.{' '}
+          <button type="button" className={styles.linkButton} onClick={() => void loadOverview()}>
+            Retry
+          </button>
+        </p>
+      )}
+
       {phase === 'overview' && canToggleScope && !courseNotesOnly && (
         <PracticePlan courseId={courseId} start={(kind) => void startKind(kind)} />
       )}
 
-      <ul className={styles.kindList} role="list">
-        {KINDS.map(({ kind, label, blurb }) => {
-          const due = courseNotesOnly ? undefined : dueBadge[kind];
+      <ul className={styles.kindList} role="list" aria-label="Practice options">
+        {KINDS.map(({ kind, label, blurb, icon: Icon }) => {
+          const count = courseNotesOnly ? undefined : reviewCounts[kind];
+          const full = kind === 'FULL';
+          const Arrow = full ? ArrowRight : ChevronRight;
           return (
             <li key={kind}>
               <button
                 type="button"
-                className={styles.kindCard}
+                className={full ? styles.catchUp : styles.skill}
                 onClick={() => void startKind(kind)}
                 disabled={phase === 'starting'}
                 aria-busy={phase === 'starting'}
-                aria-label={`Practice ${label}${due ? `, ${due} due` : ''}`}
+                aria-label={`Practice ${label}${count ? `, ${count} to review` : ''}`}
               >
-                <span className={styles.kindLabel}>{label}</span>
-                <span className={styles.kindBlurb}>{blurb}</span>
-                {due !== undefined && due > 0 && (
-                  <span className={styles.dueBadge} aria-hidden="true">
-                    {due} due
+                <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                <span className={styles.kindCopy}>
+                  <strong>{label}</strong>
+                  <span>{blurb}</span>
+                </span>
+                {count !== undefined && count > 0 && (
+                  <span className={styles.reviewCount} aria-hidden="true">
+                    {count} to review
                   </span>
                 )}
+                <Arrow size={18} aria-hidden="true" />
               </button>
             </li>
           );
@@ -587,8 +661,8 @@ export function PracticePanel({
       </ul>
 
       {overview && overview.recent.length > 0 && (
-        <section className={styles.recent} aria-labelledby="recent-practice-heading">
-          <h3 id="recent-practice-heading" className={styles.recentHeading}>
+        <section className={styles.recent} aria-labelledby={`${courseHeading} ${historyHeading}`}>
+          <h3 id={historyHeading} tabIndex={-1} className={styles.recentHeading}>
             Practice sessions
           </h3>
           <ul className={styles.recentList} role="list">
@@ -606,49 +680,68 @@ export function PracticePanel({
                   ? ` · ${matching.findIndex((other) => other.id === session.id) + 1} of ${matching.length}`
                   : '';
               const description = `${label}, ${started}${ordinal}`;
-              const completed = session.status === 'COMPLETED';
+              const actionLabel = state.action === 'Resume' ? 'Resume' : `${state.action} for`;
+              const actionName = `${actionLabel} ${description} practice`;
+              const disabled = phase === 'starting' || deletingId === session.id;
+              const dictionarySession =
+                session.kind === 'VOCAB' &&
+                vocabularyStudyModeSchema.safeParse(session.vocabularyFormat).success;
               return (
                 <li key={session.id} className={styles.recentRow}>
-                  <span className={styles.recentKind}>{label}</span>
-                  <time
-                    className={styles.recentTime}
-                    dateTime={session.startedAt}
-                    suppressHydrationWarning
-                  >
-                    {started}
-                    {ordinal}
-                  </time>
-                  <span className={`${styles.badge} ${styles[state.tone]}`}>{state.label}</span>
-                  {session.score !== null && (
-                    <span className={styles.recentScore}>{Math.round(session.score * 100)}%</span>
-                  )}
-                  {
+                  <div className={styles.sessionInfo}>
+                    <strong>{label}</strong>
+                    <time dateTime={session.startedAt}>
+                      {started}
+                      {ordinal}
+                    </time>
+                  </div>
+                  <div className={styles.sessionResult}>
+                    <span className={styles[state.tone]}>{state.label}</span>
+                    {session.score !== null && <span>{Math.round(session.score * 100)}%</span>}
+                  </div>
+                  <div className={styles.sessionActions}>
+                    {dictionarySession && !disabled ? (
+                      <Link
+                        className={styles.resumeButton}
+                        href={`/learn/vocabulary?${new URLSearchParams({ course: courseId, session: session.id })}`}
+                        prefetch={false}
+                        aria-label={actionName}
+                      >
+                        {state.action}
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.resumeButton}
+                        onClick={() => void resumeSession(session.id)}
+                        disabled={disabled}
+                        aria-label={actionName}
+                      >
+                        {state.action}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className={styles.resumeButton}
-                      onClick={() => void resumeSession(session.id)}
-                      disabled={phase === 'starting' || deletingId === session.id}
-                      aria-label={`${completed ? 'View results for' : 'Resume'} ${description} practice`}
+                      className={styles.deleteButton}
+                      onClick={() => void deleteSession(session.id, description)}
+                      disabled={deletingId === session.id}
+                      aria-label={`Delete ${description} session`}
+                      title="Delete session"
                     >
-                      {completed ? 'View results' : 'Resume'}
+                      {deletingId === session.id ? (
+                        'Deleting…'
+                      ) : (
+                        <Trash2 size={17} aria-hidden="true" />
+                      )}
                     </button>
-                  }
-                  <button
-                    type="button"
-                    className={styles.deleteButton}
-                    onClick={() => void deleteSession(session.id, description)}
-                    disabled={deletingId === session.id}
-                    aria-label={`Delete ${description} session`}
-                  >
-                    {deletingId === session.id ? 'Deleting…' : 'Delete'}
-                  </button>
+                  </div>
                 </li>
               );
             })}
           </ul>
         </section>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -672,7 +765,7 @@ function sessionStart(value?: string): string {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return `Started ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })}`;
+  return `Started ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
 }
 
 function readPracticeError(data: unknown): string {

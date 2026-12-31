@@ -209,7 +209,10 @@ describe('installation and invitation return', () => {
         baseElement: mobile.body,
       });
       expect(nav.getByRole('link', { name: 'Play' })).toHaveAttribute('aria-current', 'page');
+      expect(nav.getByRole('link', { name: 'Words' })).toHaveAttribute('href', '/learn/vocabulary');
       expect(nav.getByRole('link', { name: 'Learn' })).not.toHaveAttribute('aria-current');
+      expect(nav.getByRole('link', { name: 'Memory' })).toHaveAttribute('href', '/memory');
+      expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
     } finally {
       frame.remove();
     }

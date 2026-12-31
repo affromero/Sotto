@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronsUpDown, LogOut, Users } from 'lucide-react';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { resolveProfileAvatar } from '@/lib/avatars';
@@ -26,6 +26,7 @@ export function AccountSwitcher({
   const { user } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   if (!user) return null;
 
   const displayName = user.name || user.email || 'Learner';
@@ -49,8 +50,21 @@ export function AccountSwitcher({
   return (
     <div
       className={`${styles.userSection} ${isAdminVariant ? styles.admin : ''} ${hasActivePlayer ? styles.withPlayer : ''}`}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault();
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
     >
       <button
+        ref={trigger}
         type="button"
         className={styles.trigger}
         aria-label="Open profile menu"

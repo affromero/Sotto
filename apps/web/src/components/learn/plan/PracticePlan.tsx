@@ -89,7 +89,9 @@ function Suggestions({ courseId, start }: PracticePlanProps) {
             <button type="button" onClick={() => start(kind)}>
               {kind === 'VOCAB' ? 'Open vocabulary' : `Start ${kind.toLowerCase()}`}
             </button>
-            <span>{due ? `${due} due for review` : purposes[kind]}</span>
+            <span>
+              {due ? `${due} suggested ${due === 1 ? 'review' : 'reviews'}` : purposes[kind]}
+            </span>
           </li>
         ))}
       </ol>

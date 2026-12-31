@@ -1,6 +1,6 @@
 # User Flows - Sotto
 
-**Date:** 2026-12-29
+**Date:** 2026-12-31
 
 **Summary:** End-to-end learner and operator flows for starting a self-hosted Sotto instance, creating a course, taking classes, using iPad workbooks, connecting devices, and maintaining the private learning stack.
 
@@ -18,6 +18,7 @@
 | Build a class from a source    | `/learn` -> `Class about...`                               | Link/topic entry on the course card                           | CEFR-leveled sourced class                                                               |
 | Study on iPad                  | Class hub/history -> `iPad workbook`                       | `/classes/[classId]/worksheet`                                | Printable/annotatable workbook with web deep links                                       |
 | Sharpen one skill              | `/learn/practice`                                          | Practice panel                                                | Ungated practice session and SRS updates                                                 |
+| Learn and review words         | **Words** or a course's **Vocabulary** link                | `/learn/vocabulary`                                           | Flashcards, recall checks, and a searchable dictionary                                   |
 | Track level requirements       | Course card -> `Learning map`                              | `/learn/map?course=...`                                       | Separate Situations and Grammar trees, exact missing objectives and explicit advancement |
 | Revisit an uploaded class      | Course notes -> analyze materials -> learning map          | Classes from your materials                                   | Saved source focuses and repeated focused practice                                       |
 | Rehearse before live speaking  | `/learn/practice` or `/learn/live`                         | Practice runner or live conversation                          | Private attempts and follow-up vocabulary                                                |
@@ -225,7 +226,7 @@ profiles clears the previous learner's game and notebook views.
 4. Complete placement.
 5. Land on `/learn` with the new course.
 
-If the welcome wizard is already complete, use `/learn` -> `+ Start a new course`, which opens `/learn/placement`.
+If you already finished the welcome wizard, choose **Add language** on `/learn` and select a language pair to open placement.
 
 ### Placement options
 
@@ -297,11 +298,42 @@ sequenceDiagram
     W-->>L: Redirect to /learn
 ```
 
-### Vocabulary support
+### Vocabulary practice
 
-The vocabulary support question is also editable on the course card on `/learn`. The choice guides explanations and exercises in subsequent classes and practices. It does not change mastery scores or enable audio. Choose `I’m not sure yet` to clear the preference.
+On the web, open **Words** and choose a course, or use **Vocabulary** on its
+course card. On iPhone or iPad, open the course and tap **Vocabulary**.
+If the dictionary is empty, add course materials or choose **Prepare new words**.
 
-Classes and practices select vocabulary from the course dictionary and curriculum. They prioritize review and introduce more unseen words as the active vocabulary becomes solid. Imported words remain unmastered until assessed. Upload extraction currently produces a limited vocabulary sample, so uploading a vocabulary PDF does not guarantee every word is indexed.
+1. Start with **Review due** when it appears. Try up to eight words from memory. Type the meaning, write the word from its meaning, or listen and type the meaning. Check your answer to see the correction. **I can’t recall it** records a miss and shows the answer.
+2. Choose **Swipe words** to meet new words. Think of the meaning first. Swipe left to reveal it and mark the word as still learning. Swipe right if you know it. You can also use the buttons or, on the web, the arrow keys when the card has focus.
+3. Use **Recall** during a swipe session to try the last eight words you marked as still learning. **Try spelling** reverses the prompt. A missed word can return once after another card. These extra attempts leave the first result and review date intact.
+4. Choose **Save and leave** on the web or **Close** on iPhone or iPad to pause. Use the resume button to reopen the latest unfinished set for this course. **Course notes only** keeps practice and the resume link within that scope.
+
+After a swipe set, Sotto uses remaining dictionary words first. When you
+finish the last new words, it asks your configured model for more. The request
+includes the language pair, course level and up to 200 recent words to avoid
+duplicates. A second request checks the proposed set. Provider fees may apply.
+Review generated meanings in the dictionary and edit them as needed.
+
+While new words are pending or unavailable, choose **Swipe saved words** to
+cycle through previously reviewed words without moving their review dates.
+Completing a set of familiar words or reopening a finished set won’t start
+a new model request. Choose **Prepare new words** when you want another set.
+If the server is unreachable between sets, you can repeat the last set.
+Fresh words require a working provider or new course material.
+
+To study specific words, select up to 24 in the dictionary and choose
+**Practice selection**. **Custom practice** lets you change the exercise or
+limit the set to your notes and uploads. A word selection or a notes-only
+session ends with your chosen words. Set your preferred exercise in the
+vocabulary support options. Listening requires local speech.
+
+The delayed result counts first answers at least 24 hours after the previous
+recorded review, among the last 100 typed and listening checks. It excludes
+flashcard ratings and extra practice. You may still have seen a word between
+reviews. The result describes how you did on those checks.
+
+![Mobile learner swiping through a set and recalling a missed word](assets/vocabulary-study/swipe-and-recall.gif)
 
 ## 4. Normal Class Flow
 
@@ -595,6 +627,10 @@ Practice updates the memory graph and spaced-repetition state. It does not advan
 ### Memory graph
 
 Use `/memory` to inspect course-scoped vocabulary and grammar.
+
+Select a vocabulary node and choose **Practice this word** to open the
+dictionary with that word selected. New words have no review date until their
+first recorded review.
 
 The graph combines evidence from classes, practice, live conversation, imported notes, and learning targets. Due or weak items feed future practice and class generation.
 

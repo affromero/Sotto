@@ -10,17 +10,14 @@ interface PushPromptProps {
 
 export function PushPrompt({ onEnable, onDismiss }: PushPromptProps) {
   return (
-    <div className={styles.banner} role="alert">
+    <div className={styles.banner} role="group" aria-label="Lesson notifications">
       <div className={styles.content}>
-        <span className={styles.icon} aria-hidden="true">
-          <Bell size={20} />
-        </span>
-        <p className={styles.message}>
-          Enable push notifications to know when your lesson is ready
-        </p>
+        <Bell size={18} aria-hidden="true" />
+        <p>Get notified when your lesson is ready.</p>
       </div>
       <div className={styles.actions}>
         <button
+          type="button"
           className={styles.enableButton}
           onClick={onEnable}
           aria-label="Enable push notifications"
@@ -28,11 +25,12 @@ export function PushPrompt({ onEnable, onDismiss }: PushPromptProps) {
           Enable
         </button>
         <button
+          type="button"
           className={styles.dismissButton}
           onClick={onDismiss}
           aria-label="Dismiss push notification prompt"
         >
-          <X size={18} />
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
     </div>

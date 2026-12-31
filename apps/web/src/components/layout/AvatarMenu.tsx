@@ -47,7 +47,7 @@ export function AvatarMenu({ user }: { user: AvatarMenuUser }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const [household, setHousehold] = useState<ProfileDTO[] | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -61,15 +61,6 @@ export function AvatarMenu({ user }: { user: AvatarMenuUser }) {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
 
   const avatarUrl = resolveProfileAvatar(user.id, user.image).image;
   const name = user.name || user.email || 'Learner';
@@ -112,8 +103,23 @@ export function AvatarMenu({ user }: { user: AvatarMenuUser }) {
   }
 
   return (
-    <div className={styles.root} ref={ref}>
+    <div
+      className={styles.root}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault();
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         className={`${styles.trigger} ${open ? styles.open : ''}`}
         onClick={() => setOpen((o) => !o)}

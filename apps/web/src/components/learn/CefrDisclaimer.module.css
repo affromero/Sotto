@@ -11,7 +11,7 @@
   font-family: var(--sans);
   font-size: 13.5px;
   line-height: 1.5;
-  color: var(--ink-mute);
+  color: var(--ink-soft, var(--color-text-secondary));
 }
 
 .mark {
@@ -21,6 +21,9 @@
 }
 
 .compact {
-  padding: 8px 12px;
-  font-size: 13px;
+  max-width: none;
+  padding: 6px 2px;
+  font-size: 14px;
+  border: 0;
+  background: transparent;
 }

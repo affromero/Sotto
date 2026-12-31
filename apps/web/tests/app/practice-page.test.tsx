@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PracticePage from '@/app/(dashboard)/learn/practice/page';
 
@@ -32,7 +32,11 @@ beforeEach(() => {
     }
   );
   vi.stubGlobal('fetch', async () =>
-    Response.json({ due: { vocab: 0, grammar: 0 }, totalVocab: 0, recent: [] })
+    Response.json({
+      due: { vocab: 0, grammar: 0 },
+      totalVocab: 0,
+      recent: [{ id: 'review', kind: 'READING', status: 'ACTIVE', score: null }],
+    })
   );
 });
 
@@ -44,20 +48,41 @@ afterEach(() => {
 
 it('shows only the selected owned course when opened from its course card', async () => {
   render(await PracticePage({ searchParams: Promise.resolve({ course: 'de' }) }));
+  expect(await screen.findByRole('link', { name: 'History for German' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Back to courses' })).toHaveAttribute('href', '/learn');
   expect(screen.getByRole('heading', { name: 'German' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Spanish' })).not.toBeInTheDocument();
 });
 
-it('shows all owned courses when no course is selected', async () => {
+it('offers placement when the learner has no courses', async () => {
+  boundary.courses.mockResolvedValueOnce([]);
   render(await PracticePage({}));
-  expect(screen.getByRole('heading', { name: 'German' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Spanish' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Take placement test' })).toHaveAttribute(
+    'href',
+    '/learn/placement'
+  );
+  expect(screen.queryByRole('group', { name: 'Practice scope' })).not.toBeInTheDocument();
+});
+
+it('shows every owned course and links to the corresponding saved sessions', async () => {
+  render(await PracticePage({}));
+  for (const course of ['German', 'Spanish']) {
+    const section = screen.getByRole('region', { name: course });
+    const history = await within(section).findByRole('link', { name: `History for ${course}` });
+    const heading = within(section).getByRole('heading', { name: 'Practice sessions' });
+    const target = (history.getAttribute('href') ?? '').slice(1);
+    expect(document.getElementById(target)).toBe(heading);
+  }
   expect(screen.queryByRole('heading', { name: 'Private' })).not.toBeInTheDocument();
 });
 
 it('does not fall back to another course for an unowned selection', async () => {
   render(await PracticePage({ searchParams: Promise.resolve({ course: 'private' }) }));
   expect(screen.getByText('Course not found.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Choose another course' })).toHaveAttribute(
+    'href',
+    '/learn/practice'
+  );
   expect(screen.queryByRole('heading', { name: 'German' })).not.toBeInTheDocument();
 });
 
@@ -102,6 +127,7 @@ it('opens owned saved work without generating a new exercise from conflicting pa
     })
   );
   expect(await screen.findByLabelText('Back to practice menu')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'German' })).toBeVisible();
   expect(requests).toContain('GET /api/v1/practice/train');
   expect(requests.some((request) => request.startsWith('POST'))).toBe(false);
 });

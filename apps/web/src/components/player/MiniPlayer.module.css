@@ -15,39 +15,17 @@
 }
 
 .seekBar {
-  position: absolute;
-  top: -4px;
-  left: 0;
-  right: 0;
-  height: 12px;
+  flex: 1.5;
+  min-width: 64px;
+  max-width: 52%;
+  height: 44px;
+  accent-color: var(--color-primary);
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  z-index: 1;
-  touch-action: none;
+  touch-action: pan-y;
 }
 
-.seekTrack {
-  width: 100%;
-  height: 3px;
-  background: rgba(128, 128, 128, 0.2);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-
-.seekBar:hover .seekTrack {
-  height: 5px;
-}
-
-.seekFill {
-  height: 100%;
-  background: var(--gradient-warm);
-  border-radius: var(--radius-full);
-  transition: width 100ms linear;
-}
-
-.seekBar:hover .seekFill {
-  box-shadow: 0 0 8px rgba(63, 79, 176, 0.4);
+.seekBar:disabled {
+  cursor: default;
 }
 
 .content {
@@ -64,6 +42,12 @@
   padding: 0;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.content button:focus-visible,
+.seekBar:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .artwork {
@@ -91,7 +75,8 @@
 
 .info {
   flex: 1;
-  min-width: 0;
+  min-width: 44px;
+  min-height: 44px;
   border: none;
   background: none;
   padding: 0;
@@ -120,6 +105,9 @@
   color: var(--color-primary);
   font-weight: 500;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .playButton {
@@ -157,7 +145,7 @@
   border-radius: var(--radius-full);
   border: none;
   background: transparent;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
   transition: all var(--transition-fast);
@@ -165,7 +153,7 @@
 
 .closeButton:hover {
   background: var(--color-surface-hover);
-  color: var(--color-text-secondary);
+  color: var(--color-text-primary);
 }
 
 /* Ambient glow — opacity-only, no box-shadow animation */
@@ -195,7 +183,7 @@
   }
 }
 
-/* Dark mode: glass effect + amber progress glow */
+/* Dark mode */
 :global([data-theme='dark']) .miniPlayer {
   background: var(--glass-bg);
   backdrop-filter: blur(var(--glass-blur-strong));
@@ -203,16 +191,6 @@
   box-shadow:
     0 -4px 20px rgba(0, 0, 0, 0.3),
     0 -1px 0 rgba(255, 255, 255, 0.04) inset;
-}
-
-:global([data-theme='dark']) .seekFill {
-  box-shadow:
-    0 0 12px rgba(232, 137, 15, 0.35),
-    0 0 4px rgba(232, 137, 15, 0.2);
-}
-
-:global([data-theme='dark']) .time {
-  color: var(--color-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -232,12 +210,11 @@
 
 @media (max-width: 768px) {
   .content {
-    padding: 0 var(--spacing-md);
-    gap: var(--spacing-sm);
+    padding: 0 var(--spacing-sm);
+    gap: var(--spacing-xs);
   }
 
-  .artwork {
-    width: 40px;
-    height: 40px;
+  .seekBar {
+    flex: 0 0 calc(25vw - 16px);
   }
 }

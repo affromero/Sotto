@@ -1,68 +1,43 @@
-/* MobileNav - Bottom tab navigation for mobile */
-
 .mobileNav {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  inset: auto 0 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  gap: var(--spacing-xs);
+  padding: 5px var(--spacing-sm) calc(6px + env(safe-area-inset-bottom, 0px));
   background: var(--color-surface);
   border-top: 1px solid var(--color-border);
-  z-index: var(--z-sticky);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .mobileNavWithPlayer {
   bottom: calc(var(--mini-player-height) + env(safe-area-inset-bottom, 0px));
-  padding-bottom: 0;
+  padding-bottom: 6px;
 }
 
 .tab {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  flex: 1;
-  min-height: 44px;
-  padding: var(--spacing-sm) 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-  transition: color var(--transition-fast);
+  gap: var(--spacing-xs);
+  min-height: 52px;
+  border-radius: var(--radius-xl);
+  font: 500 12px/1.2 var(--font-body);
+  color: var(--color-text-secondary);
+  transition: none;
 }
 
-.tabIcon {
-  width: 22px;
-  height: 22px;
-  color: var(--color-text-tertiary);
-  transition: color var(--transition-fast);
+.tab:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
 }
 
-.tabLabel {
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  line-height: 1;
-  transition: color var(--transition-fast);
-}
-
-/* Active state */
-
-.tabActive .tabIcon {
+.tab[aria-current='page'] {
   color: var(--color-primary);
-}
-
-.tabActive .tabLabel {
-  color: var(--color-primary);
+  background: var(--color-primary-subtle);
   font-weight: 600;
 }
-
-/* Hidden on desktop */
 
 @media (min-width: 769px) {
   .mobileNav {

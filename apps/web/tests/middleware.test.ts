@@ -88,6 +88,9 @@ describe('public proxy routes without a database', () => {
     '/.well-known/other-file',
     '/terms/private',
     '/illustrations/class-conversation.svg/private',
+    '/illustrations/course-book.webp/private',
+    '/illustrations/vocabulary.webp/private',
+    '/illustrations/private.webp',
     '/illustrations/private.svg',
     '/illustrations-private/class-conversation.svg',
     '/access/security',
@@ -171,10 +174,16 @@ describe('public proxy routes without a database', () => {
     }
   );
   it.each(['true', 'false'])(
-    'serves exact public support reads without shared state in self-hosted mode %s',
+    'serves only exact support and illustration reads without shared state in self-hosted mode %s',
     async (mode) => {
       vi.stubEnv('SELF_HOSTED', mode);
-      for (const path of ['/support', '/about', '/illustrations/class-conversation.svg']) {
+      for (const path of [
+        '/support',
+        '/about',
+        '/illustrations/class-conversation.svg',
+        '/illustrations/course-book.webp',
+        '/illustrations/vocabulary.webp',
+      ]) {
         const url = new URL(path, 'http://localhost:3000');
         for (const method of ['GET', 'HEAD']) {
           const response = await proxy(new NextRequest(url, { method }));

@@ -22,6 +22,21 @@ function data(overrides: Partial<ActivityData> = {}): ActivityData {
 }
 
 describe('ActivityHeatmap', () => {
+  it('shows a first activity prompt instead of a year of empty squares', () => {
+    render(<ActivityHeatmap data={data({ days: new Map([['2024-01-01', { vocab: 3 }]]) })} />);
+    expect(screen.getByText(/start your activity calendar/)).toBeVisible();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('lets keyboard users scroll the calendar with a key for visible categories only', () => {
+    render(<ActivityHeatmap data={data()} />);
+    const calendar = screen.getByRole('group', { name: 'Activity calendar' });
+    calendar.focus();
+    expect(calendar).toHaveFocus();
+    expect(screen.getByText('vocabulary')).toBeVisible();
+    expect(screen.queryByText('reading')).toBeNull();
+  });
+
   it('shows the current and longest streak', () => {
     render(<ActivityHeatmap data={data()} />);
     expect(screen.getByText(/day streak/)).toBeTruthy();
@@ -31,7 +46,7 @@ describe('ActivityHeatmap', () => {
 
   it('describes an active day with its per-category breakdown in the tooltip', () => {
     const { container } = render(<ActivityHeatmap data={data()} />);
-    const active = container.querySelector('[title="Sun Aug 16, 2026 — 2 vocabulary, 1 class"]');
+    const active = container.querySelector('[title="Sun Aug 16, 2026 · 2 vocabulary, 1 class"]');
     expect(active).toBeTruthy();
     expect(active?.getAttribute('data-cat')).toBe('vocab');
     expect(active?.getAttribute('data-tier')).toBe('2');
@@ -39,7 +54,7 @@ describe('ActivityHeatmap', () => {
 
   it('marks inactive days with tier 0 and no category', () => {
     const { container } = render(<ActivityHeatmap data={data()} />);
-    const idle = container.querySelector('[title="Sat Aug 15, 2026 — no activity"]');
+    const idle = container.querySelector('[title="Sat Aug 15, 2026 · no activity"]');
     expect(idle).toBeTruthy();
     expect(idle?.getAttribute('data-cat')).toBeNull();
     expect(idle?.getAttribute('data-tier')).toBe('0');
@@ -50,7 +65,7 @@ describe('ActivityHeatmap', () => {
     const cells = container.querySelectorAll('[title]');
     expect(cells.length).toBe(365);
     expect(
-      container.querySelector('[title="Mon Aug 17, 2026 — 1 speaking"]')?.getAttribute('data-cat')
+      container.querySelector('[title="Mon Aug 17, 2026 · 1 speaking"]')?.getAttribute('data-cat')
     ).toBe('speaking');
   });
 

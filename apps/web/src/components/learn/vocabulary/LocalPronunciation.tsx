@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import styles from './LocalPronunciation.module.css';
 
-export function LocalPronunciation({ endpoint }: { endpoint: string }) {
+export function LocalPronunciation({
+  endpoint,
+  profileId,
+}: {
+  endpoint: string;
+  profileId?: string;
+}) {
   const [status, setStatus] = useState<'idle' | 'preparing' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -13,7 +19,7 @@ export function LocalPronunciation({ endpoint }: { endpoint: string }) {
       request.current?.abort();
       audio.current?.pause();
     },
-    [endpoint]
+    [endpoint, profileId]
   );
 
   async function play() {
@@ -26,11 +32,15 @@ export function LocalPronunciation({ endpoint }: { endpoint: string }) {
       for (let attempt = 0; attempt < 60; attempt++) {
         const response = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(profileId && { 'x-sotto-expected-profile-id': profileId }),
+          },
           body: JSON.stringify({ retry: attempt === 0 && status === 'error' }),
           signal: controller.signal,
         });
         const body = (await response.json()) as { status?: string; error?: string };
+        if (controller.signal.aborted) return;
         if (!response.ok || ['FAILED', 'UNRESOLVED'].includes(body.status ?? ''))
           throw new Error(
             body.error ?? 'Local pronunciation is unavailable. Check local speech in Settings.'

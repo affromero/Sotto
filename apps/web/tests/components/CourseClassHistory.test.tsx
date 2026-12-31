@@ -115,4 +115,12 @@ describe('CourseClassHistory', () => {
 
     expect(screen.getByText(/classes you start or complete will appear here/i)).toBeInTheDocument();
   });
+
+  it('uses the lesson title when a saved source name is blank', () => {
+    render(
+      <CourseClassHistory courseTitle="Spanish" classes={[makeClass({ sourceTitle: '   ' })]} />
+    );
+    expect(screen.getByRole('heading', { name: 'Ordering coffee' })).toBeVisible();
+    expect(screen.getByRole('link', { name: /open Ordering coffee workbook/i })).toBeVisible();
+  });
 });

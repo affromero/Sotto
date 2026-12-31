@@ -1,6 +1,6 @@
 # Local Development Guide - Sotto
 
-> **Date**: 2026-10-20
+> **Date**: 2026-12-31
 >
 > **Summary**: Run Sotto locally without a hosted secret manager, production database sync, cloud storage, or hosted infrastructure. The default local path uses PostgreSQL, Redis, local file storage, and explicit provider configuration.
 
@@ -343,20 +343,22 @@ not demonstrate knowledge. New words remain unseen until studied or assessed.
 Class and practice selection reuse due and weak dictionary words and pace new
 introductions using demonstrated recall.
 
-Flashcards reveal meanings without increasing mastery. Meaning, word, and
-listening recall record each first response once, with feedback and spaced
-review. Answers use dictionary meanings and explicitly saved aliases; editing
-them affects future sessions. Recall estimates describe the current scheduler,
-and one correct answer does not mean a word is mastered. Learners can optionally
-describe vocabulary difficulties during onboarding and change that preference
-in course settings. This guides practice support, rather than diagnosing a
-fixed learning style.
+The [vocabulary flow](./06-user-flows.md#vocabulary-practice) separates
+flashcard self-ratings from typed and listening recall. A first swipe schedules
+a review. Further swipes through familiar words and extra practice leave the
+schedule alone. A due review records the first answer once, even across tabs.
+Meaning checks accept the dictionary translation and explicit alternatives.
+Spelling checks preserve capitalization and accents. Edits apply to future sets.
 
-Spaced practice and retrieval with feedback inform this approach. See the
-[second-language spacing meta-analysis](https://doi.org/10.1111/lang.12479) and
-[retrieval-practice experiment](https://doi.org/10.1126/science.1152408).
-Sotto's exact pacing thresholds are product heuristics, not validated individual
-memory measurements.
+The exercise design draws on three findings.
+
+- [Kim and Webb's analysis of 48 experiments](https://onlinelibrary.wiley.com/doi/10.1111/lang.12479) found that spacing practice helps second-language learning. Longer gaps helped on delayed tests even when immediate scores were similar.
+- [Karpicke and Roediger](https://pubmed.ncbi.nlm.nih.gov/18276894/) found that retrieving words again after a successful answer helped later recall. [Pashler and colleagues](https://pubmed.ncbi.nlm.nih.gov/15641900/) found that showing the correct answer after a mistake improved later retention.
+- [Webb's word-pair study](https://journals.sagepub.com/doi/full/10.1177/0033688209343854) found that practice direction affects which skills improve. Learners can retrieve both the meaning and the written word.
+
+Eight cards and a 24-hour threshold for reporting delayed recall are product
+choices. These studies do not establish a single best batch size or interval
+for every learner.
 
 Pronunciation requires explicitly configured local speech. The first request
 creates a course-owned cached asset; repeated playback reuses it. Changing the
@@ -367,7 +369,10 @@ remain visible and fenced until execution recovery confirms they can be retried.
 
 Apply the vocabulary study, pronunciation, and material-index Prisma migrations
 and regenerate Prisma when upgrading. No new environment variables are required.
-iOS links these study sessions to the web; the terminal reports web continuation.
+iPhone and iPad use the same study and refill routes as the web app. Update
+the server before using focused review and continuous swipe in the native
+app. Pending requests and drafts stay in the device Keychain until confirmed
+or explicitly discarded. The terminal directs learners to the web app.
 
 ---
 

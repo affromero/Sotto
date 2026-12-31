@@ -4361,6 +4361,11 @@
               "additionalProperties": false
             }
           },
+          "resumeSessionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
           "total": {
             "type": "integer",
             "minimum": 0,
@@ -4381,6 +4386,11 @@
           "counts": {
             "type": "object",
             "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "unseen": {
                 "type": "integer",
                 "minimum": 0,
@@ -4395,6 +4405,29 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "nextDueAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "nullable": true
+              },
+              "delayedRecall": {
+                "type": "object",
+                "properties": {
+                  "correct": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["correct", "total"],
+                "additionalProperties": false
               }
             },
             "required": ["unseen", "due", "strong"],
@@ -4553,6 +4586,10 @@
           "mode": {
             "type": "string",
             "enum": ["FLASHCARDS", "MEANING_RECALL", "WORD_RECALL", "LISTENING_RECALL"]
+          },
+          "focus": {
+            "type": "string",
+            "enum": ["SWIPE", "DUE"]
           },
           "wordIds": {
             "minItems": 1,
@@ -4768,6 +4805,11 @@
             "maximum": 9007199254740991
           },
           "nextSessionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "nextSwipeId": {
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -9856,6 +9898,13 @@
             "type": "string",
             "enum": ["FLASHCARDS", "MEANING_RECALL", "WORD_RECALL", "LISTENING_RECALL"]
           },
+          "focus": {
+            "type": "string",
+            "enum": ["SWIPE", "DUE"]
+          },
+          "practiceOnly": {
+            "type": "boolean"
+          },
           "courseNotesOnly": {
             "type": "boolean"
           },
@@ -9945,6 +9994,10 @@
                     "selfRating": {
                       "type": "string",
                       "enum": ["KNOWN", "UNKNOWN"]
+                    },
+                    "scheduleUnchanged": {
+                      "type": "boolean",
+                      "enum": [true]
                     },
                     "reviewedAt": {
                       "type": "string",
