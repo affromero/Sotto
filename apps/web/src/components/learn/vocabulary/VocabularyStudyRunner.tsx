@@ -192,6 +192,8 @@ function VocabularyStudyRunnerContent({
           const { saved, index: savedIndex } = readRating(raw, start);
           setPending(saved);
           setIndex(savedIndex);
+          // A stored rating says nothing about permission to request a paid refill.
+          if (start.focus === 'SWIPE') setPauseAfterSet(true);
           setError('A saved rating needs confirmation. Retry it to continue.');
         }
       } catch {
@@ -359,6 +361,7 @@ function VocabularyStudyRunnerContent({
             setSession(latest);
             setIndex(restored.index);
             setPending(restored.saved);
+            if (latest.focus === 'SWIPE') setPauseAfterSet(true);
             setSessionConflict(false);
             setRatingStorageError(false);
             setError('Another tab saved a rating for this card. Retry it to continue.');

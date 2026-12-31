@@ -314,7 +314,9 @@ you can also prepare a new set. Saving a meaning never asks a model for words.
 
 Turn on **Pause after this set** to finish the current set and see results
 without opening another set or asking your model for words. The switch
-resets when you leave the session or start another set.
+resets when you leave the session or start another set. If you reopen a set
+with a saved swipe awaiting confirmation, the switch starts on. You can
+retry the swipe and see results before deciding whether to get more words.
 
 If you reveal the last meaning, choose **See results** to pause and practice
 missed words, or **Next word** to keep swiping. Sotto uses any remaining

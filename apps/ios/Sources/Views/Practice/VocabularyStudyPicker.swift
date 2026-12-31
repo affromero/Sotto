@@ -168,7 +168,7 @@ struct VocabularyStudyPicker: View {
                 }
             }
             .pickerStyle(.inline)
-            if selected.isEmpty && (hasStudyWords || query.courseNotesOnly) {
+            if selected.isEmpty && hasStudyWords {
                 Button(query.courseNotesOnly ? "Practice course notes" : "Start practice") {
                     Task { await start() }
                 }
@@ -385,14 +385,17 @@ struct VocabularyStudyOverview: View {
             if courseNotesOnly {
                 Label("Course notes only", systemImage: "doc.text")
                     .foregroundStyle(SottoTheme.primary)
-            } else if total == 0 {
+            }
+            if total == 0 {
                 Text("Your dictionary is empty.")
                     .foregroundStyle(SottoTheme.muted)
             } else if counts.hasStudyWords == false {
-                Text("Add a meaning to a word in your dictionary to start practicing.")
+                Text(courseNotesOnly
+                     ? "Add a meaning to a word from your notes to start practicing."
+                     : "Add a meaning to a word in your dictionary to start practicing.")
                     .foregroundStyle(SottoTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
+            } else if !courseNotesOnly {
                 if counts.due > 0 {
                     Text("\(counts.due) due · \(counts.unseen) new")
                         .font(.headline).foregroundStyle(SottoTheme.ink)

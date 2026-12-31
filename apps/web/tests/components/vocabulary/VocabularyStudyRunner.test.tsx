@@ -168,6 +168,8 @@ describe('dictionary recall and study', () => {
     'paused at the last correction',
     'paused before a known word',
     'paused before a reveal',
+    'paused before a known word and reloaded',
+    'paused before a reveal and reloaded',
   ])(
     'keeps new words available manually without starting paid preparation for %s',
     async (scenario) => {
@@ -177,8 +179,10 @@ describe('dictionary recall and study', () => {
       if (scenario === 'saved-only') start.practiceOnly = true;
       const conflict = scenario === 'completed in another tab';
       const pauseAhead = scenario.startsWith('paused before');
+      const reload = scenario.endsWith('and reloaded');
       const pause =
-        scenario === 'paused at the last correction' || scenario === 'paused before a reveal';
+        scenario === 'paused at the last correction' ||
+        scenario.startsWith('paused before a reveal');
       const reveal = pause || scenario === 'earlier reveal';
       if (scenario.startsWith('earlier'))
         start.cards.push({ id: crypto.randomUUID(), prompt: 'Baum', feedback: null });
@@ -204,6 +208,7 @@ describe('dictionary recall and study', () => {
         studied: completed.cards.length,
         completedAt: new Date().toISOString(),
       };
+      if (reload) fetchMock.mockRejectedValueOnce(new Error('Offline'));
       if (conflict)
         fetchMock.mockResolvedValueOnce(
           Response.json({ error: 'Another tab finished.' }, { status: 409 })
@@ -221,7 +226,7 @@ describe('dictionary recall and study', () => {
           },
         })
       );
-      render(<VocabularyStudyRunner start={start} onDone={vi.fn()} />);
+      const tab = render(<VocabularyStudyRunner start={start} onDone={vi.fn()} />);
       const choice = () =>
         screen.getByRole('button', { name: reveal ? 'Reveal meaning' : 'Know it' });
       await waitFor(() => expect(choice()).toBeEnabled());
@@ -235,6 +240,12 @@ describe('dictionary recall and study', () => {
         expect(stop).toBeChecked();
       }
       await user.click(choice());
+      if (reload) {
+        expect(await screen.findByRole('alert')).toHaveTextContent('Offline');
+        tab.unmount();
+        render(<VocabularyStudyRunner start={start} onDone={vi.fn()} />);
+        await user.click(await screen.findByRole('button', { name: 'Retry saved response' }));
+      }
       if (conflict)
         await user.click(await screen.findByRole('button', { name: 'Check saved progress' }));
       if (pause) {
@@ -411,6 +422,7 @@ describe('dictionary recall and study', () => {
 
   it('can recover a newer saved swipe after a lost response in another tab', async () => {
     const first = session('FLASHCARDS');
+    first.focus = 'SWIPE';
     const confirmed = feedback(first, 'STUDIED');
     confirmed.cards[0]!.feedback!.selfRating = 'UNKNOWN';
     const second = { id: crypto.randomUUID(), prompt: 'Tisch', feedback: null };
@@ -433,6 +445,7 @@ describe('dictionary recall and study', () => {
     await user.click(screen.getByRole('button', { name: 'Retry saved response' }));
     await user.click(await screen.findByRole('button', { name: 'Check saved progress' }));
     expect(await screen.findByRole('heading', { name: 'Tisch' })).toBeVisible();
+    expect(screen.getByRole('switch', { name: 'Pause after this set' })).toBeChecked();
     expect(localStorage.getItem(key)).toBe(newer);
     const rated = feedback(confirmed, 'STUDIED');
     rated.cards[1]!.feedback!.selfRating = 'KNOWN';

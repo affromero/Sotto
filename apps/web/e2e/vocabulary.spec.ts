@@ -638,7 +638,21 @@ test('imported words progress through review, refill, resumed study, and the mem
     await database.learnerReviewEvent.count({ where: { practiceSessionId: nextSession } })
   ).toBe(3);
 
+  // Reopening a set with an unsent rating must not restore automatic paid preparation.
+  await stop.click();
+  await expect(stop).toBeChecked();
+  await page.route(`**/api/v1/practice/${nextSession}/vocabulary`, (route) => route.abort(), {
+    times: 1,
+  });
   await page.getByRole('button', { name: 'Reveal meaning' }).tap();
+  const retry = page.getByRole('button', { name: 'Retry saved response' });
+  await expect(retry).toBeEnabled();
+  await page.reload();
+  await expect(retry).toBeEnabled();
+  await expect(stop).toBeChecked();
+  await retry.tap();
+  await expect(page.getByText('Still learning', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next word' })).toHaveCount(0);
   await page.getByRole('button', { name: 'See results' }).tap();
   await expect(prepare).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Practice 2 words again' })).toBeVisible();

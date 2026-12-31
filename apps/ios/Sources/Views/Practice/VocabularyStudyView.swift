@@ -334,6 +334,8 @@ struct VocabularyStudyView: View {
                 }
             }
             pending = try VocabularyPendingStore(client: client, scope: actionScope).load(SottoVocabularyAction.self)
+            // A recovered rating confirms that word only. The previous pause choice is not stored.
+            if session.focus == .swipe, pending?.action == "RATE" { pauseAfterSet = true }
             if let itemId = pending?.itemId {
                 guard let savedIndex = cards.firstIndex(where: { $0.id == itemId }) else {
                     throw SottoAPIError.message("This saved response belongs to a different card.")

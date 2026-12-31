@@ -32,6 +32,15 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Review due"].exists)
         XCTAssertFalse(app.buttons["Start practice"].exists)
 
+        let notes = app.switches["Course notes only"].firstMatch
+        tap(notes, in: app)
+        let guidance = app.staticTexts["Add a meaning to a word from your notes to start practicing."]
+        XCTAssertTrue(guidance.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Practice course notes"].exists)
+        XCTAssertFalse(app.buttons["Prepare new words"].exists)
+        tap(notes, in: app)
+        XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 5), app.debugDescription)
+
         let add = app.buttons["Add meaning for Haus"]
         for _ in 0..<4 where !add.exists { app.swipeUp() }
         XCTAssertFalse(app.buttons["Select Haus"].exists)
@@ -47,9 +56,9 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/v1/courses/flashcards-course/vocabulary/refill") })
     }
 
-    func testPausingAfterKnownWordsShowsResultsAndResetsForTheNextSet() async throws {
+    func testPauseResetsForANewSetAndReturnsForAnUncommittedFinalSwipe() async throws {
         continueAfterFailure = false
-        let fixture = FlashcardStudyFixture()
+        let fixture = FlashcardStudyFixture(interruptFinalRating: true)
         let server = try LocalHTTPServer { fixture.respond($0) }
         try await server.start()
         defer { server.stop() }
@@ -68,6 +77,21 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(pause.waitForExistence(timeout: 5))
         XCTAssertEqual(pause.value as? String, "0")
+
+        // The last rating never reached the server. The reopened set is still active.
+        tap(pause, in: app)
+        tap(app.buttons["Know it"], in: app)
+        let retry = app.buttons["Retry saved response"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 15), app.debugDescription)
+        tap(app.buttons["Close"], in: app)
+        tap(app.buttons["Vocabulary, Flashcards and word review"], in: app)
+        tap(app.buttons["Resume vocabulary study"], in: app)
+        XCTAssertTrue(retry.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(pause.value as? String, "1")
+        tap(retry, in: app)
+        XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["1 known · 0 still learning"].exists)
+        XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/v1/courses/flashcards-course/vocabulary/refill") })
     }
 
     func testSwipesCarryMissesIntoTheNextSetAndRecoverALostFinalRatingWithoutGenerating() async throws {
@@ -185,15 +209,17 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
     private let savedSwipeId = UUID().uuidString.lowercased()
     private var nextOpened = false
     private var finalRating: Rating?
-    private var restoredReceipt = false
+    private let interruptFinalRating: Bool
+    private var reopenedFinalSet = false
     private var pending: Rating?
     private var saved: [Rating] = []
     private var received: [String] = []
     private var resumed = false
     private var importedMeaning: String?
 
-    init(missingMeaning: Bool = false) {
+    init(missingMeaning: Bool = false, interruptFinalRating: Bool = false) {
         importedMeaning = missingMeaning ? "  " : nil
+        self.interruptFinalRating = interruptFinalRating
     }
 
     var attempts: [String] { lock.withLock { received } }
@@ -261,24 +287,27 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
                 if parts[1].hasSuffix("?sessionId=\(sessionId)") {
                     return .json(#"{"status":"NOT_NEEDED","canRetry":false,"nextSwipeId":"\#(nextId)"}"#)
                 }
-                guard restoredReceipt, parts[1].hasSuffix("?sessionId=\(nextId)") else { break }
+                guard reopenedFinalSet, finalRating != nil, parts[1].hasSuffix("?sessionId=\(nextId)") else { break }
                 let hash = String(repeating: "a", count: 64)
                 return .json(#"{"status":"AVAILABLE","canRetry":false,"nextSwipeId":"\#(savedSwipeId)","request":{"operationId":"\#(operationId)","generation":1,"triggerSessionId":"\#(nextId)","sourceHash":"\#(hash)"}}"#)
             default:
                 guard let sessionId else { break }
                 if nextOpened, path == "/api/v1/practice/\(nextId)", method == "GET" {
-                    restoredReceipt = finalRating != nil
+                    reopenedFinalSet = finalRating != nil || pending != nil
                     return .json(projection(nextId))
                 }
                 if nextOpened, path == "/api/v1/practice/\(nextId)/vocabulary", method == "POST",
                    let rating = try? JSONDecoder().decode(Rating.self, from: body),
                    rating.action == "RATE", rating.expectedRevision == 0, rating.itemId == "4" {
                     received.append("\(rating.itemId):\(rating.rating)")
-                    if finalRating == nil {
-                        finalRating = rating
-                        return .init(status: 503, headers: [:], body: #"{"error":"Lost receipt"}"#)
+                    if finalRating == nil, pending == nil {
+                        if interruptFinalRating { pending = rating }
+                        else { finalRating = rating }
+                        return .init(status: 503, headers: [:], body: #"{"error":"Interrupted final rating"}"#)
                     }
-                    guard restoredReceipt, finalRating == rating else { break }
+                    guard reopenedFinalSet, (finalRating ?? pending) == rating else { break }
+                    finalRating = rating
+                    pending = nil
                     return .json(projection(nextId))
                 }
                 if path == "/api/v1/practice/\(sessionId)", method == "GET" {
