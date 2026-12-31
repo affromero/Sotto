@@ -62,10 +62,14 @@ npm run test --workspace=@sotto/web -- tests/lib/tts-language-support.test.ts te
 
 <!-- Any limitations, unsupported languages, or provider-specific caveats. -->
 
-## Screenshots or recordings
+## Before and after
 
-<!-- For visible UI changes, include before and after screenshots or a recording.
-Write "Not applicable" for other changes. -->
+<!-- Include labeled Before and After screenshots or recordings for each
+changed flow on the affected mobile and desktop layouts. Match the task,
+sample data, theme and viewport. For new screens, show the previous workflow
+or mark the screen as new if there was no equivalent. Include a GIF for new
+features. A labeled comparison GIF covers both requirements. Verify the media
+renders in the PR. For nonvisual changes, write "Not applicable". -->
 
 ## Checklist
 
