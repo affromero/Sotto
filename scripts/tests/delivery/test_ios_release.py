@@ -51,6 +51,23 @@ class ReleaseAdmissionTests(unittest.TestCase):
             with self.subTest(mismatch=mismatch), self.assertRaises(SystemExit):
                 self.admit(**mismatch)
 
+    def test_both_selected_and_archived_device_sdks_must_qualify(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / 'Sotto.xcarchive'
+            app = archive / 'Products/Applications/Sotto.app'
+            app.mkdir(parents=True)
+            for selected, built in (('26.5', '27.1'), ('27.1', '26.5')):
+                (app / 'Info.plist').write_bytes(plistlib.dumps({
+                    'DTSDKName': f'iphoneos{built}', 'MinimumOSVersion': '18.0',
+                }))
+                with (
+                    self.subTest(selected=selected, archived=built),
+                    patch('subprocess.check_output', return_value=selected + '\n'),
+                    patch('subprocess.run'),
+                    self.assertRaisesRegex(SystemExit, 'iphoneos26[.]5'),
+                ):
+                    release.archive_app(archive)
+
 
 class SignedAppTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -64,7 +81,30 @@ class SignedAppTests(unittest.TestCase):
             'CFBundleIdentifier': 'fm.sotto.app', 'CFBundleShortVersionString': '1.3.0',
             'CFBundleVersion': '31', 'UIDeviceFamily': [1, 2],
             'ITSAppUsesNonExemptEncryption': False,
+            'DTSDKName': 'iphoneos27.1',
         }
+
+    def test_app_requires_an_ios_27_or_newer_device_sdk(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            plist = app / 'Info.plist'
+            for sdk in (None, 'iphoneos26.5', 'iphonesimulator27.1',
+                        'iphoneos27.bad', 'iphoneos27.1beta'):
+                with self.subTest(sdk=sdk):
+                    info = self.info.copy()
+                    if sdk is None:
+                        del info['DTSDKName']
+                    else:
+                        info['DTSDKName'] = sdk
+                    plist.write_bytes(plistlib.dumps(info))
+                    with self.assertRaisesRegex(SystemExit, 'iOS 27'):
+                        release.check_app(app, '1.3.0', '31')
+            for sdk in ('iphoneos27.0', 'iphoneos28.2'):
+                with self.subTest(sdk=sdk):
+                    plist.write_bytes(
+                        plistlib.dumps({**self.info, 'DTSDKName': sdk})
+                    )
+                    release.check_app(app, '1.3.0', '31')
 
     def test_debug_wrong_team_or_missing_applinks_cannot_ship(self) -> None:
         for name, value in (
@@ -164,6 +204,7 @@ class SignedAppTests(unittest.TestCase):
             'import',
             'unmatched',
             'export',
+            'sdk',
             'certificate',
             'profile',
         ):
@@ -278,6 +319,10 @@ class SignedAppTests(unittest.TestCase):
                     self.assertIn('-authenticationKeyPath', args)
                 if failure == 'export':
                     return subprocess.CompletedProcess(args, 1, stdout=b'')
+                if failure == 'sdk':
+                    (exported / 'Info.plist').write_bytes(
+                        plistlib.dumps({**self.info, 'DTSDKName': 'iphoneos26.5'})
+                    )
                 ipa.parent.mkdir()
                 ipa.write_bytes(b'ipa')
             elif tool == 'xcrun':
@@ -318,6 +363,7 @@ class SignedAppTests(unittest.TestCase):
                     'import': 'security import failed',
                     'unmatched': 'identity do not match',
                     'export': 'xcodebuild failed',
+                    'sdk': 'iOS 27',
                     'certificate': 'Unexpected IPA certificate',
                     'profile': 'Unexpected IPA certificate',
                     'validation': 'xcrun failed',

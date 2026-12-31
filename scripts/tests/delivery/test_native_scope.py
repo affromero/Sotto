@@ -1,11 +1,10 @@
 """Native checks follow actual changed paths, including deleted files."""
 
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-
+from pathlib import Path
 
 HELPER = Path(__file__).resolve().parents[2] / 'ci/native-scope.mjs'
 
@@ -52,10 +51,17 @@ class NativeScopeTests(unittest.TestCase):
         self.assertIn('android', selected)
         return selected
 
-    def test_ios_only_change_selects_ios_without_desktop(self) -> None:
-        self.write('apps/ios/Tests/ProfileTests.swift')
-        self.commit()
-        self.assertEqual(self.scope(), {'desktop': 'false', 'ios': 'true', 'android': 'false'})
+    def test_ios_app_and_release_changes_select_only_ios(self) -> None:
+        for path in ('apps/ios/Tests/ProfileTests.swift',
+                     '.github/workflows/ios-release.yml',
+                     'scripts/ci/ios_release.py'):
+            with self.subTest(path=path):
+                self.write(path)
+                self.commit()
+                self.assertEqual(self.scope(), {
+                    'desktop': 'false', 'ios': 'true', 'android': 'false',
+                })
+                self.base = self.git('rev-parse', 'HEAD')
 
     def test_desktop_icon_source_selects_desktop(self) -> None:
         self.write('apps/web/public/brand/sotto-mark.svg')
@@ -157,7 +163,7 @@ class NativeScopeTests(unittest.TestCase):
     def test_invalid_baseline_fails_instead_of_skipping_checks(self) -> None:
         result = subprocess.run(
             ['node', str(HELPER), '--base', 'missing-ref'],
-            cwd=self.root, capture_output=True, text=True,
+            cwd=self.root, capture_output=True, text=True, check=False,
             env={key: value for key, value in os.environ.items()
                  if not key.startswith('GIT_')},
         )
