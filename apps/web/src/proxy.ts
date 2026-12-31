@@ -63,6 +63,8 @@ export async function proxy(request: NextRequest) {
       '/support',
       '/about',
       '/illustrations/class-conversation.svg',
+      '/illustrations/course-book.webp',
+      '/illustrations/vocabulary.webp',
     ].includes(pathname) &&
     (request.method === 'GET' || request.method === 'HEAD')
   )

@@ -1,0 +1,69 @@
+.courses summary,
+.courses a,
+.empty a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  color: var(--color-primary);
+  cursor: pointer;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.courses summary {
+  width: fit-content;
+  list-style: none;
+}
+
+.courses summary::-webkit-details-marker {
+  display: none;
+}
+
+.courses summary svg {
+  flex-shrink: 0;
+}
+
+.courses[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.courses nav {
+  padding-inline: 1rem;
+  background-color: var(--color-surface);
+  border-radius: var(--radius-xl);
+}
+
+.courses a {
+  justify-content: space-between;
+  padding-block: 0.5rem;
+}
+
+.courses a + a {
+  border-top: 1px solid var(--color-border);
+}
+
+.courses a span {
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.courses a:hover,
+.empty a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.empty {
+  max-width: 52rem;
+  margin-inline: auto;
+}
+
+.empty h1 {
+  font: 500 2.5rem/1.1 var(--font-heading);
+}
+
+.empty p {
+  color: var(--color-text-secondary);
+  margin-block: 1rem;
+}

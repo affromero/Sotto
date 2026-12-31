@@ -61,6 +61,8 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
     let learningSelection: SottoLearningSelectionPreview.Snapshot?
     let courseNotesOnly: Bool?
     let mode: String?
+    let focus: SottoVocabularyFocus?
+    let practiceOnly: Bool?
     let selfRatingSupported: Bool?
     let ratingSummary: SottoVocabularyRatingSummary?
     let nativeLang: String?
@@ -123,7 +125,7 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
         case learnerAnswers, writingDrafts, progressRevision, submissionResult
         case preparationStatus, message, canRecover
         case practiceLevel, learningSelection, courseNotesOnly
-        case mode, selfRatingSupported, ratingSummary, nativeLang, targetLang, cards, receipt
+        case mode, focus, practiceOnly, selfRatingSupported, ratingSummary, nativeLang, targetLang, cards, receipt
     }
 
     init(from decoder: Decoder) throws {
@@ -152,6 +154,8 @@ struct SottoPracticeStart: Decodable, Identifiable, Equatable {
         learningSelection = try values.decodeIfPresent(SottoLearningSelectionPreview.Snapshot.self, forKey: .learningSelection)
         courseNotesOnly = try values.decodeIfPresent(Bool.self, forKey: .courseNotesOnly)
         mode = try values.decodeIfPresent(String.self, forKey: .mode)
+        focus = try values.decodeIfPresent(SottoVocabularyFocus.self, forKey: .focus)
+        practiceOnly = try values.decodeIfPresent(Bool.self, forKey: .practiceOnly)
         selfRatingSupported = try values.decodeIfPresent(Bool.self, forKey: .selfRatingSupported)
         ratingSummary = try values.decodeIfPresent(SottoVocabularyRatingSummary.self, forKey: .ratingSummary)
         nativeLang = try values.decodeIfPresent(String.self, forKey: .nativeLang)

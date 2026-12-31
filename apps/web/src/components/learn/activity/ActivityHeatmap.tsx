@@ -109,7 +109,7 @@ function cellTitle(cell: Cell): string {
   const [y, m, d] = cell.iso.split('-').map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
   const label = `${WEEKDAYS[date.getUTCDay()]} ${MONTHS[m - 1]} ${d}, ${y}`;
-  return cell.counts ? `${label} — ${describe(cell.counts)}` : `${label} — no activity`;
+  return `${label} · ${cell.counts && cell.total ? describe(cell.counts) : 'no activity'}`;
 }
 
 /** Month label for a week column when it contains the 1st of a month. */
@@ -127,7 +127,20 @@ function monthLabel(week: Cell[]): string | null {
  */
 export function ActivityHeatmap({ data }: Props) {
   const weeks = buildWeeks(data);
-  const activeDayCount = data.days.size;
+  const activeDays = weeks.flat().filter((day) => day.total > 0);
+  const activeDayCount = activeDays.length;
+  const categories = new Set(activeDays.map((day) => day.dominant));
+  if (!activeDayCount)
+    return (
+      <section className={styles.root} aria-labelledby="activity-heatmap-heading">
+        <h2 id="activity-heatmap-heading" className={styles.heading}>
+          Your activity
+        </h2>
+        <p className={styles.empty}>
+          Complete a class or practice session to start your activity calendar.
+        </p>
+      </section>
+    );
 
   return (
     <section className={styles.root} aria-labelledby="activity-heatmap-heading">
@@ -143,9 +156,9 @@ export function ActivityHeatmap({ data }: Props) {
       <p className={styles.srSummary}>
         Active on {activeDayCount} of the last 365 days. Current streak {data.currentStreak}{' '}
         {data.currentStreak === 1 ? 'day' : 'days'}, longest streak {data.longestStreak}{' '}
-        {data.longestStreak === 1 ? 'day' : 'days'}. Days bucket in {data.timeZone}.
+        {data.longestStreak === 1 ? 'day' : 'days'}. Dates use {data.timeZone}.
       </p>
-      <div className={styles.scroller}>
+      <div className={styles.scroller} tabIndex={0} role="group" aria-label="Activity calendar">
         <div
           className={styles.grid}
           role="img"
@@ -172,7 +185,7 @@ export function ActivityHeatmap({ data }: Props) {
         </div>
       </div>
       <div className={styles.legend} aria-hidden="true">
-        {LEGEND.map((category) => (
+        {LEGEND.filter((category) => categories.has(category)).map((category) => (
           <span key={category} className={styles.legendItem}>
             <i className={styles.legendSwatch} data-cat={category} data-tier={4} />
             {CATEGORY_LABELS[category]}

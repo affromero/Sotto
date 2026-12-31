@@ -61,7 +61,11 @@ describe('ProfilePicker', () => {
     expect(screen.getByText('Italian · A2')).toBeInTheDocument();
     expect(screen.getByText('Lena')).toBeInTheDocument();
     expect(screen.getByText('New learner')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /switch to marco/i })).toBeInTheDocument();
+    const active = screen.getByRole('button', { name: /switch to marco/i, current: true });
+    expect(active).toHaveAccessibleDescription(/Owner.*Italian · A2/);
+    expect(screen.getByRole('button', { name: /switch to lena/i })).toHaveAccessibleDescription(
+      'New learner'
+    );
     expect(screen.getByRole('button', { name: /add learner/i })).toBeInTheDocument();
   });
 
@@ -112,6 +116,31 @@ describe('ProfilePicker', () => {
       '/api/v1/profiles',
       expect.objectContaining({ method: 'POST' })
     );
+  });
+
+  it('selects avatars by keyboard and returns to the same learner on Escape', async () => {
+    const user = userEvent.setup();
+    render(<ProfilePicker profiles={[owner, member]} activeId="local-user" canCreateProfiles />);
+    await user.click(screen.getByRole('button', { name: 'Manage profiles' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Lena' }));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('radio', { name: 'Toucan' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Macaw' })).toBeChecked();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit Lena' })).toHaveFocus();
+  });
+
+  it('leaves the picker usable when a profile switch fails', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
+    const user = userEvent.setup();
+    render(<ProfilePicker profiles={[owner, member]} activeId="local-user" canCreateProfiles />);
+    await user.click(screen.getByRole('button', { name: 'Switch to Lena' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not switch profile');
+    expect(screen.getByRole('button', { name: 'Switch to Marco', current: true })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Manage profiles' })).toBeEnabled();
   });
 
   it('shows existing learners and management while hiding creation without owner authority', () => {

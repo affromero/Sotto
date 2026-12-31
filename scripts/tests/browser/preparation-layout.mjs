@@ -42,10 +42,12 @@ try {
           <main className={styles.root}>
             <div className={styles.courseCard}>
               <div className={styles.courseInfo}>Spanish A2</div>
-              <div className={styles.courseActions}>
-                <StartNextClass courseId='layout-test' activeClassId={null}/>
-                <a className={styles.practiceLink} href='/learn/practice'>Practice</a>
-              </div>
+              <StartNextClass profileId='learner' courseId='layout-test' activeClassId={null}>
+                <nav className={styles.courseActions}>
+                  <a className={styles.studyAction} href='/learn/practice'>Practice</a>
+                  <a className={styles.studyAction} href='/learn/vocabulary'>Vocabulary</a>
+                </nav>
+              </StartNextClass>
             </div>
           </main>
         );
@@ -107,15 +109,17 @@ try {
         );
     }
   };
-  const reserve = page.locator('summary').filter({ hasText: 'Subscription reserve' });
+  const reserve = page.locator('summary').filter({ hasText: 'Class options' });
   await reserve.waitFor({ timeout: 5_000 }).catch(async (error) => {
     throw new Error(
       `${error.message}\n${pageErrors.join('\n')}\n${await page.locator('body').innerText()}`
     );
   });
+  assert.equal(await page.getByLabel('Review rigor').isVisible(), false);
+  await assertVisibleBounds('button, summary, a', true);
   await reserve.click();
   await page.getByLabel('Percent to leave available').fill('30');
-  await assertVisibleBounds('input, button, summary', true);
+  await assertVisibleBounds('input, select, button, summary, a', true);
   await reserve.click();
   await page.getByText('Prepare a class later', { exact: true }).click();
   await page.screenshot({ path: join(artifacts, 'schedule-375.png'), fullPage: true });

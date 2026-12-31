@@ -1,6 +1,8 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { MemoryNode } from './MemoryGraph';
 import styles from './MemoryNodeDetail.module.css';
@@ -26,99 +28,136 @@ export function MemoryNodeDetail({
   formatDate = defaultFormatDate,
 }: MemoryNodeDetailProps) {
   const router = useRouter();
-  const masteryPercent = Math.round(node.strength * 100);
-  const kindLabel = node.kind === 'vocab' ? 'Vocabulary' : 'Grammar';
-  const practiceKind = node.kind === 'vocab' ? 'VOCAB' : 'GRAMMAR';
+  const panel = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const isWord = node.kind === 'vocab';
+  const unreviewed = isWord && !node.lastReviewed;
+  const strength = Math.round(node.strength * 100);
 
-  function handlePractice() {
+  useEffect(() => {
+    const current = document.activeElement;
+    if (current instanceof HTMLElement && !panel.current?.contains(current)) {
+      opener.current = current;
+    }
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [node.id]);
+
+  function close() {
+    onClose();
+    opener.current?.focus();
+  }
+
+  function practiceGrammar() {
     const courseParam = courseId ? `course=${encodeURIComponent(courseId)}&` : '';
-    router.push(`/learn/practice?${courseParam}kind=${practiceKind}`);
+    router.push(`/learn/practice?${courseParam}kind=GRAMMAR`);
   }
 
   return (
-    <aside className={styles.root} aria-label={`Details for ${node.label}`} role="complementary">
-      <header className={styles.header}>
+    <aside
+      ref={panel}
+      className={styles.root}
+      aria-label={`Details for ${node.label}`}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') close();
+      }}
+    >
+      <header>
         <div className={styles.titleRow}>
-          <span
-            className={`${styles.kindBadge} ${node.kind === 'vocab' ? styles.kindVocab : styles.kindGrammar}`}
-            aria-label={`Type: ${kindLabel}`}
-          >
-            {kindLabel}
-          </span>
+          <span>{isWord ? 'Vocabulary' : 'Grammar'}</span>
+          {!unreviewed && node.due && <span className={styles.due}>Review due</span>}
           <button
             type="button"
             className={styles.closeButton}
-            onClick={onClose}
+            onClick={close}
             aria-label="Close node detail"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
-
-        <h2 className={styles.label}>{node.label}</h2>
-        {node.translation && <p className={styles.translation}>{node.translation}</p>}
-      </header>
-
-      <div className={styles.body}>
-        <div className={styles.masteryRow}>
-          <span className={styles.masteryLabel}>Mastery</span>
-          <span className={styles.masteryPercent}>{masteryPercent}%</span>
-        </div>
-        <meter
-          className={styles.masteryMeter}
-          min={0}
-          max={100}
-          value={masteryPercent}
-          aria-label={`Mastery: ${masteryPercent}%`}
-        />
-
-        <dl className={styles.facts}>
-          <div>
-            <dt>Level</dt>
-            <dd>{node.cefrLevel ?? 'Open'}</dd>
-          </div>
-          <div>
-            <dt>Reviews</dt>
-            <dd>{node.reviewCount ?? 0}</dd>
-          </div>
-          <div>
-            <dt>Lapses</dt>
-            <dd>{node.lapseCount ?? 0}</dd>
-          </div>
-          <div>
-            <dt>Last</dt>
-            <dd>{formatDate(node.lastReviewed)}</dd>
-          </div>
-          <div>
-            <dt>Due</dt>
-            <dd>{formatDate(node.dueAt)}</dd>
-          </div>
-          <div>
-            <dt>Added</dt>
-            <dd>{formatDate(node.createdAt)}</dd>
-          </div>
-        </dl>
-
-        {node.partOfSpeech && <p className={styles.note}>{node.partOfSpeech}</p>}
-        {node.pronunciation && <p className={styles.note}>{node.pronunciation}</p>}
-
-        {node.due && (
-          <p className={styles.dueIndicator} role="status" aria-live="polite">
-            Review due
+        <h2 className={styles.label} dir="auto">
+          {node.label}
+        </h2>
+        {node.translation && (
+          <p className={styles.translation} dir="auto">
+            {node.translation}
           </p>
         )}
-      </div>
+        {(node.partOfSpeech || node.pronunciation) && (
+          <p className={styles.note} dir="auto">
+            {[node.partOfSpeech, node.pronunciation].filter(Boolean).join(' · ')}
+          </p>
+        )}
+      </header>
 
-      <footer className={styles.footer}>
+      {unreviewed ? (
+        <p className={styles.note}>Not reviewed yet</p>
+      ) : (
+        <div>
+          <div className={styles.strengthRow}>
+            <span>Estimated strength</span>
+            <strong>{strength}%</strong>
+          </div>
+          <meter
+            className={styles.meter}
+            min={0}
+            max={100}
+            value={strength}
+            aria-label="Estimated strength"
+          />
+        </div>
+      )}
+
+      <dl className={styles.facts}>
+        <div>
+          <dt>Last reviewed</dt>
+          <dd>{formatDate(node.lastReviewed)}</dd>
+        </div>
+        <div>
+          <dt>Due</dt>
+          <dd>{unreviewed || !node.dueAt ? 'Unscheduled' : formatDate(node.dueAt)}</dd>
+        </div>
+        <div>
+          <dt>Review streak</dt>
+          <dd>{node.reviewCount ?? 0}</dd>
+        </div>
+        <div>
+          <dt>Lapses</dt>
+          <dd>{node.lapseCount ?? 0}</dd>
+        </div>
+        <div>
+          <dt>Level</dt>
+          <dd>{node.cefrLevel ?? 'Open'}</dd>
+        </div>
+        <div>
+          <dt>Added</dt>
+          <dd>{formatDate(node.createdAt)}</dd>
+        </div>
+      </dl>
+
+      {isWord ? (
+        <Link
+          className={styles.practiceButton}
+          href={
+            courseId
+              ? `/learn/vocabulary?${new URLSearchParams({ course: courseId, word: node.id })}`
+              : '/learn/vocabulary'
+          }
+          prefetch={false}
+        >
+          {courseId ? 'Practice this word' : 'Open Words'}
+        </Link>
+      ) : (
         <button
           type="button"
           className={styles.practiceButton}
-          onClick={handlePractice}
+          onClick={practiceGrammar}
           aria-label={`Practice ${node.label} now`}
         >
-          Practice {node.kind === 'vocab' ? 'vocab' : 'grammar'}
+          Practice grammar
         </button>
-      </footer>
+      )}
     </aside>
   );
 }

@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Plus, Check, X, Trash2 } from 'lucide-react';
-import { GlassBead } from '@/components/landing/GlassBead';
+import { Plus, Check, X, Trash2, ChevronRight, Pencil } from 'lucide-react';
+import { EntryScreen } from './EntryScreen';
 import { ANIMAL_AVATARS } from '@/lib/avatars';
 import { langLabel } from '@/lib/languages';
 import type { HouseholdProfile } from '@/lib/profiles';
@@ -43,6 +43,14 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
   const [avatarSlug, setAvatarSlug] = useState(ANIMAL_AVATARS[0].slug);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const returnFocus = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (editor || busy || !returnFocus.current) return;
+    const previous = document.getElementById(returnFocus.current);
+    (previous ?? document.getElementById('manage-profiles'))?.focus();
+    returnFocus.current = null;
+  }, [editor, busy]);
 
   async function switchTo(profileId: string) {
     setBusy(true);
@@ -73,6 +81,7 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
   }
 
   function openCreate() {
+    returnFocus.current = 'add-learner';
     setName('');
     setAvatarSlug(ANIMAL_AVATARS[0].slug);
     setError(null);
@@ -80,6 +89,7 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
   }
 
   function openEdit(profile: HouseholdProfile) {
+    returnFocus.current = 'profile-' + profile.id;
     setName(profile.name);
     setAvatarSlug(slugFromAvatarUrl(profile.avatarUrl));
     setError(null);
@@ -155,16 +165,15 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
     const isEdit = editor.mode === 'edit';
     const canDelete = isEdit && !editor.profile.isOwner && profiles.length > 1;
     return (
-      <div className={styles.root}>
-        <div className={styles.brand}>
-          <GlassBead />
-          sotto
-        </div>
+      <EntryScreen>
         <div
           className={styles.panel}
           role="dialog"
           aria-modal="true"
           aria-label={isEdit ? 'Edit profile' : 'Add a learner'}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) closeEditor();
+          }}
         >
           <h1 className={styles.panelTitle}>{isEdit ? 'Edit profile' : 'Add a learner'}</h1>
 
@@ -177,28 +186,27 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={100}
-            placeholder="e.g. Sofía"
+            autoComplete="off"
+            disabled={busy}
             autoFocus
           />
 
           <span className={styles.fieldLabel}>Avatar</span>
           <div className={styles.animalGrid} role="radiogroup" aria-label="Choose an avatar">
-            {ANIMAL_AVATARS.map((a) => {
-              const selected = a.slug === avatarSlug;
-              return (
-                <button
-                  key={a.slug}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
+            {ANIMAL_AVATARS.map((a) => (
+              <label key={a.slug} className={styles.animalTile}>
+                <input
+                  type="radio"
+                  name="avatar"
+                  value={a.slug}
+                  checked={a.slug === avatarSlug}
                   aria-label={a.name}
-                  className={`${styles.animalTile} ${selected ? styles.animalTileSelected : ''}`}
-                  onClick={() => setAvatarSlug(a.slug)}
-                >
-                  <Image src={`/avatars/${a.slug}.png`} alt="" width={64} height={64} />
-                </button>
-              );
-            })}
+                  onChange={() => setAvatarSlug(a.slug)}
+                  disabled={busy}
+                />
+                <Image src={`/avatars/${a.slug}.png`} alt="" width={64} height={64} />
+              </label>
+            ))}
           </div>
 
           {error && (
@@ -211,6 +219,14 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
             <button type="button" className={styles.ghostBtn} onClick={closeEditor} disabled={busy}>
               <X size={16} aria-hidden="true" /> Cancel
             </button>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() => (isEdit ? saveEdit(editor.profile) : saveCreate())}
+              disabled={busy || name.trim().length === 0}
+            >
+              <Check size={16} aria-hidden="true" /> {isEdit ? 'Save' : 'Create'}
+            </button>
             {canDelete && (
               <button
                 type="button"
@@ -221,67 +237,55 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
                 <Trash2 size={16} aria-hidden="true" /> Delete
               </button>
             )}
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              onClick={() => (isEdit ? saveEdit(editor.profile) : saveCreate())}
-              disabled={busy || name.trim().length === 0}
-            >
-              <Check size={16} aria-hidden="true" /> {isEdit ? 'Save' : 'Create'}
-            </button>
           </div>
         </div>
-      </div>
+      </EntryScreen>
     );
   }
 
   return (
-    <div className={`${styles.root} ${managing ? styles.managing : ''}`}>
-      <div className={styles.brand}>
-        <GlassBead />
-        sotto
-      </div>
-
-      <h1 className={styles.heading}>Who&rsquo;s learning?</h1>
-      <p className={styles.sub} role={hydrated ? undefined : 'status'}>
-        {hydrated
-          ? `self hosted · ${profiles.length} ${profiles.length === 1 ? 'profile' : 'profiles'} on this server`
-          : 'Getting profiles ready…'}
-      </p>
+    <EntryScreen>
+      <h1 className={styles.heading}>{managing ? 'Manage profiles' : 'Who’s learning?'}</h1>
+      {!hydrated && <p role="status">Getting profiles ready…</p>}
 
       <div className={styles.row}>
         {profiles.map((p) => (
           <button
             key={p.id}
+            id={`profile-${p.id}`}
             type="button"
             className={styles.profile}
             onClick={() => pick(p)}
             disabled={!hydrated || busy}
             aria-label={managing ? `Edit ${p.name}` : `Switch to ${p.name}`}
+            aria-describedby={`profile-summary-${p.id}`}
+            aria-current={p.id === activeId ? 'true' : undefined}
           >
-            <span
-              className={`${styles.avatar} ${p.isOwner ? styles.owner : ''} ${p.id === activeId ? styles.active : ''}`}
-            >
-              <Image src={p.avatarUrl} alt="" fill sizes="140px" />
-              {managing && <span className={styles.editVeil}>edit</span>}
+            <Image className={styles.avatar} src={p.avatarUrl} alt="" width={56} height={56} />
+            <span className={styles.identity}>
+              <bdi className={styles.name}>{p.name}</bdi>
+              <span className={styles.meta} id={`profile-summary-${p.id}`}>
+                {p.isOwner && <span>Owner · </span>}
+                <span>{metaLine(p)}</span>
+              </span>
             </span>
-            <span className={styles.name}>{p.name}</span>
-            <span className={styles.meta}>{metaLine(p)}</span>
+            {managing ? (
+              <Pencil size={18} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={20} aria-hidden="true" />
+            )}
           </button>
         ))}
 
         {!managing && canCreateProfiles && (
           <button
+            id="add-learner"
             type="button"
-            className={`${styles.profile} ${styles.add}`}
+            className={styles.add}
             onClick={openCreate}
             disabled={!hydrated || busy}
           >
-            <span className={`${styles.avatar} ${styles.addAvatar}`}>
-              <Plus size={40} aria-hidden="true" />
-            </span>
-            <span className={styles.name}>Add learner</span>
-            <span className={styles.meta}>new profile</span>
+            <Plus size={22} aria-hidden="true" /> Add learner
           </button>
         )}
       </div>
@@ -292,16 +296,15 @@ export function ProfilePicker({ profiles, activeId, canCreateProfiles }: Profile
         </p>
       )}
 
-      <div className={styles.foot}>
-        <button
-          type="button"
-          className={styles.manageBtn}
-          disabled={!hydrated}
-          onClick={() => setManaging((m) => !m)}
-        >
-          {managing ? 'Done' : 'Manage profiles'}
-        </button>
-      </div>
-    </div>
+      <button
+        id="manage-profiles"
+        type="button"
+        className={styles.manageBtn}
+        disabled={!hydrated || busy}
+        onClick={() => setManaging((m) => !m)}
+      >
+        {managing ? 'Done' : 'Manage profiles'}
+      </button>
+    </EntryScreen>
   );
 }

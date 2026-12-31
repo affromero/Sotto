@@ -46,6 +46,7 @@ final class CourseNotesStudyTests: XCTestCase {
         XCTAssertEqual(loaded, admission)
         XCTAssertEqual(loaded?.courseNotesOnly, true)
         XCTAssertNil(loaded?.wordIds)
+        XCTAssertNil(loaded?.focus)
     }
 
     func testCourseNotesOnlyAPIRequestsSerializeFlagWithAuthHeaders() async throws {
@@ -69,6 +70,7 @@ final class CourseNotesStudyTests: XCTestCase {
         let vocabBody = try XCTUnwrap(CourseNotesStudyProtocol.capturedBodies["/api/v1/courses/course-1/vocabulary/study"])
         XCTAssertEqual(vocabBody["courseNotesOnly"] as? Bool, true)
         XCTAssertNil(vocabBody["wordIds"])
+        XCTAssertNil(vocabBody["focus"])
     }
 
     @MainActor

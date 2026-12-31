@@ -118,13 +118,14 @@ async function touchCardWebKit(target: Locator, direction: 'left' | 'right' | 'u
   );
 }
 
-async function finishFlashcards(page: Page) {
+async function finishFlashcards(page: Page, continuous = false) {
   const progress = page.getByRole('progressbar', { name: 'Words reviewed' });
   await expect(progress).toBeVisible();
   const cards = Number(await progress.getAttribute('max'));
   expect(cards).toBeGreaterThan(0);
   for (let index = 0; index < cards; index++) {
     await page.getByRole('button', { name: 'Know it', exact: true }).click();
+    if (continuous && index + 1 === cards) return;
     await expect(progress).toHaveAttribute('value', String(index + 1));
   }
   await page.getByRole('button', { name: 'Finish session' }).click();
@@ -175,17 +176,17 @@ test('imported words progress through review, refill, resumed study, and the mem
       vocabularySupport: 'MEANING_RECALL',
     },
   });
-  await database.learnerVocab.upsert({
+  const incomplete = await database.learnerVocab.upsert({
     where: { courseId_lemma: { courseId: course.id, lemma: 'Gedächtnis' } },
     create: {
       courseId: course.id,
       lemma: 'Gedächtnis',
-      translation: 'memory',
+      translation: '\u00a0',
       mastery: 0.005,
       reps: 1,
-      lastReviewed: new Date(),
+      lastReviewed: new Date(Date.now() - 25 * 60 * 60 * 1000),
     },
-    update: { mastery: 0.005, reps: 1, lastReviewed: new Date() },
+    update: { translation: '\u00a0', mastery: 0.005, reps: 1, lastReviewed: new Date() },
   });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/access');
@@ -195,9 +196,37 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('button', { name: `Switch to ${user.name}` }).click();
   await expect(page).toHaveURL(/\/(dashboard|learn)$/);
   await page.goto('/learn');
+  await page.getByRole('link', { name: /Vocabulary Swipe or practice recall/ }).click();
+  await expect(page.getByRole('heading', { name: 'Add a meaning to start' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prepare new words' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Swipe words' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Select Gedächtnis' })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('vocabulary-incomplete-375.png') });
+  const define = page.getByRole('button', { name: 'Define Gedächtnis' });
+  await define.click();
+  await expect(page.getByRole('heading', { name: 'Add a meaning for Gedächtnis' })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(define).toBeFocused();
+  await page.goto(`/learn/vocabulary?course=${course.id}&word=${incomplete.id}`);
+  await expect(page.getByRole('heading', { name: 'Add a meaning for Gedächtnis' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prepare new words' })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('vocabulary-editor-375.png') });
+  await page.getByRole('textbox', { name: 'Primary meaning' }).fill('memory');
+  await page.getByRole('button', { name: 'Save meanings' }).click();
+  await expect(page.getByRole('button', { name: 'Practice selection' })).toBeEnabled();
+  expect(await database.vocabularyRefill.findUnique({ where: { courseId: course.id } })).toBeNull();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/learn');
   const card = page
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: curriculum.title, exact: true }) });
+  const courseArt = page.locator('img[src*="course-book.webp"]:visible').first();
+  await expect(card.getByRole('link', { name: /Vocabulary 1 word due for review/ })).toBeVisible();
+  await expect(courseArt).toBeVisible();
+  await expect
+    .poll(() => courseArt.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.setViewportSize({ width: 375, height: 812 });
   await card.getByText('Materials, settings and class history').click();
   await card.getByRole('button', { name: /Course notes/ }).click();
   await card.getByLabel('Choose original files').setInputFiles({
@@ -212,7 +241,15 @@ test('imported words progress through review, refill, resumed study, and the mem
     })
   ).toBeVisible();
   await card.getByRole('link', { name: 'View vocabulary and import progress' }).click();
-  await expect(page.getByRole('heading', { name: /Your words/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vocabulary', exact: true })).toBeVisible();
+  const vocabularyArt = page.locator('img[src*="vocabulary.webp"]:visible').first();
+  await expect(vocabularyArt).toBeVisible();
+  await expect
+    .poll(() => vocabularyArt.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(
+    page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Words' })
+  ).toHaveAttribute('aria-current', 'page');
   const uploadedVocabulary = page
     .getByRole('region', { name: 'Material vocabulary imports' })
     .getByRole('listitem')
@@ -229,6 +266,18 @@ test('imported words progress through review, refill, resumed study, and the mem
     where: { courseId_lemma: { courseId: course.id, lemma: 'Bahnhof' } },
   });
   expect(word).toMatchObject({ mastery: 0, reps: 0, lastReviewed: null, introducedAt: null });
+  await page.getByRole('button', { name: 'Review due' }).click();
+  await expect(page.getByRole('heading', { name: 'Gedächtnis', exact: true })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Words reviewed' })).toHaveAttribute(
+    'max',
+    '1'
+  );
+  await page.getByRole('textbox', { name: 'Its meaning' }).fill('memory');
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await page.getByRole('button', { name: 'Finish session' }).click();
+  await page.getByRole('button', { name: 'Back to vocabulary' }).click();
+  await expect(page.getByText(/You recalled 1 of 1 after a day or more/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review due' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Select Bahnhof', exact: true }).check();
   await page.getByRole('radio', { name: 'Flashcards' }).check();
   await page.getByRole('button', { name: 'Practice selection' }).click();
@@ -274,7 +323,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   }
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
   await page.screenshot({ path: test.info().outputPath('vocabulary-study-375.png') });
-  await page.getByRole('button', { name: 'Play local pronunciation' }).click();
+  await studyAids.getByRole('button', { name: 'Hear pronunciation' }).click();
   await expect
     .poll(
       async () =>
@@ -282,12 +331,31 @@ test('imported words progress through review, refill, resumed study, and the mem
           ?.status
     )
     .toBe('READY');
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toBeEnabled();
+  const replay = studyAids.getByRole('button', { name: 'Hear again' });
+  await expect(replay).toBeEnabled();
+  const player = studyAids.locator('audio');
+  await expect
+    .poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime))
+    .toBeGreaterThan(0);
+  await expect(studyAids.getByRole('alert')).toHaveCount(0);
   const audio = await database.vocabularyPronunciation.findFirstOrThrow({
     where: { courseId: course.id },
   });
-  await page.getByRole('button', { name: 'Play local pronunciation' }).click();
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toBeEnabled();
+  const playback = await player.evaluateHandle((audio: HTMLAudioElement) => {
+    const state = { restarted: false };
+    audio.addEventListener(
+      'playing',
+      () => {
+        state.restarted = true;
+      },
+      { once: true }
+    );
+    return state;
+  });
+  await replay.click();
+  await expect.poll(() => playback.evaluate((state) => state.restarted)).toBe(true);
+  await playback.dispose();
+  await expect(studyAids.getByRole('alert')).toHaveCount(0);
   expect(
     await database.vocabularyPronunciation.findUniqueOrThrow({ where: { id: audio.id } })
   ).toEqual(audio);
@@ -303,6 +371,12 @@ test('imported words progress through review, refill, resumed study, and the mem
   ).toBe(1);
   await page.getByRole('button', { name: 'Finish session' }).click();
   await expect(page.getByText('0 known · 1 still learning.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Practice 1 word again' }).click();
+  await expect(page.getByText('station', { exact: true })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Its meaning' }).fill('station');
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await page.getByRole('button', { name: 'See results' }).click();
+  expect(await database.learnerReviewEvent.count({ where: { vocabId: word.id } })).toBe(1);
   await page.getByRole('button', { name: 'Back to vocabulary' }).click();
   await page.getByRole('radio', { name: 'Remember the meaning' }).check();
   await page.getByRole('button', { name: 'Practice selection' }).click();
@@ -318,9 +392,9 @@ test('imported words progress through review, refill, resumed study, and the mem
     })
   ).toBe(1);
   await page.getByRole('button', { name: 'Finish session' }).click();
-  await expect(page.getByText(/1 of 1 recalled/)).toBeVisible();
+  await expect(page.getByText(/1 of 1 correct this round/)).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/1 of 1 recalled/)).toBeVisible();
+  await expect(page.getByText(/1 of 1 correct this round/)).toBeVisible();
   expect(
     await database.learnerReviewEvent.count({
       where: { vocabId: word.id, assessment: 'MEANING_RECALL' },
@@ -330,6 +404,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   const reviewedWord = page.getByRole('listitem').filter({
     has: page.getByRole('checkbox', { name: 'Select Bahnhof', exact: true }),
   });
+  await reviewedWord.locator('summary').first().click();
   await expect(reviewedWord.getByText('2 recorded reviews', { exact: false })).toBeVisible();
   for (const [width, height, theme] of [
     [375, 812, 'light'],
@@ -347,7 +422,7 @@ test('imported words progress through review, refill, resumed study, and the mem
     await expect
       .poll(
         async () =>
-          (await page.getByRole('heading', { name: 'Make the meaning stick.' }).boundingBox())
+          (await page.getByRole('heading', { name: 'Vocabulary', exact: true }).boundingBox())
             ?.width ?? 0
       )
       .toBeGreaterThanOrEqual(200);
@@ -368,20 +443,68 @@ test('imported words progress through review, refill, resumed study, and the mem
     });
   }
 
-  for (const [lemma] of entries.slice(1)) {
+  for (const [lemma] of entries) {
     await page.getByRole('checkbox', { name: `Select ${lemma}`, exact: true }).check();
   }
   await page.getByRole('radio', { name: 'Flashcards' }).check();
   await page.getByRole('button', { name: 'Practice selection' }).click();
   await finishFlashcards(page);
+  expect(await database.learnerVocab.findUniqueOrThrow({ where: { id: word.id } })).toMatchObject({
+    lastReviewed: recalled.lastReviewed,
+    dueAt: recalled.dueAt,
+    mastery: recalled.mastery,
+  });
   await page.getByRole('button', { name: 'Back to vocabulary' }).click();
   await page.getByRole('button', { name: 'Clear selection' }).click();
-  await page.getByRole('radio', { name: 'Flashcards' }).check();
-  await page.getByRole('button', { name: 'Start practice' }).click();
-  await finishFlashcards(page);
-
-  const continueWithNewWords = page.getByRole('button', { name: 'Continue with new words' });
-  await expect(continueWithNewWords).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Swipe words' }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.has('session'));
+  const familiar = new URL(page.url()).searchParams.get('session')!;
+  const saved = page.getByRole('button', { name: 'Swipe saved words' });
+  const prepare = page.getByRole('button', { name: 'Prepare new words' });
+  await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
+  await finishFlashcards(page, true);
+  await expect(prepare).toBeEnabled();
+  await saved.click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== familiar
+  );
+  const cycling = new URL(page.url()).searchParams.get('session')!;
+  await finishFlashcards(page, true);
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== cycling
+  );
+  const paused = new URL(page.url()).searchParams.get('session')!;
+  expect(paused).not.toBe(familiar);
+  const stop = page.getByRole('switch', { name: 'Pause after this set' });
+  await expect(stop).toBeEnabled();
+  await stop.click();
+  await expect(stop).toBeChecked();
+  await finishFlashcards(page, true);
+  await expect(prepare).toBeEnabled();
+  await saved.click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== paused
+  );
+  const trigger = new URL(page.url()).searchParams.get('session')!;
+  await expect(stop).toBeEnabled();
+  await expect(stop).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
+  await finishFlashcards(page, true);
+  await expect(saved).toBeEnabled();
+  await expect(prepare).toBeEnabled();
+  expect(await database.vocabularyRefill.findUnique({ where: { courseId: course.id } })).toBeNull();
+  await prepare.click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== trigger,
+    { timeout: 60_000 }
+  );
+  const nextSession = new URL(page.url()).searchParams.get('session')!;
+  expect(
+    await database.learnerReviewEvent.count({
+      where: { practiceSessionId: { in: [familiar, cycling, paused, trigger] } },
+    })
+  ).toBe(0);
   const refill = await database.vocabularyRefill.findUniqueOrThrow({
     where: { courseId: course.id },
   });
@@ -389,11 +512,9 @@ test('imported words progress through review, refill, resumed study, and the mem
     generation: 1,
     status: 'READY',
     added: 4,
-    triggerSessionId: new URL(page.url()).searchParams.get('session'),
+    triggerSessionId: trigger,
   });
   expect(refill.wordIds).toHaveLength(4);
-  await continueWithNewWords.click();
-  await expect(page).toHaveURL((url) => url.searchParams.get('session') === refill.operationId);
   const wordHeading = page
     .getByRole('region', { name: 'Flashcards' })
     .getByRole('heading', { level: 2 });
@@ -408,10 +529,12 @@ test('imported words progress through review, refill, resumed study, and the mem
   const touchBrowser = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
   if (touchBrowser) {
     await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page.setViewportSize({ width: 375, height: 480 });
     const beforeScroll = await touchCard(touchBrowser, wordHeading, 'up');
     await expect
       .poll(async () => Math.abs((await wordHeading.boundingBox())!.y - beforeScroll))
       .toBeGreaterThan(16);
+    await page.setViewportSize({ width: 375, height: 812 });
   } else {
     const vertical = await touchCardWebKit(wordHeading, 'up');
     expect(vertical.prevented).toBe(false);
@@ -426,14 +549,14 @@ test('imported words progress through review, refill, resumed study, and the mem
   }
   await expect(reviewedCount).toHaveAttribute('value', '1');
   await expect(wordHeading).not.toHaveText(firstWord.lemma);
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Hear pronunciation' })).toHaveCount(1);
   await page.reload();
-  await expect(page).toHaveURL((url) => url.searchParams.get('session') === refill.operationId);
+  await expect(page).toHaveURL((url) => url.searchParams.get('session') === nextSession);
   await expect(wordHeading).toBeVisible();
   await expect(wordHeading).not.toHaveText(firstWord.lemma);
   await expect(reviewedCount).toHaveAttribute('value', '1');
   const reviews = await database.learnerReviewEvent.findMany({
-    where: { practiceSessionId: refill.operationId },
+    where: { practiceSessionId: nextSession },
   });
   expect(reviews).toHaveLength(1);
   expect(reviews[0]).toMatchObject({
@@ -482,7 +605,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   const secondWord = await database.learnerVocab.findUniqueOrThrow({
     where: { courseId_lemma: { courseId: course.id, lemma: await wordHeading.innerText() } },
   });
-  await expect(page.getByRole('button', { name: 'Still learning', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Reveal meaning', exact: true })).toBeEnabled();
   if (touchBrowser) {
     await touchCard(touchBrowser, wordHeading, 'left');
   } else {
@@ -493,12 +616,12 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(page.getByText('Still learning', { exact: true })).toBeVisible();
   expect(
     await database.learnerReviewEvent.findFirstOrThrow({
-      where: { practiceSessionId: refill.operationId, vocabId: secondWord.id },
+      where: { practiceSessionId: nextSession, vocabId: secondWord.id },
     })
   ).toMatchObject({ assessment: 'FLASHCARD_SELF_ASSESSMENT', quality: 0 });
   await page.getByRole('button', { name: 'Next word' }).tap();
   await expect(wordHeading).not.toHaveText(secondWord.lemma);
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Hear pronunciation' })).toHaveCount(1);
   if (touchBrowser) {
     await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await touchBrowser.detach();
@@ -513,6 +636,53 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.mouse.up();
   await expect(reviewedCount).toHaveAttribute('value', '3');
   await expect(wordHeading).not.toHaveText(thirdWord);
+
+  const fourthWord = await wordHeading.innerText();
+  await page.getByRole('button', { name: 'Recall 1 word' }).click();
+  await expect(page.getByRole('heading', { name: secondWord.lemma, exact: true })).toBeFocused();
+  await expect(page.getByText(secondWord.translation, { exact: true })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Its meaning' }).fill(secondWord.translation);
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.getByText('Recalled', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Try spelling' }).click();
+  await expect(
+    page.getByRole('heading', { name: secondWord.translation, exact: true })
+  ).toBeVisible();
+  await expect(page.getByText(secondWord.lemma, { exact: true })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'The word' }).fill(secondWord.lemma);
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await page.getByRole('button', { name: 'Back to swiping' }).click();
+  await expect(wordHeading).toHaveText(fourthWord);
+  await page.getByRole('button', { name: 'Save and leave' }).click();
+  await page.getByRole('link', { name: 'Resume unfinished session' }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('session') === nextSession);
+  await expect(wordHeading).toHaveText(fourthWord);
+  await expect(reviewedCount).toHaveAttribute('value', '3');
+  expect(
+    await database.learnerReviewEvent.count({ where: { practiceSessionId: nextSession } })
+  ).toBe(3);
+
+  // Reopening a set with an unsent rating must not restore automatic paid preparation.
+  await stop.click();
+  await expect(stop).toBeChecked();
+  await page.route(`**/api/v1/practice/${nextSession}/vocabulary`, (route) => route.abort(), {
+    times: 1,
+  });
+  await page.getByRole('button', { name: 'Reveal meaning' }).tap();
+  const retry = page.getByRole('button', { name: 'Retry saved response' });
+  await expect(retry).toBeEnabled();
+  await page.reload();
+  await expect(retry).toBeEnabled();
+  await expect(stop).toBeChecked();
+  await retry.tap();
+  await expect(page.getByText('Still learning', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next word' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'See results' }).tap();
+  await expect(prepare).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Practice 2 words again' })).toBeVisible();
+  expect(
+    await database.vocabularyRefill.findUniqueOrThrow({ where: { courseId: course.id } })
+  ).toMatchObject({ generation: 1, triggerSessionId: trigger });
 
   const graphResponse = page.waitForResponse(
     (response) =>

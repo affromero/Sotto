@@ -8,88 +8,40 @@ struct CourseHeroPanel: View {
     let onPlacement: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            SottoAdaptiveStack(spacing: layout == .compact ? 10 : 18) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(languageName(course.targetLang).uppercased())
-                        .font(.caption.bold())
-                        .tracking(1.8)
-                        .foregroundStyle(SottoTheme.muted)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(course.currentLevel) · \(levelLabel(course.currentLevel))")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SottoTheme.primary)
+            Text(title)
+                .font(.system(layout == .compact ? .title : .largeTitle, design: .serif, weight: .medium))
+                .foregroundStyle(SottoTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text("\(course.pedagogy.label) · \(course.classes.count) \(course.classes.count == 1 ? "class" : "classes")")
+                .font(.callout)
+                .foregroundStyle(SottoTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
-                    Text(title)
-                        .font(.system(size: layout.heroTitleSize, weight: .semibold, design: .serif))
-                        .foregroundStyle(SottoTheme.ink)
+            if isManualPlacement {
+                SottoAdaptiveStack(verticalAlignment: .center, spacing: 8) {
+                    Text("You chose this level. Check whether it fits.")
+                        .font(.callout)
+                        .foregroundStyle(SottoTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if layout != .compact {
-                    Spacer(minLength: 16)
-                }
-
-                VStack(alignment: layout == .compact ? .leading : .trailing, spacing: 10) {
-                    Text(course.pedagogy.label)
-                        .font(.caption.bold())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(SottoTheme.primary.opacity(0.09))
-                        .foregroundStyle(SottoTheme.primary)
-                        .clipShape(Capsule())
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Level")
-                        .font(.caption.bold())
-                        .foregroundStyle(SottoTheme.muted)
-                    Spacer()
-                    Text("\(course.currentLevel) · \(levelLabel(course.currentLevel))")
-                        .font(.headline)
-                        .foregroundStyle(SottoTheme.ink)
-                }
-
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(SottoTheme.line)
-                        Capsule()
-                            .fill(SottoTheme.primary)
-                            .frame(width: proxy.size.width * levelFraction(course.currentLevel))
+                    Button(action: onPlacement) {
+                        Label("Confirm level", systemImage: "checkmark.seal")
+                            .frame(minHeight: 44)
                     }
+                    .buttonStyle(.borderless)
+                    .tint(SottoTheme.primary)
                 }
-                .frame(height: 6)
-
-                if isManualPlacement {
-                    HStack(alignment: .center, spacing: 10) {
-                        Text("Manual level. Placement can confirm the fit.")
-                            .font(.caption)
-                            .foregroundStyle(SottoTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Button(action: onPlacement) {
-                            Label("Confirm level", systemImage: "checkmark.seal")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                }
+            } else if course.placementSource == "PLACEMENT" {
+                Text("Level set by your placement test")
+                    .font(.caption)
+                    .foregroundStyle(SottoTheme.muted)
             }
-
-            FlowLayout(spacing: 8) {
-                Text("\(course.nativeLang.uppercased()) -> \(course.targetLang.uppercased())")
-                Text("Placement \(placementLabel(course.placementSource))")
-                Text("\(course.classes.count) \(course.classes.count == 1 ? "class" : "classes")")
-            }
-            .font(.caption)
-            .foregroundStyle(SottoTheme.muted)
         }
-        .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SottoTheme.surface.opacity(0.82))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(SottoTheme.line.opacity(0.65))
-        )
     }
 }
 
@@ -108,13 +60,15 @@ struct CourseActionGrid: View {
     let onWorkbook: () -> Void
     let onMemory: () -> Void
 
-    private let secondaryColumns = [
-        GridItem(.adaptive(minimum: 116), spacing: 8),
-    ]
+    private var secondaryColumns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 116), spacing: 8)]
+    }
 
-    /// Shows what is waiting behind each kind, the way the web panel does.
+    /// Vocabulary reviews use the dictionary schedule shown in the picker.
     private func practiceLabel(_ option: PracticeKindOption) -> String {
-        guard let due, let count = option.dueCount(in: due), count > 0 else {
+        guard option.kind != "VOCAB", let due, let count = option.dueCount(in: due), count > 0 else {
             return option.label
         }
         return "\(option.label) (\(count) due)"
@@ -146,6 +100,14 @@ struct CourseActionGrid: View {
     }
 
     @ViewBuilder private var practiceActions: some View {
+        Button { onPractice("VOCAB") } label: {
+            SecondaryActionLabel(title: "Vocabulary", icon: "rectangle.stack",
+                                 detail: "Flashcards and word review", highlighted: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Vocabulary, Flashcards and word review")
+        .accessibilityHint("Swipe through words or review what’s due.")
+
         Menu {
             ForEach(practiceOptions) { option in
                 Button(practiceLabel(option)) { onPractice(option.kind) }
@@ -161,10 +123,6 @@ struct CourseActionGrid: View {
             SecondaryActionLabel(title: "Practice", icon: "target", detail: "Skills and exercises")
         }
         .buttonStyle(.plain)
-        SecondaryAction(title: "Vocabulary", icon: "character.book.closed", detail: "Flashcards and word review") {
-            onPractice("VOCAB")
-        }
-        .accessibilityHint("Flashcards and word review")
     }
 }
 
@@ -181,8 +139,8 @@ private struct ActionButton: View {
                     .font(.headline.weight(.semibold))
                 Text(title)
                     .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.84)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
             }
             .foregroundStyle(SottoTheme.onPrimary)
@@ -217,6 +175,7 @@ private struct SecondaryActionLabel: View {
     let title: String
     let icon: String
     var detail: String? = nil
+    var highlighted = false
 
     var body: some View {
         HStack(spacing: 7) {
@@ -226,7 +185,7 @@ private struct SecondaryActionLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.callout.weight(.semibold))
-                    .foregroundStyle(SottoTheme.ink)
+                    .foregroundStyle(highlighted ? SottoTheme.primary : SottoTheme.ink)
                 if let detail {
                     Text(detail).font(.caption).foregroundStyle(SottoTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -237,7 +196,7 @@ private struct SecondaryActionLabel: View {
         .padding(.vertical, detail == nil ? 0 : 8)
         .frame(minHeight: 44)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SottoTheme.surface.opacity(0.72))
+        .background(highlighted ? SottoTheme.primary.opacity(0.10) : SottoTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -859,17 +818,6 @@ func languageName(_ code: String) -> String {
     Locale.current.localizedString(forLanguageCode: code) ?? code.uppercased()
 }
 
-private func placementLabel(_ placement: String) -> String {
-    switch placement {
-    case "MANUAL":
-        return "Manual"
-    case "PLACEMENT":
-        return "Placement"
-    default:
-        return placement.capitalized
-    }
-}
-
 private func levelLabel(_ level: String) -> String {
     switch level {
     case "A1":
@@ -887,12 +835,6 @@ private func levelLabel(_ level: String) -> String {
     default:
         return level
     }
-}
-
-private func levelFraction(_ level: String) -> CGFloat {
-    let order = ["A1", "A2", "B1", "B2", "C1", "C2"]
-    guard let index = order.firstIndex(of: level) else { return 0.0 }
-    return CGFloat(index + 1) / CGFloat(order.count)
 }
 
 private func statusLabel(_ status: String) -> String {

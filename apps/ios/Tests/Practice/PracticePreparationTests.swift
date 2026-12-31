@@ -15,6 +15,14 @@ final class PracticePreparationTests: XCTestCase {
         XCTAssertEqual(session.profileId, "learner")
         XCTAssertEqual(session.cards?.first?.prompt, "Haus")
 
+        do {
+            _ = try await model.startVocabularyStudy(courseId: "course", mode: .flashcards,
+                requestId: try XCTUnwrap(UUID(uuidString: PracticePreparationServer.sessionId)), focus: .swipe)
+            XCTFail("A legacy session cannot satisfy a focused swipe request.")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "The saved vocabulary session could not be verified. Retry the same request.")
+        }
+
         for profile in ["another-learner", "missing"] {
             await PracticePreparationServer.shared.set(profile, host: host)
             do {
@@ -25,6 +33,75 @@ final class PracticePreparationTests: XCTestCase {
                 XCTAssertEqual(error.localizedDescription, "The saved vocabulary session could not be verified. Retry the same request.")
             }
         }
+    }
+
+    @MainActor
+    func testSwipeContinuationCarriesMissesOnlyIntoTheActiveLearnersNextSet() async throws {
+        let model = model()
+        await model.loadCourses(showLoading: false)
+        let previous = try swipeSession(completed: true)
+        let saved = try swipeSession(practiceOnly: true)
+        model.presentVocabularyStudy(previous, courseId: "course")
+        let misses = model.vocabularyMisses(for: previous)
+        XCTAssertEqual(misses.map(\.lemma), ["Baum"])
+
+        for invalid in [previous, try swipeSession(profile: "other"), try swipeSession(course: "other")] {
+            model.continueVocabularyStudy(invalid, from: previous)
+            XCTAssertEqual(model.practiceStart, previous)
+        }
+
+        model.continueVocabularyStudy(saved, from: previous)
+        XCTAssertEqual(model.practiceStart, saved)
+        XCTAssertEqual(model.vocabularyMisses(for: saved), misses)
+        XCTAssertTrue(model.isCyclingSavedWords(for: saved))
+        XCTAssertTrue(model.vocabularyMisses(for: previous).isEmpty)
+        XCTAssertFalse(model.isCyclingSavedWords(for: previous))
+
+        // A slow completion from the previous set cannot replace the one now on screen.
+        let late = try swipeSession()
+        model.continueVocabularyStudy(late, from: previous)
+        model.continueVocabularyStudy(late, from: saved)
+        XCTAssertEqual(model.practiceStart, saved)
+        XCTAssertEqual(model.vocabularyMisses(for: saved), misses)
+        XCTAssertTrue(model.isCyclingSavedWords(for: saved))
+
+        model.presentVocabularyStudy(late, courseId: "course")
+        XCTAssertTrue(model.vocabularyMisses(for: late).isEmpty)
+        XCTAssertFalse(model.isCyclingSavedWords(for: saved))
+    }
+
+    @MainActor
+    func testNewSwipeWordsStopSavedWordCyclingEvenWhenThePreviousSetWasPracticeOnly() async throws {
+        let model = model()
+        await model.loadCourses(showLoading: false)
+        let previous = try swipeSession(completed: true)
+        let repeated = try swipeSession(completed: true, practiceOnly: true)
+        let fresh = try swipeSession()
+        XCTAssertTrue(previous.allowsAutomaticVocabularyRefill)
+        XCTAssertFalse(repeated.allowsAutomaticVocabularyRefill)
+        XCTAssertFalse(fresh.allowsAutomaticVocabularyRefill)
+        model.presentVocabularyStudy(previous, courseId: "course")
+        model.continueVocabularyStudy(repeated, from: previous)
+        XCTAssertTrue(model.isCyclingSavedWords(for: repeated))
+        model.continueVocabularyStudy(fresh, from: repeated)
+        XCTAssertEqual(model.practiceStart, fresh)
+        XCTAssertFalse(model.isCyclingSavedWords(for: fresh))
+        XCTAssertEqual(model.vocabularyMisses(for: fresh).map(\.lemma), ["Baum"])
+    }
+
+    private func swipeSession(profile: String = "learner", course: String = "course", completed: Bool = false,
+                              practiceOnly: Bool = false) throws -> SottoPracticeStart {
+        let word = completed ? "Baum" : "Brot"
+        let feedback = completed ?
+            #"{"outcome":"STUDIED","lemma":"Baum","meaning":"tree","answer":"","selfRating":"UNKNOWN","scheduleUnchanged":\#(practiceOnly)}"# :
+            "null"
+        let receipt = completed ? #"{"correct":0,"total":1,"studied":1}"# : "null"
+        return try JSONDecoder().decode(SottoPracticeStart.self, from: Data("""
+            {"status":"ready_vocabulary","kind":"VOCAB","sessionId":"\(UUID().uuidString.lowercased())",
+            "courseId":"\(course)","profileId":"\(profile)","mode":"FLASHCARDS","focus":"SWIPE",
+            "progressRevision":\(completed ? 1 : 0),"selfRatingSupported":true,"practiceOnly":\(practiceOnly),
+            "cards":[{"id":"word","prompt":"\(word)","feedback":\(feedback)}],"receipt":\(receipt)}
+            """.utf8))
     }
 
     @MainActor

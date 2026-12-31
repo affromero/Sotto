@@ -1,0 +1,363 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
+import type { VocabularyStudySession } from '@sotto/shared';
+import { vocabularyAnswerMatches } from '@/lib/vocabulary/study-state';
+import { VocabularyRefill } from '../VocabularyRefill';
+import { LocalPronunciation } from '../LocalPronunciation';
+import { trackSwipe } from './trackSwipe';
+import cardStyles from './StudyCard.module.css';
+import styles from '../VocabularyStudyRunner.module.css';
+
+type Review = 'SWIPE' | 'RECALL';
+export type ReviewedCard = VocabularyStudySession['cards'][number] & {
+  feedback: NonNullable<VocabularyStudySession['cards'][number]['feedback']>;
+};
+
+interface RecapProps {
+  session: VocabularyStudySession;
+  live: boolean;
+  cycleSaved: boolean;
+  recentMisses: ReviewedCard[];
+  onDone: () => void;
+  onContinue: (session: VocabularyStudySession) => void;
+}
+
+export function StudyRecap({
+  session,
+  live,
+  cycleSaved,
+  recentMisses,
+  onDone,
+  onContinue,
+}: RecapProps) {
+  const [review, setReview] = useState<Review | null>(null);
+  const [paused, setPaused] = useState(!live);
+  const receipt = session.receipt!;
+  const flashcards = session.mode === 'FLASHCARDS';
+  const swipe = session.focus === 'SWIPE';
+  const [showResults, setShowResults] = useState(!live || !swipe);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (showResults && !review) title.current?.focus();
+  }, [review, showResults]);
+  useEffect(() => {
+    if (showResults) return;
+    // Avoid flashing the whole answer list between two immediately available batches.
+    const timer = setTimeout(() => setShowResults(true), 350);
+    return () => clearTimeout(timer);
+  }, [showResults]);
+  const rated = session.ratingSummary;
+  const cards = session.cards.filter((card): card is ReviewedCard => Boolean(card.feedback));
+  const misses = swipe
+    ? recentMisses
+    : cards.filter(({ feedback }) =>
+        flashcards ? feedback.selfRating === 'UNKNOWN' : !feedback.correct
+      );
+  const queue = review === 'RECALL' && misses.length ? misses : cards;
+
+  function begin(mode: Review) {
+    setPaused(true);
+    setReview(mode);
+  }
+
+  return (
+    <section className={styles.root} aria-label="Study results">
+      {showResults && !review && (
+        <header className={styles.recap}>
+          <p className={styles.eyebrow}>{swipe ? 'Flashcards' : 'Session complete'}</p>
+          <h2 ref={title} tabIndex={-1} className={styles.title}>
+            {flashcards
+              ? `${receipt.studied} ${receipt.studied === 1 ? 'word' : 'words'} studied`
+              : `${receipt.correct} of ${receipt.total} correct this round`}
+          </h2>
+          <p className={styles.summary}>
+            {flashcards
+              ? rated
+                ? `${rated.known} known · ${rated.unknown} still learning.${rated.studied ? ` ${rated.studied} studied without a rating.` : ''}`
+                : 'You can now check what you remember.'
+              : misses.length
+                ? 'Practice missed words now. Come back later to see what you remember.'
+                : 'Come back at your next review to see what you remember.'}
+          </p>
+        </header>
+      )}
+      {flashcards && !session.courseNotesOnly && (
+        <VocabularyRefill
+          courseId={session.courseId}
+          profileId={session.profileId}
+          sessionId={session.sessionId}
+          onContinue={onContinue}
+          swipe={swipe}
+          autoPrepare={live && swipe && !session.practiceOnly && !cycleSaved}
+          autoContinue={swipe && !paused}
+          reviewing={Boolean(review)}
+          cycleSaved={cycleSaved}
+          onReplay={
+            swipe && showResults && !review && cards.length ? () => begin('SWIPE') : undefined
+          }
+        />
+      )}
+      {showResults &&
+        (review && queue.length ? (
+          <PracticeRound
+            review={review}
+            session={session}
+            cards={queue}
+            onEnd={() => setReview(null)}
+          />
+        ) : (
+          <>
+            {cards.length > 0 && (
+              <div className={styles.tools}>
+                <button
+                  className={swipe ? styles.secondary : styles.primary}
+                  onClick={() => begin('RECALL')}
+                >
+                  {misses.length
+                    ? `Practice ${misses.length} ${misses.length === 1 ? 'word' : 'words'} again`
+                    : 'Test yourself again'}
+                </button>
+              </div>
+            )}
+            {misses.length > 0 && (
+              <section className={styles.misses} aria-label="Words to revisit">
+                <h3>Words to revisit</h3>
+                <dl>
+                  {misses.map(({ id, feedback }) => (
+                    <div key={id}>
+                      <dt lang={session.targetLang} dir="auto">
+                        {feedback.lemma}
+                      </dt>
+                      <dd lang={session.nativeLang} dir="auto">
+                        {feedback.meaning}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
+          </>
+        ))}
+      {showResults && (
+        <button className={styles.back} onClick={onDone}>
+          Back to vocabulary
+        </button>
+      )}
+    </section>
+  );
+}
+
+// Only committed feedback enters this exercise. It never submits another review event.
+export function PracticeRound({
+  session,
+  cards,
+  review,
+  finishLabel = 'See results',
+  onEnd,
+}: {
+  session: VocabularyStudySession;
+  cards: ReviewedCard[];
+  review: Review;
+  finishLabel?: string;
+  onEnd: () => void;
+}) {
+  const [spelling, setSpelling] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [repeat, setRepeat] = useState<ReviewedCard[]>([]);
+  const queue = [...cards, ...repeat];
+  const card = queue[index % queue.length]!;
+  const last = review !== 'SWIPE' && index + 1 === queue.length;
+  return (
+    <>
+      <PracticeAgain
+        key={`${spelling}-${index}`}
+        review={review}
+        session={session}
+        card={card}
+        spelling={spelling}
+        nextLabel={last ? finishLabel : 'Next word'}
+        onNext={(correct) => {
+          if (last) return onEnd();
+          // Give a missed word one more try only when another card comes between.
+          if (review === 'RECALL' && !correct && index < cards.length)
+            setRepeat((previous) => [...previous, card]);
+          setIndex((position) => position + 1);
+        }}
+        onSpell={
+          last && !spelling && session.mode === 'FLASHCARDS'
+            ? () => {
+                setRepeat([]);
+                setIndex(0);
+                setSpelling(true);
+              }
+            : undefined
+        }
+      />
+      <button className={styles.secondary} onClick={onEnd}>
+        End extra practice
+      </button>
+    </>
+  );
+}
+
+function PracticeAgain({
+  review,
+  session,
+  card,
+  nextLabel,
+  onNext,
+  spelling,
+  onSpell,
+}: {
+  review: Review;
+  session: VocabularyStudySession;
+  card: ReviewedCard;
+  nextLabel: string;
+  onNext: (correct: boolean) => void;
+  spelling: boolean;
+  onSpell?: () => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const prompt = useRef<HTMLHeadingElement>(null);
+  const correction = useRef<HTMLDivElement>(null);
+  const [answer, setAnswer] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const swipe = review === 'SWIPE';
+  const mode = spelling
+    ? 'WORD_RECALL'
+    : session.mode === 'FLASHCARDS'
+      ? 'MEANING_RECALL'
+      : session.mode;
+  const word = mode === 'WORD_RECALL';
+  const { feedback } = card;
+  const correct =
+    revealed &&
+    Boolean(answer.trim()) &&
+    vocabularyAnswerMatches(feedback, mode, answer, session.nativeLang);
+  useEffect(() => {
+    if (revealed) correction.current?.focus();
+    else prompt.current?.focus();
+  }, [revealed]);
+
+  useLayoutEffect(() => {
+    if (!root.current || !swipe || revealed) return;
+    return trackSwipe(root.current, (rating) => {
+      if (rating === 'UNKNOWN') setRevealed(true);
+      else onNext(true);
+    });
+  }, [swipe, revealed, onNext]);
+
+  return (
+    <div
+      ref={root}
+      className={`${styles.replay} ${swipe && !revealed ? cardStyles.draggable : ''}`}
+    >
+      <p className={styles.eyebrow}>Extra practice</p>
+      <p className={styles.hint}>Your score and review dates stay the same.</p>
+      <h3
+        className={styles.title}
+        ref={prompt}
+        tabIndex={swipe && !revealed ? 0 : -1}
+        dir="auto"
+        lang={mode === 'LISTENING_RECALL' ? 'en' : word ? session.nativeLang : session.targetLang}
+        onKeyDown={(event) => {
+          if (!swipe || revealed || event.repeat || event.altKey || event.ctrlKey || event.metaKey)
+            return;
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          if (event.key === 'ArrowLeft') setRevealed(true);
+          else onNext(true);
+        }}
+      >
+        {spelling ? feedback.meaning : card.prompt}
+      </h3>
+      {mode === 'LISTENING_RECALL' && (
+        <LocalPronunciation
+          endpoint={`/api/v1/practice/${session.sessionId}/vocabulary/${card.id}/audio`}
+          profileId={session.profileId}
+        />
+      )}
+      {revealed ? (
+        <>
+          <div ref={correction} tabIndex={-1} className={styles.correction}>
+            {answer.trim() && <p>{correct ? 'Recalled' : 'Keep practicing'}</p>}
+            {mode === 'LISTENING_RECALL' && (
+              <p lang={session.targetLang} dir="auto">
+                {feedback.lemma}
+              </p>
+            )}
+            <strong lang={word ? session.targetLang : session.nativeLang} dir="auto">
+              {word ? feedback.lemma : feedback.meaning}
+            </strong>
+            {answer.trim() && !correct && (
+              <p>
+                Your answer was <bdi>{answer}</bdi>.
+              </p>
+            )}
+          </div>
+          <div className={styles.tools}>
+            {onSpell && (
+              <button className={styles.primary} onClick={onSpell}>
+                Try spelling
+              </button>
+            )}
+            <button
+              className={onSpell ? styles.secondary : styles.primary}
+              onClick={() => onNext(correct)}
+            >
+              {nextLabel}
+            </button>
+          </div>
+        </>
+      ) : swipe ? (
+        <div className={styles.tools}>
+          <button className={styles.secondary} onClick={() => setRevealed(true)}>
+            <ArrowLeft size={18} aria-hidden="true" /> Show meaning
+          </button>
+          <button className={styles.primary} onClick={() => onNext(true)}>
+            Next word <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (answer.trim()) setRevealed(true);
+          }}
+        >
+          <label>
+            {word ? 'The word' : 'Its meaning'}
+            <input
+              value={answer}
+              onChange={(event) => setAnswer(event.target.value)}
+              maxLength={1000}
+              autoComplete="off"
+              autoCorrect="off"
+              lang={word ? session.targetLang : session.nativeLang}
+              autoCapitalize="off"
+              spellCheck={false}
+              dir="auto"
+            />
+          </label>
+          <div className={styles.tools}>
+            <button className={styles.primary} disabled={!answer.trim()}>
+              Check answer
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                setAnswer('');
+                setRevealed(true);
+              }}
+            >
+              Show answer
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

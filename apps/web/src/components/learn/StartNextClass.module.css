@@ -1,176 +1,215 @@
-/* StartNextClass — Sotto learning design tokens (aula, blue accent). */
-
 .root {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  flex-shrink: 1;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.statusButton {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  background: var(--paper);
-  color: var(--ink);
-  font: 500 13px var(--sans);
-  cursor: pointer;
-}
-
-.preparationStatus {
-  margin: 0;
-  color: var(--ink-mute);
-  font: 13px/1.5 var(--sans);
   overflow-wrap: anywhere;
 }
 
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 0 22px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  font-family: var(--sans);
-  font-weight: 600;
-  font-size: 14.5px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    filter 0.18s var(--ease),
-    opacity 0.18s var(--ease);
-}
-
-.button:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-/* Sotto-branded "composing" state while the next class generates */
-.composing {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  width: min(100%, 320px);
-  padding: 20px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--paper));
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
-  border-radius: var(--r);
-  text-align: center;
-}
-
-.composingMeta {
-  font-family: var(--sans);
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--ink-mute);
-  font-variant-numeric: tabular-nums;
-}
-
+.actions,
 .composingActions {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 16px;
 }
 
+.button,
+.statusButton,
 .cancelButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
+  width: 100%;
   min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--bad) 34%, var(--line));
-  border-radius: var(--r);
-  background: color-mix(in srgb, var(--bad) 8%, var(--paper));
-  color: var(--bad);
-  font-family: var(--sans);
-  font-size: 12.5px;
-  font-weight: 650;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  font: 600 15px/1.4 var(--sans);
+  text-decoration: none;
   cursor: pointer;
-  transition:
-    background 0.18s var(--ease),
-    border-color 0.18s var(--ease),
-    opacity 0.18s var(--ease);
 }
 
+.button {
+  justify-self: start;
+  min-height: 48px;
+  padding-inline: 20px;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.button:hover:not(:disabled) {
+  color: var(--accent-fg);
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+
+.statusButton {
+  background: transparent;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.cancelButton {
+  color: var(--ink);
+  background: var(--bad-soft);
+}
+
+.statusButton:hover:not(:disabled),
 .cancelButton:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bad) 13%, var(--paper));
-  border-color: color-mix(in srgb, var(--bad) 54%, var(--line));
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
+.button:disabled,
+.statusButton:disabled,
 .cancelButton:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
-  opacity: 0.58;
 }
 
-.done {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  letter-spacing: 0.04em;
+.preparationStatus,
+.composingMeta,
+.done,
+.error {
+  color: var(--ink-soft);
+  font: 400 14px/1.5 var(--sans);
+}
+
+.preparationStatus {
+  margin-top: 8px;
+}
+
+.statusLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+}
+
+.statusLine[data-idle] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.statusLine .preparationStatus {
+  margin: 0;
+  padding-block: 6px;
+}
+
+.statusLine .statusButton {
+  width: fit-content;
+  min-width: 44px;
+  padding-inline: 4px;
+}
+
+.preparationStatus:not([role]) {
+  margin-bottom: 12px;
+}
+
+.done,
+.error {
+  margin-bottom: 12px;
   font-weight: 500;
-  color: var(--good);
+  color: var(--ink);
 }
 
 .error {
-  font-family: var(--sans);
-  font-size: 12px;
-  color: var(--bad);
-  text-align: left;
-  max-width: 100%;
+  padding: 12px;
+  background: var(--bad-soft);
+  border-radius: var(--radius-lg);
+}
+
+.composing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 16px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: var(--radius-xl);
+}
+
+.composingActions {
+  justify-content: center;
+}
+
+.composingMeta {
+  font-variant-numeric: tabular-nums;
 }
 
 .schedule {
-  width: min(100%, 560px);
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  color: var(--ink-mute);
+  width: 100%;
+  font: 400 14px/1.5 var(--sans);
+  color: var(--ink-soft);
 }
 
-.schedule summary {
-  min-height: 44px;
-  padding: 12px 0;
-  cursor: pointer;
-}
-
-.schedule form,
-.schedule label {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.schedule form {
-  gap: 16px;
-  padding: 16px 0;
+details.schedule {
   border-top: 1px solid var(--line);
 }
 
-.schedule p {
-  margin: 0;
-  line-height: 1.5;
+.schedule summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding-block: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+}
+
+.schedule summary::-webkit-details-marker {
+  display: none;
+}
+
+.schedule summary:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.schedule[open] summary {
+  color: var(--ink);
+}
+
+.schedule[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.schedule form,
+.options,
+.options fieldset,
+.schedule label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+}
+
+.options,
+.schedule form {
+  gap: 16px;
+  padding-bottom: 20px;
+}
+
+.schedule form {
+  max-width: 62ch;
+}
+
+.options fieldset {
+  align-content: start;
+  border: none;
+}
+
+.options legend {
+  margin-bottom: 10px;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .schedule input,
@@ -178,30 +217,47 @@
   min-height: 44px;
   min-width: 0;
   width: 100%;
+  max-width: 100%;
   padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
   background: var(--paper);
   color: var(--ink);
-  font: inherit;
+  font: 400 16px/1.4 var(--sans);
 }
 
-.recoveryConsent {
+.schedule ol {
+  padding-inline-start: 20px;
+}
+
+.schedule > p,
+.schedule > ol {
+  margin-bottom: 12px;
+}
+
+.schedule .recoveryConsent {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-height: 44px;
   margin-bottom: 12px;
 }
 
 .recoveryConsent input {
-  width: 24px;
+  width: 22px;
   flex-shrink: 0;
 }
 
-@media (max-width: 600px) {
-  .root {
-    width: 100%;
-    align-items: stretch;
+@container (min-width: 510px) {
+  .button,
+  .statusButton,
+  .cancelButton {
+    width: fit-content;
+  }
+}
+
+@container (min-width: 650px) {
+  .options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
   }
 }

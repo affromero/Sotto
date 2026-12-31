@@ -9,9 +9,13 @@ import styles from './VocabularySupportSettings.module.css';
 export function VocabularySupportSettings({
   courseId,
   current,
+  profileId,
+  onSaved,
 }: {
   courseId: string;
   current: VocabularySupport | null;
+  profileId?: string;
+  onSaved?: (next: VocabularySupport | null) => void;
 }) {
   const [value, setValue] = useState(current);
   const [saved, setSaved] = useState(current);
@@ -22,12 +26,16 @@ export function VocabularySupportSettings({
     try {
       const response = await fetch(`/api/v1/courses/${courseId}/vocabulary-support`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(profileId && { 'x-sotto-expected-profile-id': profileId }),
+        },
         body: JSON.stringify({ vocabularySupport: value }),
       });
       if (!response.ok) throw new Error('Vocabulary support was not saved.');
       setSaved(value);
       setStatus('saved');
+      onSaved?.(value);
     } catch {
       setStatus('error');
     }

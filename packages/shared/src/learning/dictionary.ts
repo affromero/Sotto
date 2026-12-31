@@ -5,6 +5,7 @@ export const dictionaryQuerySchema = z.object({
   search: z.string().trim().max(100).default(''),
   state: z.enum(['all', 'unseen', 'learning', 'due', 'strong']).default('all'),
   page: z.coerce.number().int().min(1).max(100000).default(1),
+  scope: z.literal('notes').optional(),
 });
 export const dictionaryMeaningSchema = z
   .object({
@@ -58,13 +59,23 @@ export const vocabularyImportSchema = z.object({
 });
 export const dictionaryResponseSchema = z.object({
   words: z.array(dictionaryWordSchema),
+  resumeSessionId: z.uuid().optional(),
   total: z.number().int().nonnegative(),
   page: z.number().int().positive(),
   pages: z.number().int().positive(),
   counts: z.object({
+    total: z.number().int().nonnegative().optional(),
+    hasStudyWords: z.boolean().optional(),
     unseen: z.number().int().nonnegative(),
     due: z.number().int().nonnegative(),
     strong: z.number().int().nonnegative(),
+    nextDueAt: z.iso.datetime().nullable().optional(),
+    delayedRecall: z
+      .object({
+        correct: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+      })
+      .optional(),
   }),
   vocabularySupport: vocabularySupportSchema.nullable(),
   materials: z.array(vocabularyImportSchema),

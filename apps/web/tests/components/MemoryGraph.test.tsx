@@ -125,6 +125,28 @@ describe('MemoryGraph', () => {
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
+  it('announces the timeline date and pauses playback when the learner picks a day', () => {
+    const graph = {
+      ...smallGraph,
+      nodes: smallGraph.nodes.map((node, index) => ({
+        ...node,
+        createdAt: new Date(2026, 2, index + 1, 12).toISOString(),
+      })),
+    };
+    render(<MemoryGraph graph={graph} />);
+    const timeline = screen.getByRole('slider', { name: 'Memory graph timeline' });
+    expect(timeline).toHaveAttribute('aria-valuetext', 'Mar 2, 2026');
+    expect(screen.getByText('2 visible')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replay graph growth' }));
+    expect(timeline).toHaveAttribute('aria-valuetext', 'Origin');
+    expect(screen.getByRole('button', { name: 'Pause timeline playback' })).toBeEnabled();
+    fireEvent.change(timeline, { target: { value: '1' } });
+    expect(timeline).toHaveAttribute('aria-valuetext', 'Mar 1, 2026');
+    expect(screen.getByText('1 visible')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Play timeline growth' })).toBeEnabled();
+  });
+
   it('shows the truncation note and hidden-count when nodes exceed the cap', () => {
     const total = 570;
     const largeGraph = buildLargeGraph(total);

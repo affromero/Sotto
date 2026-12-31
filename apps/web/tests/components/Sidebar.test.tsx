@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { Sidebar } from '@/components/layout/Sidebar';
 
 vi.mock('@/components/layout/AccountSwitcher', () => ({
@@ -32,9 +31,13 @@ describe('Sidebar', () => {
   });
 
   it('renders the language-focused navigation for a default USER', () => {
-    render(<Sidebar currentPath="/learn" isOpen />);
+    render(<Sidebar currentPath="/learn" />);
 
     expect(screen.getByText('Learn')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Words' })).toHaveAttribute(
+      'href',
+      '/learn/vocabulary'
+    );
     expect(screen.getByText('Memory')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Play' })).toHaveAttribute('href', '/play');
     expect(screen.getByText('Settings')).toBeInTheDocument();
@@ -96,39 +99,12 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('agent-usage-status')).toHaveAttribute('data-enabled', 'false');
   });
 
-  it('renders overlay when open', () => {
-    const { container } = render(<Sidebar currentPath="/learn" isOpen />);
-    expect(container.querySelector('[class*="overlay"]')).toBeInTheDocument();
-  });
-
-  it('overlay is hidden when closed', () => {
-    const { container } = render(<Sidebar currentPath="/learn" isOpen={false} />);
-    const overlay = container.querySelector('[class*="overlay"]');
-    expect(overlay).toBeInTheDocument();
-    expect(overlay).toHaveStyle({ pointerEvents: 'none' });
-  });
-
-  it('calls onClose when overlay is clicked', async () => {
-    const handleClose = vi.fn();
-    const user = userEvent.setup();
-    const { container } = render(<Sidebar currentPath="/learn" isOpen onClose={handleClose} />);
-
-    const overlay = container.querySelector('[aria-hidden="true"]') as HTMLElement;
-    await user.click(overlay);
-
-    expect(handleClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('calls onClose when a nav link is clicked', async () => {
-    const handleClose = vi.fn();
-    const user = userEvent.setup();
-    render(<Sidebar currentPath="/learn" isOpen onClose={handleClose} />);
-
-    const learnLink = screen.getByText('Learn').closest('a');
-    learnLink?.addEventListener('click', (event) => event.preventDefault());
-    if (learnLink) await user.click(learnLink);
-
-    expect(handleClose).toHaveBeenCalledTimes(1);
+  it('keeps the course section selected on a nested practice route', () => {
+    const { rerender } = render(<Sidebar currentPath="/learn/vocabulary" />);
+    expect(screen.getByRole('link', { current: 'page' })).toHaveAccessibleName('Words');
+    rerender(<Sidebar currentPath="/learn/practice" />);
+    expect(screen.getByRole('link', { current: 'page' })).toHaveAccessibleName('Learn');
+    expect(screen.queryByRole('button', { name: 'Close navigation menu' })).not.toBeInTheDocument();
   });
 
   it('has proper ARIA navigation labels', () => {

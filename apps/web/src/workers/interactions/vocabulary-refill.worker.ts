@@ -14,7 +14,7 @@ import { isDurableQueueCleanupFailure } from '@/lib/sidedoor/jobs/core/durable-q
 import { learningPreparationGrant } from '@/lib/learning/preparation/preparation-grant';
 import { learningPreparationProviderRequest } from '@/lib/learning/preparation/preparation-provider';
 import { upsertLiveVocab } from '@/lib/knowledge-graph';
-import { unseenVocabularyWhere } from '@/lib/learning/vocabulary/memory';
+import { unratedStudyWords } from '@/lib/learning/vocabulary/study-queue';
 import { requireVocabularyRefillSource } from '@/lib/vocabulary/refill/source';
 import { generateVocabularyRefill } from '@/lib/vocabulary/refill/generate';
 import {
@@ -72,6 +72,29 @@ async function runVocabularyRefill(job: Job<unknown>, signal: AbortSignal) {
     await validateIdentity(database);
     await requireVocabularyRefillSource(database, context, work.scopes);
   };
+  const publishReady = async (
+    database: Parameters<typeof requireVocabularyRefillSource>[0],
+    wordIds: string[],
+    added: number
+  ) => {
+    const grant = learningPreparationGrant(database, operation, 'vocabulary');
+    await grant.settle(work.payload.grant, attempt, 'succeeded');
+    await grant.complete(work.payload.grant);
+    const saved = await database.vocabularyRefill.updateMany({
+      where: {
+        courseId: context.courseId,
+        operationId: work.operationId,
+        status: 'PENDING',
+      },
+      data: { status: 'PUBLISHING', added, wordIds },
+    });
+    if (saved.count !== 1) throw new Error('The vocabulary refill changed before publication.');
+    await retainVocabularyRefill(database, work.operationId, work.fingerprint, {
+      status: 'READY',
+      added,
+      wordIds,
+    });
+  };
   let unknown = false;
   let dispatched = false;
   try {
@@ -114,29 +137,42 @@ async function runVocabularyRefill(job: Job<unknown>, signal: AbortSignal) {
         return true;
       },
       run: async ({ directory, markCleanupUnconfirmed }) => {
-        const admitted = await sottoTransaction(
+        const recentWords = await sottoTransaction(
           prisma,
           async (database) => {
+            await database.$queryRaw`SELECT id FROM "Course" WHERE id = ${context.courseId} FOR UPDATE`;
             await validate(database);
             const admission = await learningPreparationGrant(
               database,
               operation,
               'vocabulary'
             ).admit(work.payload.grant, attempt);
+            if (!admission.dispatch) throw new Error('This refill was already dispatched.');
+            // A queued import can finish before the worker starts. Publish those words
+            // under the same receipt before any model request leaves the server.
+            const available = await unratedStudyWords(database, context.courseId);
+            if (available.length) {
+              await publishReady(
+                database,
+                available.map((word) => word.id),
+                0
+              );
+              return null;
+            }
             const recent = await database.learnerVocab.findMany({
               where: { courseId: context.courseId },
               select: { lemma: true },
               orderBy: { createdAt: 'desc' },
               take: 200,
             });
-            return { admission, recent: recent.map((word) => word.lemma) };
+            return recent.map((word) => word.lemma);
           },
           { signal }
         );
-        if (!admitted.admission.dispatch) throw new Error('This refill was already dispatched.');
+        if (!recentWords) return;
         dispatched = true;
         await job.updateProgress(10);
-        const words = await generateVocabularyRefill(context, admitted.recent, {
+        const words = await generateVocabularyRefill(context, recentWords, {
           userId: context.userId,
           signal,
           learningSelection: work.payload.selection,
@@ -176,11 +212,7 @@ async function runVocabularyRefill(job: Job<unknown>, signal: AbortSignal) {
             await database.$queryRaw`SELECT id FROM "Course" WHERE id = ${context.courseId} FOR UPDATE`;
             await validate(database);
             let added = 0;
-            if (
-              (await database.learnerVocab.count({
-                where: { courseId: context.courseId, ...unseenVocabularyWhere() },
-              })) === 0
-            ) {
+            if (!(await unratedStudyWords(database, context.courseId, 1)).length) {
               const existing = new Set<string>();
               let after: string | undefined;
               const normalize = (value: string) =>
@@ -220,32 +252,10 @@ async function runVocabularyRefill(job: Job<unknown>, signal: AbortSignal) {
                 database
               );
             }
-            const nextWords = await database.learnerVocab.findMany({
-              where: { courseId: context.courseId, ...unseenVocabularyWhere() },
-              select: { id: true },
-              orderBy: { createdAt: 'asc' },
-              take: 8,
-            });
+            const nextWords = await unratedStudyWords(database, context.courseId);
             const wordIds = nextWords.map((word) => word.id);
             if (!wordIds.length) throw new Error('No new words are available for continuation.');
-            const grant = learningPreparationGrant(database, operation, 'vocabulary');
-            await grant.settle(work.payload.grant, attempt, 'succeeded');
-            await grant.complete(work.payload.grant);
-            const saved = await database.vocabularyRefill.updateMany({
-              where: {
-                courseId: context.courseId,
-                operationId: work.operationId,
-                status: 'PENDING',
-              },
-              data: { status: 'PUBLISHING', added, wordIds },
-            });
-            if (saved.count !== 1)
-              throw new Error('The vocabulary refill changed before publication.');
-            await retainVocabularyRefill(database, work.operationId, work.fingerprint, {
-              status: 'READY',
-              added,
-              wordIds,
-            });
+            await publishReady(database, wordIds, added);
           },
           { signal }
         );

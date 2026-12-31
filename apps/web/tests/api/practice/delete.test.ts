@@ -20,6 +20,7 @@ vi.mock('@/lib/sidedoor/access/state/transaction', () => ({
       },
       flashcardExample: { findFirst: (...a: unknown[]) => mockExampleFindFirst(...a) },
       vocabularyRefill: { findFirst: (...a: unknown[]) => mockRefillFindFirst(...a) },
+      learnerVocab: { deleteMany: (...a: unknown[]) => mockVocabDeleteMany(...a) },
     }),
 }));
 vi.mock('@/lib/sidedoor/credentials/runtime/provider-execution', () => ({
@@ -37,7 +38,6 @@ vi.mock('@/lib/prisma', () => ({
       delete: (...a: unknown[]) => mockDelete(...a),
       findMany: (...a: unknown[]) => mockFindMany(...a),
     },
-    learnerVocab: { deleteMany: (...a: unknown[]) => mockVocabDeleteMany(...a) },
     learnerGrammar: { deleteMany: (...a: unknown[]) => mockGrammarDeleteMany(...a) },
   },
 }));
@@ -176,6 +176,36 @@ describe('DELETE /api/v1/practice/[sessionId] — memory graph cleanup', () => {
     );
     // Every grammar key is still claimed, so nothing to prune there.
     expect(mockGrammarDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it('preserves words in a publishing or ready refill while pruning other unused targets', async () => {
+    mockRefillFindFirst.mockResolvedValue({ wordIds: ['reserved-word'] });
+    mockVocabDeleteMany.mockResolvedValue({ count: 1 });
+
+    const response = await DELETE(request(), PARAMS);
+
+    expect(await response.json()).toEqual({ deleted: true, pruned: { vocab: 1, grammar: 1 } });
+    expect(mockRefillFindFirst).toHaveBeenCalledWith({
+      where: { courseId: 'c1', status: { in: ['PUBLISHING', 'READY'] } },
+      select: { wordIds: true },
+    });
+    expect(mockVocabDeleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        courseId: 'c1',
+        lemma: { in: ['gestern', 'die Reise'] },
+        id: { notIn: ['reserved-word'] },
+      }),
+    });
+  });
+
+  it('prunes grammar without consulting refills when all words still belong to another session', async () => {
+    mockFindMany.mockResolvedValue([{ vocabLemmas: ['gestern', 'die Reise'], grammarKeys: [] }]);
+
+    const response = await DELETE(request(), PARAMS);
+
+    expect(await response.json()).toEqual({ deleted: true, pruned: { vocab: 0, grammar: 1 } });
+    expect(mockRefillFindFirst).not.toHaveBeenCalled();
+    expect(mockVocabDeleteMany).not.toHaveBeenCalled();
   });
 
   it('looks for survivors only after the session is gone, so it cannot vouch for itself', async () => {

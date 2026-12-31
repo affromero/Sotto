@@ -1,8 +1,8 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
-import { Sidebar } from '@/components/layout/Sidebar';
+import { useCallback, useState } from 'react';
+import { DashboardLogo, Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { usePlayer } from '@/components/providers/AudioPlayerProvider';
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown';
@@ -34,6 +34,7 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const [pushDismissed, setPushDismissed] = useState(() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -52,7 +53,7 @@ export function DashboardShell({
         <Sidebar
           currentPath={pathname}
           isOpen={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
+          onClose={closeSidebar}
           hasEpisodes={hasEpisodes}
           hasActivePlayer={hasActivePlayer}
           showAgentUsageStatus={showAgentUsageStatus}
@@ -63,13 +64,19 @@ export function DashboardShell({
           <header className={styles.topBar}>
             <button
               className={styles.menuButton}
-              onClick={() => setSidebarOpen(true)}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setSidebarOpen(true);
+              }}
               aria-label="Open navigation menu"
+              aria-haspopup="dialog"
+              aria-expanded={sidebarOpen}
+              aria-controls="dashboard-navigation"
               type="button"
             >
-              <Menu size={24} aria-hidden="true" />
+              <Menu size={22} aria-hidden="true" />
             </button>
-            <span className={styles.logo}>Sotto</span>
+            <DashboardLogo />
             <div className={styles.headerRight}>
               <NotificationDropdown />
               <AvatarMenu user={user} />
@@ -80,6 +87,7 @@ export function DashboardShell({
             key={pathname}
             className={`${styles.content} ${hasActivePlayer ? styles.contentWithPlayer : ''}`}
           >
+            {children}
             {pushState === 'prompt' && !pushDismissed && (
               <PushPrompt
                 onEnable={async () => {
@@ -103,7 +111,6 @@ export function DashboardShell({
                 }}
               />
             )}
-            {children}
           </div>
         </div>
 

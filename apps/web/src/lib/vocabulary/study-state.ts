@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { LearningDatabase } from '../learning/database';
 import {
+  vocabularyStudyFocusSchema,
   vocabularyStudyModeSchema,
   vocabularyStudySessionSchema,
   vocabularyStudyReceiptSchema,
@@ -13,6 +14,7 @@ const responseSchema = z
     outcome: z.enum(['STUDIED', 'ANSWERED', 'REVEALED']),
     answer: z.string().max(1000),
     correct: z.boolean().nullable(),
+    scheduleUnchanged: z.literal(true).optional(),
     reviewedAt: z.iso.datetime(),
   })
   .strict()
@@ -31,6 +33,12 @@ export const vocabularyStudyStateSchema = z
     courseId: z.string().min(1),
     userId: z.string().min(1),
     mode: vocabularyStudyModeSchema,
+    focus: vocabularyStudyFocusSchema.optional(),
+    practiceOnly: z.literal(true).optional(),
+    reviewCursor: z
+      .object({ lastReviewed: z.iso.datetime(), wordId: z.string().min(1) })
+      .strict()
+      .optional(),
     courseNotesOnly: z.boolean().optional(),
     support: vocabularySupportSchema.nullable(),
     nativeLang: z.string().min(1),
@@ -45,6 +53,10 @@ export const vocabularyStudyStateSchema = z
             lemma: z.string().trim().min(1).max(500),
             meaning: z.string().trim().min(1).max(2000),
             acceptedMeanings: z.array(z.string().trim().min(1).max(2000)).max(20),
+            dueReview: z
+              .object({ lastReviewed: z.iso.datetime(), lapses: z.number().int().nonnegative() })
+              .strict()
+              .optional(),
             listeningPresentedAt: z.iso.datetime().nullable(),
             response: responseSchema.nullable(),
           })
@@ -56,13 +68,22 @@ export const vocabularyStudyStateSchema = z
   .strict()
   .refine(
     (state) =>
+      (!state.practiceOnly || state.focus === 'SWIPE') &&
+      (!state.reviewCursor ||
+        (state.practiceOnly && state.reviewCursor.wordId === state.cards.at(-1)?.wordId)) &&
+      (!state.focus ||
+        (!state.courseNotesOnly &&
+          !state.requestedWordIds.length &&
+          (state.focus === 'SWIPE') === (state.mode === 'FLASHCARDS'))) &&
       new Set(state.cards.map((card) => card.id)).size === state.cards.length &&
       new Set(state.cards.map((card) => card.wordId)).size === state.cards.length &&
       state.cards.every(
         (card) =>
-          !card.response || (state.mode === 'FLASHCARDS') === (card.response.outcome === 'STUDIED')
+          (!card.dueReview || state.focus === 'DUE') &&
+          (!card.response ||
+            (state.mode === 'FLASHCARDS') === (card.response.outcome === 'STUDIED'))
       ),
-    'Study card identities must be unique.'
+    'Invalid study scope or card identities.'
   );
 export type VocabularyStudyState = z.infer<typeof vocabularyStudyStateSchema>;
 type FlashcardRatings = ReadonlyMap<string, 'KNOWN' | 'UNKNOWN'>;
@@ -154,6 +175,8 @@ export function publicVocabularyStudy(
     courseId: state.courseId,
     profileId: state.userId,
     mode: state.mode,
+    ...(state.focus && { focus: state.focus }),
+    ...(state.practiceOnly && { practiceOnly: true }),
     ...(state.courseNotesOnly ? { courseNotesOnly: true } : {}),
     selfRatingSupported: true,
     ...(state.mode === 'FLASHCARDS' && {

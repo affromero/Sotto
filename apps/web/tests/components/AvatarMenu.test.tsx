@@ -73,6 +73,20 @@ describe('AvatarMenu', () => {
     expect(await screen.findByRole('button', { name: /switch to lena/i })).toBeInTheDocument();
   });
 
+  it('returns focus to the avatar when Escape closes the menu', async () => {
+    mockFetch();
+    const user = userEvent.setup();
+    render(<AvatarMenu user={owner} />);
+    const trigger = screen.getByRole('button', { name: 'Open your menu' });
+    await user.click(trigger);
+    const profile = await screen.findByRole('button', { name: /switch to lena/i });
+    await user.tab();
+    expect(profile).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('switches to another profile and routes to /learn', async () => {
     const fetchMock = mockFetch();
     const user = userEvent.setup();

@@ -1,6 +1,8 @@
 import { dictionaryQuerySchema, dictionaryWordSchema } from '@sotto/shared';
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '../prisma';
+import { dueVocabularyWhere, studyWordFilter } from '../learning/vocabulary/study-queue';
+import { reviewSnapshotSchema } from '../learning/review/events';
 import {
   introducedVocabularyWhere,
   unseenVocabularyWhere,
@@ -13,6 +15,31 @@ import { sottoTransaction } from '../sidedoor/access/state/transaction';
 import { prismaUnfiltered } from '../prisma';
 import { canonicalVocabularySourceSchema } from './source/snapshot';
 import { decodeVocabularySourceQuote } from './source/publication';
+
+/** Only score recall checks separated from the preceding recorded review by at least a day. */
+async function readDelayedRecall(courseId: string) {
+  const checks = await prisma.learnerReviewEvent.findMany({
+    where: {
+      courseId,
+      vocabId: { not: null },
+      assessment: { in: ['MEANING_RECALL', 'WORD_RECALL', 'LISTENING_RECALL'] },
+    },
+    orderBy: [{ reviewedAt: 'desc' }, { sequence: 'desc' }],
+    take: 100,
+    select: { before: true, reviewedAt: true, quality: true },
+  });
+  let correct = 0;
+  let total = 0;
+  for (const check of checks) {
+    const snapshot = reviewSnapshotSchema.safeParse(check.before);
+    if (!snapshot.success || !snapshot.data.lastReviewed) continue;
+    const elapsed = check.reviewedAt.getTime() - Date.parse(snapshot.data.lastReviewed);
+    if (elapsed < 24 * 60 * 60 * 1000) continue;
+    total++;
+    if (check.quality === 1) correct++;
+  }
+  return { correct, total };
+}
 
 export async function readDictionary(courseId: string, userId: string, input: unknown) {
   const query = dictionaryQuerySchema.parse(input);
@@ -30,6 +57,9 @@ export async function readDictionary(courseId: string, userId: string, input: un
       reconcileVocabularyIndex(database, index.id, userId)
     );
   const now = new Date();
+  const eligible = await studyWordFilter(prisma, { courseId });
+  const unseenWords = { ...eligible, ...unseenVocabularyWhere() };
+  const dueWords = { ...eligible, ...dueVocabularyWhere(now) };
   const introduced = introducedVocabularyWhere();
   const filters: Prisma.LearnerVocabWhereInput[] = [{ courseId }];
   if (query.search)
@@ -39,13 +69,24 @@ export async function readDictionary(courseId: string, userId: string, input: un
         { translation: { contains: query.search, mode: 'insensitive' } },
       ],
     });
-  if (query.state === 'unseen') filters.push(unseenVocabularyWhere());
-  if (query.state === 'due')
-    filters.push(introduced, { lastReviewed: { not: null }, dueAt: { lte: now } });
+  if (query.state === 'unseen') filters.push(unseenWords);
+  if (query.state === 'due') filters.push(dueWords);
   if (query.state === 'strong') filters.push({ mastery: { gte: 0.85 } });
   if (query.state === 'learning') filters.push(introduced, { mastery: { lt: 0.85 } });
   const where = { AND: filters };
-  const [rows, total, unseen, due, strong, materials] = await Promise.all([
+  const [
+    rows,
+    total,
+    unseen,
+    due,
+    strong,
+    courseTotal,
+    available,
+    next,
+    delayedRecall,
+    resume,
+    materials,
+  ] = await Promise.all([
     prisma.learnerVocab.findMany({
       where,
       orderBy: [{ lemma: 'asc' }, { id: 'asc' }],
@@ -70,11 +111,31 @@ export async function readDictionary(courseId: string, userId: string, input: un
       },
     }),
     prisma.learnerVocab.count({ where }),
-    prisma.learnerVocab.count({ where: { courseId, ...unseenVocabularyWhere() } }),
-    prisma.learnerVocab.count({
-      where: { courseId, AND: [introduced, { lastReviewed: { not: null }, dueAt: { lte: now } }] },
-    }),
+    prisma.learnerVocab.count({ where: { courseId, ...unseenWords } }),
+    prisma.learnerVocab.count({ where: { courseId, ...dueWords } }),
     prisma.learnerVocab.count({ where: { courseId, mastery: { gte: 0.85 } } }),
+    filters.length > 1 ? prisma.learnerVocab.count({ where: { courseId } }) : null,
+    prisma.learnerVocab.findFirst({ where: { courseId, ...eligible }, select: { id: true } }),
+    prisma.learnerVocab.findFirst({
+      where: { courseId, ...eligible, lastReviewed: { not: null }, dueAt: { gt: now } },
+      orderBy: { dueAt: 'asc' },
+      select: { dueAt: true },
+    }),
+    readDelayedRecall(courseId),
+    prisma.practiceSession.findFirst({
+      where: {
+        courseId,
+        course: { userId },
+        kind: 'VOCAB',
+        status: 'ACTIVE',
+        seed: 'dictionary-v1',
+        ...(query.scope === 'notes' && {
+          vocabularyStudy: { path: ['courseNotesOnly'], equals: true },
+        }),
+      },
+      select: { id: true },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    }),
     prisma.courseMaterial.findMany({
       where: { courseId, userId, originalUrl: { not: null } },
       orderBy: { createdAt: 'asc' },
@@ -101,6 +162,7 @@ export async function readDictionary(courseId: string, userId: string, input: un
     }),
   ]);
   return {
+    ...(resume && { resumeSessionId: resume.id }),
     words: rows.map((word) =>
       dictionaryWordSchema.parse({
         ...word,
@@ -131,7 +193,15 @@ export async function readDictionary(courseId: string, userId: string, input: un
     total,
     page: query.page,
     pages: Math.max(1, Math.ceil(total / 40)),
-    counts: { unseen, due, strong },
+    counts: {
+      total: courseTotal ?? total,
+      hasStudyWords: Boolean(available),
+      unseen,
+      due,
+      strong,
+      nextDueAt: next?.dueAt.toISOString() ?? null,
+      delayedRecall,
+    },
     vocabularySupport: course.vocabularySupport,
     materials: materials.map((material) => {
       const index = material.vocabularyIndexes[0];

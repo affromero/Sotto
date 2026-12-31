@@ -7,16 +7,24 @@ export const vocabularyStudyModeSchema = z.enum([
   'LISTENING_RECALL',
 ]);
 export type VocabularyStudyMode = z.infer<typeof vocabularyStudyModeSchema>;
+export const vocabularyStudyFocusSchema = z.enum(['SWIPE', 'DUE']);
 
 export const vocabularyStudyRequestSchema = z
   .object({
     requestId: z.uuid(),
     mode: vocabularyStudyModeSchema.optional(),
+    focus: vocabularyStudyFocusSchema.optional(),
     wordIds: z.array(z.string().min(1)).min(1).max(24).optional(),
     courseNotesOnly: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.focus && (value.courseNotesOnly || value.wordIds))
+      ctx.addIssue({ code: 'custom', message: 'Focused practice uses the whole course.' });
+    if (value.focus === 'SWIPE' && value.mode !== 'FLASHCARDS')
+      ctx.addIssue({ code: 'custom', message: 'Swiping requires flashcards.' });
+    if (value.focus === 'DUE' && value.mode === 'FLASHCARDS')
+      ctx.addIssue({ code: 'custom', message: 'Due reviews require a recall check.' });
     if (value.courseNotesOnly && value.wordIds?.length)
       ctx.addIssue({
         code: 'custom',
@@ -83,6 +91,7 @@ export const vocabularyRefillResponseSchema = z
     request: vocabularyRefillRequestSchema.optional(),
     added: z.number().int().nonnegative().optional(),
     nextSessionId: z.uuid().optional(),
+    nextSwipeId: z.uuid().optional(),
     wordIds: z.array(z.string().min(1)).min(1).max(8).optional(),
     error: z.string().optional(),
   })
@@ -97,6 +106,7 @@ export const vocabularyStudyFeedbackSchema = z.object({
   answer: z.string(),
   correct: z.boolean().nullable(),
   selfRating: z.enum(['KNOWN', 'UNKNOWN']).optional(),
+  scheduleUnchanged: z.literal(true).optional(),
   reviewedAt: z.iso.datetime(),
 });
 
@@ -125,6 +135,8 @@ export const vocabularyStudySessionSchema = z.object({
   courseId: z.string(),
   profileId: z.string().optional(),
   mode: vocabularyStudyModeSchema,
+  focus: vocabularyStudyFocusSchema.optional(),
+  practiceOnly: z.boolean().optional(),
   courseNotesOnly: z.boolean().optional(),
   selfRatingSupported: z.boolean().optional(),
   ratingSummary: z

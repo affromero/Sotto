@@ -9,6 +9,7 @@
 }
 
 .commandDeck {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
@@ -93,14 +94,16 @@
 }
 
 .timelineRange {
-  min-width: 0;
+  min-width: 44px;
+  min-height: 44px;
   flex: 1;
   accent-color: var(--color-primary);
+  cursor: pointer;
 }
 
 .timelineMeta {
   font: var(--text-caption);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .segmentGroup {
@@ -200,6 +203,7 @@
 }
 
 .iconButton:focus-visible,
+.timelineRange:focus-visible,
 .segmentButton:focus-visible,
 .layoutSelect:focus-visible,
 .toggleLabel input:focus-visible,
@@ -512,6 +516,13 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  .canvasShell,
+  .canvas {
+    min-height: 620px;
+  }
+}
+
+@container (min-width: 548px) {
   .controls {
     grid-template-columns: minmax(280px, 1.2fr) minmax(260px, 0.9fr);
   }
@@ -522,11 +533,6 @@
 
   .controlCluster {
     grid-column: 2;
-  }
-
-  .canvasShell,
-  .canvas {
-    min-height: 620px;
   }
 }
 

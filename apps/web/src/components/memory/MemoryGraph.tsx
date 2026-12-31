@@ -613,6 +613,7 @@ export function MemoryGraph({ graph, courseId, courseTitle = 'memory graph' }: M
                   setPlaying(false);
                 }}
                 aria-label="Memory graph timeline"
+                aria-valuetext={activePoint?.label ?? 'Now'}
               />
               <button
                 type="button"

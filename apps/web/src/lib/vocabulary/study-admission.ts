@@ -3,6 +3,7 @@ import { createSkillRequirements, vocabularyStudyRequestSchema } from '@sotto/sh
 import { prismaUnfiltered as prisma } from '../prisma';
 import { getDueItems } from '../knowledge-graph';
 import { getVocabularyTargets } from '../learning/vocabulary/targets';
+import { focusedStudyWords, studyWordFilter } from '../learning/vocabulary/study-queue';
 import { assertCourseNotesAvailable, readCourseNotesVocab } from '../course-notes/scope';
 import { readCourseMaterialContext } from '../course-materials/context';
 import { sottoTransaction } from '../sidedoor/access/state/transaction';
@@ -62,6 +63,7 @@ export async function startVocabularyStudy(
           state.courseId !== courseId ||
           state.requestId !== existing.id ||
           (request.mode && state.mode !== request.mode) ||
+          state.focus !== request.focus ||
           Boolean(state.courseNotesOnly) !== courseNotesOnly ||
           JSON.stringify(state.requestedWordIds) !== JSON.stringify(requestedWordIds)
         )
@@ -81,7 +83,18 @@ export async function startVocabularyStudy(
         );
 
       let ordered;
-      if (courseNotesOnly) {
+      let reviewCursor;
+      if (request.focus) {
+        const batch = await focusedStudyWords(database, courseId, request.focus, new Date());
+        if (!batch.words.length)
+          throw new VocabularyStudyUnavailable(
+            request.focus === 'DUE'
+              ? 'No words with meanings are due right now. You can swipe through your dictionary.'
+              : 'Add meanings to your dictionary words before swiping.'
+          );
+        ordered = batch.words;
+        reviewCursor = batch.reviewCursor;
+      } else if (courseNotesOnly) {
         const notes = await assertCourseNotesAvailable(database, courseId, actor.userId);
         const context = await readCourseMaterialContext(
           database,
@@ -116,7 +129,8 @@ export async function startVocabularyStudy(
               (await getDueItems(courseId, 8, database)).vocab,
               [],
               8,
-              database
+              database,
+              await studyWordFilter(database, { courseId })
             );
         const words = await database.learnerVocab.findMany({
           where: {
@@ -135,7 +149,7 @@ export async function startVocabularyStudy(
           throw new VocabularyStudyUnavailable(
             'No words need review. Choose words from your dictionary or import a material.'
           );
-        if (ordered.some((word) => !word.translation.trim()))
+        if (ordered.some((word) => !word.lemma.trim() || !word.translation.trim()))
           throw new VocabularyStudyUnavailable(
             'Add a dictionary meaning to the selected words before studying.'
           );
@@ -147,6 +161,8 @@ export async function startVocabularyStudy(
         courseId,
         userId: actor.userId,
         mode,
+        ...(request.focus && { focus: request.focus }),
+        ...(reviewCursor && { practiceOnly: true, reviewCursor }),
         ...(courseNotesOnly ? { courseNotesOnly: true } : {}),
         support: course.vocabularySupport,
         nativeLang: course.nativeLang,
@@ -158,6 +174,10 @@ export async function startVocabularyStudy(
           lemma: word.lemma,
           meaning: word.translation,
           acceptedMeanings: word.acceptedMeanings,
+          ...(request.focus === 'DUE' &&
+            'lapses' in word && {
+              dueReview: { lastReviewed: word.lastReviewed?.toISOString(), lapses: word.lapses },
+            }),
           response: null,
           listeningPresentedAt: null,
         })),

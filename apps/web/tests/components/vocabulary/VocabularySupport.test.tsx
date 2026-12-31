@@ -42,7 +42,15 @@ describe('learner vocabulary support', () => {
     const fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetch);
     const user = userEvent.setup();
-    render(<VocabularySupportSettings courseId="course-1" current="WORD_RECALL" />);
+    const onSaved = vi.fn();
+    render(
+      <VocabularySupportSettings
+        courseId="course-1"
+        current="WORD_RECALL"
+        profileId="learner"
+        onSaved={onSaved}
+      />
+    );
     await user.click(await screen.findByRole('radio', { name: /forget what a word means/i }));
     await user.click(screen.getByRole('button', { name: 'Save vocabulary support' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/saved/i);
@@ -50,9 +58,11 @@ describe('learner vocabulary support', () => {
       '/api/v1/courses/course-1/vocabulary-support',
       expect.objectContaining({
         method: 'PATCH',
+        headers: expect.objectContaining({ 'x-sotto-expected-profile-id': 'learner' }),
         body: JSON.stringify({ vocabularySupport: 'MEANING_RECALL' }),
       })
     );
+    expect(onSaved).toHaveBeenCalledWith('MEANING_RECALL');
     expect(screen.getByRole('button', { name: 'Save vocabulary support' })).toBeDisabled();
   });
 

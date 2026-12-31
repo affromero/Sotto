@@ -54,6 +54,8 @@ describe('StartNextClass', () => {
     );
     rerender(<StartNextClass profileId="learner" courseId="new" activeClassId={null} />);
     expect(await screen.findByText('No class is being prepared.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take a class at this level' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'View preparation details' })).toBeNull();
     expect(signal?.aborted).toBe(true);
     await act(async () => previous.resolve(jsonResponse({ status: 'FAILED' }, 503)));
     expect(screen.queryByText('Could not read class preparation status.')).not.toBeInTheDocument();
@@ -115,10 +117,15 @@ describe('StartNextClass', () => {
     });
     render(<StartNextClass profileId="learner" courseId="course-1" activeClassId={null} />);
     await screen.findByText('No class is being prepared.');
-    fireEvent.click(screen.getByText('Subscription reserve'));
+    expect(screen.getByLabelText('Percent to leave available')).not.toBeVisible();
+    fireEvent.click(screen.getByText('Class options'));
+    expect(screen.getByLabelText('Percent to leave available')).toBeVisible();
+    expect(screen.getByLabelText('Review rigor')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Percent to leave available'), {
       target: { value: '30' },
     });
+    fireEvent.click(screen.getByText('Class options'));
+    expect(screen.getByLabelText('Review rigor')).not.toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /take a class at this level/i }));
     expect(await screen.findByText('Course complete')).toBeInTheDocument();
   });
@@ -562,7 +569,7 @@ describe('StartNextClass', () => {
     render(<StartNextClass profileId="learner" courseId="course-1" activeClassId={null} />);
     await screen.findByText('No class is being prepared.');
 
-    fireEvent.click(screen.getByText('Review options'));
+    fireEvent.click(screen.getByText('Class options'));
     fireEvent.change(screen.getByLabelText('Review rigor'), { target: { value: 'balanced' } });
     fireEvent.change(screen.getByLabelText('Review reasoning effort'), {
       target: { value: 'low' },

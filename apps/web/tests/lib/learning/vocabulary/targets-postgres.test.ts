@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@/generated/prisma/client';
 import { getVocabularyTargets } from '@/lib/learning/vocabulary/targets';
+import { studyWordFilter } from '@/lib/learning/vocabulary/study-queue';
 import { getVocabularySupportContext } from '@/lib/learning/vocabulary/support';
 import {
   createSharedTestInstance,
@@ -63,6 +64,21 @@ suite('dictionary selection against PostgreSQL', () => {
     await expect(getVocabularySupportContext(courseId, 'another-learner')).rejects.toThrow(
       'owned course'
     );
+  });
+
+  it('keeps a focus target available to classes while reserving study for complete words', async () => {
+    const db = instance.database;
+    const incomplete = await db.learnerVocab.create({
+      data: { courseId, lemma: 'Weg', translation: '', lastReviewed: new Date(1) },
+    });
+    await db.learnerVocab.create({ data: { courseId, lemma: 'Zug', translation: 'train' } });
+    expect(await getVocabularyTargets(courseId, [incomplete], [], 8)).toEqual([
+      { lemma: 'Weg', gloss: '' },
+    ]);
+    const eligible = await studyWordFilter(db, { courseId });
+    expect(await getVocabularyTargets(courseId, [incomplete], [], 8, db, eligible)).toEqual([
+      { lemma: 'Zug', gloss: 'train' },
+    ]);
   });
 
   it('keeps active dictionary review visible after a large import without recording mastery', async () => {

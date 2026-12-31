@@ -1,9 +1,13 @@
 .root {
-  margin-bottom: 32px;
-  padding: 20px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
+  margin-block: 30px;
+  min-width: 0;
+}
+
+.empty {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  margin-top: 0.5rem;
 }
 
 .head {
@@ -16,8 +20,8 @@
 }
 
 .heading {
-  font-size: 1.05rem;
-  font-weight: 600;
+  font: 500 1.625rem/1.15 var(--font-heading);
+  letter-spacing: -0.02em;
   color: var(--color-text-primary);
 }
 
@@ -47,31 +51,45 @@
   padding-bottom: 4px;
 }
 
+.scroller:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 4px;
+}
+
 .grid {
   direction: ltr;
-  display: inline-flex;
-  gap: 3px;
+  display: flex;
+  min-width: 100%;
+  width: max-content;
+  gap: 4px;
 }
 
 .week {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  flex: 1 0 11px;
+  width: 11px;
+  min-width: 0;
 }
 
 .month {
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   line-height: 1;
-  height: 10px;
-  color: var(--color-text-tertiary);
+  height: 15px;
+  color: var(--color-text-secondary);
   white-space: pre;
+}
+
+.week:nth-last-child(-n + 2) .month {
+  align-self: flex-end;
 }
 
 .cell,
 .pad {
-  width: 11px;
-  height: 11px;
-  border-radius: 2.5px;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 3px;
 }
 
 .pad {
@@ -79,7 +97,7 @@
 }
 
 .cell {
-  background: var(--color-surface-sunken);
+  background: color-mix(in srgb, var(--color-text-secondary) 11%, transparent);
 }
 
 /* Dominant-category hue per day. All colors are theme tokens so dark mode
@@ -133,7 +151,7 @@
 }
 .cell[data-tier='4'],
 .legendSwatch[data-tier='4'] {
-  background: var(--cat-color);
+  background: color-mix(in srgb, var(--cat-color) 85%, var(--color-text-secondary));
 }
 
 .legend {
@@ -147,7 +165,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   color: var(--color-text-secondary);
 }
 

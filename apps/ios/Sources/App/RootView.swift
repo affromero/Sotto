@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct RootView: View {
-    @State private var admittedVocabulary: (SottoPracticeStart, String)?
+    @State private var admittedVocabulary: (session: SottoPracticeStart, course: String, learner: SottoLearnerIdentity)?
     @EnvironmentObject private var model: SottoAppModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openURL) private var openURL
@@ -101,15 +101,18 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: Binding(get: { model.vocabularyCourseId != nil }, set: { if !$0 { model.vocabularyCourseId = nil; model.vocabularyCourseNotesOnly = false } }), onDismiss: {
-            if let (session, courseId) = admittedVocabulary, model.courses.contains(where: { $0.id == courseId }) {
-                admittedVocabulary = nil
-                model.presentVocabularyStudy(session, courseId: courseId)
+            if let admission = admittedVocabulary, model.courseRefreshIdentity == admission.learner,
+               model.practiceStart == nil, !model.showingPlay {
+                model.presentVocabularyStudy(admission.session, courseId: admission.course)
             }
             admittedVocabulary = nil
             model.vocabularyCourseNotesOnly = false
         }) {
-            if let courseId = model.vocabularyCourseId {
-                VocabularyStudyPicker(courseId: courseId, initialCourseNotesOnly: model.vocabularyCourseNotesOnly) { session in admittedVocabulary = (session, courseId) }
+            if let courseId = model.vocabularyCourseId, let learner = model.courseRefreshIdentity {
+                VocabularyStudyPicker(courseId: courseId, initialCourseNotesOnly: model.vocabularyCourseNotesOnly) { session in
+                    if learner == model.courseRefreshIdentity { admittedVocabulary = (session, courseId, learner) }
+                }
+                    .id(learner)
                     .environmentObject(model)
             }
         }

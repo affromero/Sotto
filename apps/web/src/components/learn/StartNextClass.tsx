@@ -1,9 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { useEffect } from 'react';
-import { useRef } from 'react';
-import type { ReactNode } from 'react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { SottoSpinner } from '@/components/ui/SottoSpinner';
@@ -473,7 +471,9 @@ function CourseClassPreparation({
 
   const activityView = activity && (
     <details className={styles.schedule}>
-      <summary>Preparation activity</summary>
+      <summary>
+        Preparation activity <ChevronDown size={17} aria-hidden="true" />
+      </summary>
       <p>
         {activity.aiProvider}: {activity.aiModel}
       </p>
@@ -623,58 +623,6 @@ function CourseClassPreparation({
           .
         </p>
       )}
-      {!activeClassId && !generation?.canResume && (
-        <>
-          <details className={styles.schedule}>
-            <summary>Subscription reserve</summary>
-            <label>
-              Percent to leave available
-              <input
-                type="number"
-                min={1}
-                max={99}
-                step={1}
-                value={subscriptionReserve}
-                onChange={(event) => setSubscriptionReserve(event.target.value)}
-              />
-            </label>
-            <p>Optional for Codex and Claude Code. Sotto checks usage before each model request.</p>
-          </details>
-          <details className={styles.schedule}>
-            <summary>Review options</summary>
-            <label>
-              Review rigor
-              <select
-                value={reviewMode}
-                onChange={(event) =>
-                  setReviewMode(event.target.value === 'balanced' ? 'balanced' : 'thorough')
-                }
-              >
-                <option value="thorough">Thorough (critic + adjudicator)</option>
-                <option value="balanced">Balanced (skip adjudicator if clean)</option>
-              </select>
-            </label>
-            <label>
-              Review reasoning effort
-              <select
-                value={reviewEffort}
-                onChange={(event) =>
-                  setReviewEffort(event.target.value as '' | 'low' | 'medium' | 'high')
-                }
-              >
-                <option value="">Same as selected model</option>
-                <option value="low">Low effort for reviews</option>
-                <option value="medium">Medium effort for reviews</option>
-                <option value="high">High effort for reviews</option>
-              </select>
-            </label>
-            <p>
-              Blind answer-key verification always runs on multiple-choice questions. Review effort
-              applies to Codex and Claude Code models.
-            </p>
-          </details>
-        </>
-      )}
       <div className={styles.actions}>
         <button
           type="button"
@@ -690,6 +638,7 @@ function CourseClassPreparation({
           }
         >
           {buttonLabel}
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
         {generation?.canResume && (
           <button
@@ -701,37 +650,106 @@ function CourseClassPreparation({
             Start over
           </button>
         )}
-        {(statusUnavailable || (generation && generation.status !== 'IDLE')) && (
-          <button
-            type="button"
-            className={styles.statusButton}
-            onClick={() => startPolling(true, true, false)}
-          >
-            {statusUnavailable ? 'Retry preparation status' : 'View preparation details'}
-          </button>
-        )}
+        <div
+          className={styles.statusLine}
+          data-idle={(canStart && (!generation || generation.status === 'IDLE')) || undefined}
+        >
+          <p className={styles.preparationStatus} role="status">
+            {statusUnavailable
+              ? 'Could not read class preparation status.'
+              : generation
+                ? generation.status === 'IDLE'
+                  ? 'No class is being prepared.'
+                  : generation.operationStatus === 'QUEUED' && generation.availableAt
+                    ? `Scheduled for ${new Date(generation.availableAt).toLocaleString(undefined, {
+                        timeZone: generation.timeZone,
+                      })}.`
+                    : isClassReadyToOpen(generation)
+                      ? 'Your class is ready.'
+                      : generation.detail
+                : statusChecked
+                  ? 'No class is being prepared.'
+                  : 'Checking class preparation status...'}
+          </p>
+          {(statusUnavailable || (generation && generation.status !== 'IDLE')) && (
+            <button
+              type="button"
+              className={styles.statusButton}
+              aria-label={
+                statusUnavailable ? 'Retry preparation status' : 'View preparation details'
+              }
+              onClick={() => startPolling(true, true, false)}
+            >
+              {statusUnavailable ? 'Retry' : 'Details'}
+            </button>
+          )}
+        </div>
       </div>
-      <p className={styles.preparationStatus} role="status">
-        {statusUnavailable
-          ? 'Could not read class preparation status.'
-          : generation
-            ? generation.status === 'IDLE'
-              ? 'No class is being prepared.'
-              : generation.operationStatus === 'QUEUED' && generation.availableAt
-                ? `Scheduled for ${new Date(generation.availableAt).toLocaleString(undefined, {
-                    timeZone: generation.timeZone,
-                  })}.`
-                : isClassReadyToOpen(generation)
-                  ? 'Your class is ready.'
-                  : generation.detail
-            : statusChecked
-              ? 'No class is being prepared.'
-              : 'Checking class preparation status...'}
-      </p>
       {children}
+      {!activeClassId && !generation?.canResume && (
+        <details className={styles.schedule}>
+          <summary>
+            Class options <ChevronDown size={17} aria-hidden="true" />
+          </summary>
+          <div className={styles.options}>
+            <fieldset>
+              <legend>Subscription reserve</legend>
+              <label>
+                Percent to leave available
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  step={1}
+                  value={subscriptionReserve}
+                  onChange={(event) => setSubscriptionReserve(event.target.value)}
+                />
+              </label>
+              <p>
+                Optional for Codex and Claude Code. Sotto checks usage before each model request.
+              </p>
+            </fieldset>
+            <fieldset>
+              <legend>Review options</legend>
+              <label>
+                Review rigor
+                <select
+                  value={reviewMode}
+                  onChange={(event) =>
+                    setReviewMode(event.target.value === 'balanced' ? 'balanced' : 'thorough')
+                  }
+                >
+                  <option value="thorough">Thorough (critic + adjudicator)</option>
+                  <option value="balanced">Balanced (skip adjudicator if clean)</option>
+                </select>
+              </label>
+              <label>
+                Review reasoning effort
+                <select
+                  value={reviewEffort}
+                  onChange={(event) =>
+                    setReviewEffort(event.target.value as '' | 'low' | 'medium' | 'high')
+                  }
+                >
+                  <option value="">Same as selected model</option>
+                  <option value="low">Low effort for reviews</option>
+                  <option value="medium">Medium effort for reviews</option>
+                  <option value="high">High effort for reviews</option>
+                </select>
+              </label>
+              <p>
+                Blind answer-key verification always runs on multiple-choice questions. Review
+                effort applies to Codex and Claude Code models.
+              </p>
+            </fieldset>
+          </div>
+        </details>
+      )}
       {!activeClassId && (
         <details className={styles.schedule}>
-          <summary>Prepare a class later</summary>
+          <summary>
+            Prepare a class later <ChevronDown size={17} aria-hidden="true" />
+          </summary>
           <form onSubmit={handleSchedule}>
             <p>
               Prepare once within the next seven days, using your selected API model. Audio is

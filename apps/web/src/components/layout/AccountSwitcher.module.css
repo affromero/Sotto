@@ -24,7 +24,7 @@
   border: none;
   cursor: pointer;
   text-align: left;
-  transition: background var(--transition-fast);
+  outline-offset: -4px;
 }
 
 .trigger:hover {
@@ -94,7 +94,7 @@
 
 .roleLabel {
   font: var(--text-caption);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .admin .roleLabel {
@@ -121,7 +121,7 @@
 /* Chevron */
 
 .chevron {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   flex-shrink: 0;
   transition: transform var(--transition-fast);
 }
@@ -230,7 +230,7 @@
 
 .optionRole {
   font: var(--text-caption);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .popoverAdmin .optionRole {
@@ -259,6 +259,7 @@
   align-items: center;
   gap: var(--spacing-sm);
   width: 100%;
+  min-height: 44px;
   padding: var(--spacing-sm) var(--spacing-md);
   background: none;
   border: none;
@@ -266,7 +267,6 @@
   cursor: pointer;
   font: var(--text-body-sm);
   color: var(--color-text-secondary);
-  transition: all var(--transition-fast);
 }
 
 .signOutOption:hover {

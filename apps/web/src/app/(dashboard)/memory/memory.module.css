@@ -135,7 +135,7 @@
   outline-offset: 2px;
 }
 
-/* Graph wrapper — position:relative so MemoryNodeDetail can anchor absolutely */
+/* Graph and selected word or grammar details */
 
 .graphWrapper {
   position: relative;

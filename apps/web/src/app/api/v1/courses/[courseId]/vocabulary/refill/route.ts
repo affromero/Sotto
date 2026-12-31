@@ -200,7 +200,14 @@ export function POST(request: NextRequest, params: Params) {
             { id: input.operationId, courseId, userId: identity.userId },
             'vocabulary'
           ).create(grantSpec);
-          return { response: { status: 'PENDING' as const, canRetry: false }, deliver: true };
+          return {
+            response: {
+              status: 'PENDING' as const,
+              canRetry: false,
+              nextSwipeId: value.response.nextSwipeId,
+            },
+            deliver: true,
+          };
         },
         { signal: request.signal }
       );

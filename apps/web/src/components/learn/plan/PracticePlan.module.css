@@ -1,19 +1,42 @@
 .plan {
-  border-block: 1px solid var(--line);
   color: var(--ink-soft);
   font: 14px/1.5 var(--sans);
   overflow-wrap: anywhere;
 }
 
 .plan summary {
-  padding-block: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding-block: 8px;
   color: var(--ink);
   font-weight: 600;
   cursor: pointer;
+  list-style: none;
 }
 
-.plan summary::marker {
+.plan summary::-webkit-details-marker {
+  display: none;
+}
+
+.plan summary:hover {
   color: var(--accent);
+}
+
+.plan summary::before {
+  content: '';
+  flex: 0 0 8px;
+  height: 8px;
+  margin-inline: 4px;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.plan[open] > summary::before,
+.passage[open] > summary::before {
+  transform: rotate(45deg);
 }
 
 .body {
@@ -54,13 +77,13 @@
 }
 
 .plan button {
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
+  background: var(--color-surface-sunken);
+  border: 0;
+  border-radius: var(--radius-xl);
   min-height: 44px;
   min-width: 44px;
   padding: 5px 10px;
-  font: 600 13px var(--sans);
+  font: 600 14px var(--sans);
   color: var(--ink);
   cursor: pointer;
 }
@@ -71,7 +94,8 @@
 }
 
 .plan button:hover {
-  border-color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .steps {
