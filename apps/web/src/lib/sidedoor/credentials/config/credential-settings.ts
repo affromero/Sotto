@@ -8,6 +8,7 @@ import {
   bindSottoCredentialProbe,
   captureConfiguredSottoCredentialDestination,
   validateSottoCredentialProbe,
+  type SottoCredentialDestination,
 } from '@/lib/providers/shared/credential-validation';
 import {
   captureSottoCredentialOwner,
@@ -87,6 +88,15 @@ async function admittedStorage(database: Prisma.TransactionClient, input: Creden
   return { ...storage, owner, target: { ...storage.slot, owner } };
 }
 
+/** Confirm the literal address the user reviewed even when two URLs share a binding. */
+function reviewedEndpointMatches(destination: SottoCredentialDestination, reviewed?: string) {
+  return (
+    destination.kind !== 'api' ||
+    !destination.requiresEndpointReview ||
+    destination.api.endpoint === reviewed
+  );
+}
+
 /** A save carries the revision shown in the form, independently of concurrent verification attempts. */
 export async function saveSottoCredential(
   database: PrismaClient,
@@ -132,11 +142,7 @@ export async function saveSottoCredential(
       const probe = bindSottoCredentialProbe(destination, values);
       if (probe.kind === 'unsupported')
         throw new AccessError('invalid', 'This provider does not use saved API credentials');
-      if (
-        destination.kind === 'api' &&
-        destination.requiresEndpointReview &&
-        input.expectedEndpoint !== probe.binding.endpoint
-      )
+      if (!reviewedEndpointMatches(destination, input.expectedEndpoint))
         throw new OwnedCredentialConflictError();
       const now = Date.now();
       const prepared = storage.owned.prepareReplacement(storage.target, {
@@ -187,6 +193,7 @@ export async function saveSottoCredential(
         );
         if (
           current.kind === 'unsupported' ||
+          !reviewedEndpointMatches(current, input.expectedEndpoint) ||
           current.binding.protocol !== captured.probe.binding.protocol ||
           current.binding.endpoint !== captured.probe.binding.endpoint
         )

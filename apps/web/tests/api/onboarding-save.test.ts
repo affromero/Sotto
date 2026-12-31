@@ -80,7 +80,8 @@ async function request(body: unknown, token?: string) {
           ['tts', preferences?.ttsProvider],
           ['stt', preferences?.sttProvider],
         ] as const) {
-          if (!provider || ['local', 'kokoro', 'codex', 'claude-code'].includes(provider)) continue;
+          if (!provider || ['kokoro', 'codex', 'claude-code'].includes(provider)) continue;
+          if (provider === 'local' && scope !== 'ai') continue;
           const slot = sottoCredentialSlot(scope, provider);
           slots.set(`${slot.modality}:${slot.provider}`, slot);
         }
@@ -206,9 +207,12 @@ suite('Atomic onboarding with shared authority', () => {
     ).toBeNull();
     expect(await instance.database.courseNote.count()).toBe(0);
   });
-  it('authenticates curriculum generation with the saved local key during setup', async () => {
-    const endpoint = 'http://localhost:8000/v1';
-    await instance.configureInfrastructure({ aiBaseUrl: endpoint });
+  it('finishes setup with a custom URL ending in a slash and a separate Gemini speech key', async () => {
+    const endpoint = 'https://tutor.example/v1beta/openai';
+    const ai = { aiProvider: 'local', aiBaseUrl: endpoint + '/', aiModel: 'test-model' };
+    const speech = { ttsProvider: 'google', sttProvider: 'google' };
+    await instance.configureInfrastructure(ai);
+    await instance.seedAiCredential(identity.ownerId, 'google', 'speech-only-key');
     await instance.seedAiCredential(identity.ownerId, 'local', 'setup-local-secret');
     const sent: Request[] = [];
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -227,7 +231,7 @@ suite('Atomic onboarding with shared authority', () => {
             message: {
               role: 'assistant',
               content: JSON.stringify({
-                title: 'French curriculum',
+                title: 'Italian curriculum',
                 lessons: [
                   {
                     slug: 'greetings',
@@ -237,7 +241,7 @@ suite('Atomic onboarding with shared authority', () => {
                     objective: 'Say hello',
                     grammarPoints: ['Present tense'],
                     vocabThemes: ['Greetings'],
-                    targetVocab: [{ lemma: 'bonjour', gloss: 'hello' }],
+                    targetVocab: [{ lemma: 'ciao', gloss: 'hello' }],
                   },
                 ],
               }),
@@ -253,8 +257,15 @@ suite('Atomic onboarding with shared authority', () => {
         await request(
           {
             ...base,
-            course: { native: 'en', target: 'fr', level: 'A1' },
-            infra: { aiProvider: 'local', aiBaseUrl: endpoint, aiModel: 'test-model' },
+            course: { native: 'en', target: 'it', level: 'A1' },
+            preferred: {
+              ...base.preferred,
+              language: 'it',
+              ...speech,
+              ttsModel: 'gemini-3.8-flash-tts',
+              sttModel: 'gemini-transcribe-1',
+            },
+            infra: { ...ai, ...speech, storageProvider: 'local' },
           },
           identity.ownerToken
         )
@@ -277,7 +288,13 @@ suite('Atomic onboarding with shared authority', () => {
           where: { id: body.courseId },
           select: { nativeLang: true, targetLang: true },
         })
-      ).toEqual({ nativeLang: 'en', targetLang: 'fr' });
+      ).toEqual({ nativeLang: 'en', targetLang: 'it' });
+      expect(
+        await instance.database.user.findUniqueOrThrow({
+          where: { id: identity.ownerId },
+        })
+      ).toMatchObject({ hasCompletedOnboarding: true });
+      expect(await getSiteConfig()).toMatchObject({ ...ai, ...speech });
     } finally {
       vi.unstubAllGlobals();
     }

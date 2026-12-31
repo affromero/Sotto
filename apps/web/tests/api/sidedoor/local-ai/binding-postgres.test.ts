@@ -95,27 +95,51 @@ databaseSuite('compatible AI credential HTTP boundary', () => {
     }
   );
 
-  it('stores an exact destination binding, exposes metadata only, and removes the same revision', async () => {
-    await configure(original);
+  it('checks the exact reviewed URL before and after validation even with the same binding', async () => {
+    const reviewed = original + '/';
+    await configure(reviewed);
     const draft = prepareCredentialSave(await display(), 'local', {
-      values: { apiKey: 'private-tenant-key' },
+      values: { apiKey: 'tenant-key' },
     });
-    vi.stubGlobal('fetch', async () => Response.json({ object: 'list', data: [] }));
-    const saved = await invoke('POST', credentialSaveRequest(draft, true));
-    expect(await saved.json()).toMatchObject({ status: 'saved', revision: draft.operationId });
-    expect((await selected())?.credential).toMatchObject({
-      binding: { protocol: 'compatible', endpoint: original },
-      values: { apiKey: 'private-tenant-key' },
+    const destinations: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      destinations.push(new Request(input, init).url);
+      await configure(original);
+      return Response.json({ object: 'list', data: [{ id: 'tenant-model' }] });
     });
-    const shown = await display();
-    expect(JSON.stringify(shown)).not.toContain('private-tenant-key');
-    const removal = prepareCredentialRemoval(shown, 'local');
-    const removed = await invoke('DELETE', removal);
-    expect(await removed.json()).toMatchObject({
-      status: 'removed',
-      revision: removal.operationId,
-    });
-    expect((await display()).heads.local).toBe(removal.operationId);
+
+    expect((await invoke('POST', credentialSaveRequest(draft, true), original)).status).toBe(409);
+    expect(destinations).toEqual([]);
+    expect((await invoke('POST', credentialSaveRequest(draft, true), reviewed)).status).toBe(409);
+    expect(destinations).toEqual([original + '/models']);
     expect(await selected()).toBeNull();
   });
+
+  it.each(['', '/'])(
+    'binds the reviewed URL with suffix "%s" and removes the same revision',
+    async (suffix) => {
+      const reviewed = original + suffix;
+      await configure(reviewed);
+      const draft = prepareCredentialSave(await display(), 'local', {
+        values: { apiKey: 'private-tenant-key' },
+      });
+      vi.stubGlobal('fetch', async () => Response.json({ object: 'list', data: [] }));
+      const saved = await invoke('POST', credentialSaveRequest(draft, true), reviewed);
+      expect(await saved.json()).toMatchObject({ status: 'saved', revision: draft.operationId });
+      expect((await selected())?.credential).toMatchObject({
+        binding: { protocol: 'compatible', endpoint: original },
+        values: { apiKey: 'private-tenant-key' },
+      });
+      const shown = await display();
+      expect(JSON.stringify(shown)).not.toContain('private-tenant-key');
+      const removal = prepareCredentialRemoval(shown, 'local');
+      const removed = await invoke('DELETE', removal);
+      expect(await removed.json()).toMatchObject({
+        status: 'removed',
+        revision: removal.operationId,
+      });
+      expect((await display()).heads.local).toBe(removal.operationId);
+      expect(await selected()).toBeNull();
+    }
+  );
 });

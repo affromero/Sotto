@@ -14,7 +14,7 @@ import {
 import type { Prisma } from '@/generated/prisma/client';
 import type { CredentialScope } from '@/lib/sidedoor/access/state/state';
 import { sidedoorStateStore } from '@/lib/sidedoor/access/state/store';
-import { captureApiEndpoint, selectedApi } from './api-selection';
+import { captureApiEndpoint, captureLocalAiEndpoint, selectedApi } from './api-selection';
 import { CARTESIA_TTS_API_VERSION } from './speech-contracts';
 
 type Binding = { protocol: string; endpoint: string };
@@ -87,7 +87,10 @@ export function captureSottoCredentialDestination(
   return {
     kind: 'api',
     requiresEndpointReview,
-    binding: { endpoint, protocol: transport },
+    binding: {
+      endpoint: requiresEndpointReview ? captureLocalAiEndpoint(endpoint) : endpoint,
+      protocol: transport,
+    },
     api: { endpoint, provider, transport, label: identity.label },
   };
 }

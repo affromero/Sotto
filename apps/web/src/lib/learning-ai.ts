@@ -20,6 +20,7 @@ import {
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { aiProviderRules } from './providers/ai';
+import { captureLocalAiEndpoint } from './providers/shared/api-selection';
 import { createSottoProviderTransport } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import { learningCredentialFingerprint } from '@/lib/classes/preparation-selection';
 import { selectLearningAi, type LearningAiRequest } from '@/lib/learning/ai/selection';
@@ -46,7 +47,11 @@ async function resolveLocalLearningAi(
   const localEndpoint = (endpoint ?? configured?.aiBaseUrl ?? '').trim();
   if (!localEndpoint)
     throw new Error('The local AI provider requires a configured local AI endpoint.');
-  return { provider: 'local', model: `local:${localModel}`, endpoint: localEndpoint };
+  return {
+    provider: 'local',
+    model: `local:${localModel}`,
+    endpoint: captureLocalAiEndpoint(localEndpoint),
+  };
 }
 
 /** Capture the exact provider chosen by durable episode policy. */
