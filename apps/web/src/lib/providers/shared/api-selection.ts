@@ -1,5 +1,22 @@
-import { captureCompatibleApi, type SelectedApi } from 'thesidedoor-core/ai/providers';
+import { AccessError } from 'thesidedoor-core/access';
+import { ProviderError } from 'thesidedoor-core/ai';
+import {
+  captureCompatibleApi,
+  providerConnection,
+  type SelectedApi,
+} from 'thesidedoor-core/ai/providers';
 import { providerCompatibleConnection } from 'thesidedoor-core/providers/catalog';
+
+/** Compare the same validated base URL that Sidedoor stores and the compatible client uses. */
+export function captureLocalAiEndpoint(endpoint: string): string {
+  try {
+    return providerConnection({}, { defaultBaseUrl: endpoint, requiresKey: false }).baseUrl;
+  } catch (error) {
+    if (error instanceof ProviderError && error.code === 'invalid_request')
+      throw new AccessError('invalid', 'Invalid local AI endpoint');
+    throw error;
+  }
+}
 
 /** Capture endpoint configuration without resolving or borrowing any credentials. */
 export function captureApiEndpoint(provider: string): string {

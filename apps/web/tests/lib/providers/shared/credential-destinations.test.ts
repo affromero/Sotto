@@ -40,7 +40,7 @@ describe('captured credential destinations', () => {
     expect(() => captureSottoCredentialDestination('stt', 'qwen')).toThrow(/does not support/);
   });
 
-  it.each(['', '/'])(
+  it.each(['', '/', '///'])(
     'keeps a reviewed compatible route and captured key with suffix "%s"',
     async (suffix) => {
       const received: Request[] = [];
@@ -53,8 +53,14 @@ describe('captured credential destinations', () => {
       const values = { apiKey: 'captured-probe-secret' };
       const probe = bindSottoCredentialProbe(destination, values);
       values.apiKey = 'later-edit';
-      expect(destination.kind === 'api' && destination.requiresEndpointReview).toBe(true);
-      expect(probe.kind !== 'unsupported' && probe.binding.endpoint).toBe(endpoint);
+      expect(destination).toMatchObject({
+        kind: 'api',
+        requiresEndpointReview: true,
+        api: { endpoint },
+      });
+      expect(probe).toMatchObject({
+        binding: { protocol: 'compatible', endpoint: 'http://127.0.0.1:18300/v1' },
+      });
       expect(await validateSottoCredentialProbe(probe)).toMatchObject({
         readiness: { code: 'ready' },
       });

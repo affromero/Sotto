@@ -280,28 +280,34 @@ suite('Local learning generation', () => {
     await expect(resolveCapturedLearningAi(identity.ownerId, execution())).rejects.toThrow();
     expect(requests).toEqual([]);
   });
-  it('uses the saved local key for the wizard endpoint', async () => {
-    await instance.configureInfrastructure({ aiBaseUrl: endpoint });
-    await instance.seedAiCredential(identity.ownerId, 'local', 'wizard-local-secret');
-    const ai = await resolveCapturedLearningAi(identity.ownerId, execution(), {
-      provider: 'local',
-      model: 'local:qwen3',
-      endpoint,
-    });
-    await generate(ai, endpoint, 'wizard-local-secret');
-  });
-  it('rejects a wizard endpoint that differs from the saved key before dispatch', async () => {
-    await instance.configureInfrastructure({ aiBaseUrl: endpoint });
-    await instance.seedAiCredential(identity.ownerId, 'local', 'first-endpoint-secret');
-    await expect(
-      resolveCapturedLearningAi(identity.ownerId, execution(), {
+  it.each(['', '/'])(
+    'uses the saved local key for the wizard endpoint with suffix "%s"',
+    async (suffix) => {
+      await instance.configureInfrastructure({ aiBaseUrl: endpoint });
+      await instance.seedAiCredential(identity.ownerId, 'local', 'wizard-local-secret');
+      const ai = await resolveCapturedLearningAi(identity.ownerId, execution(), {
         provider: 'local',
         model: 'local:qwen3',
-        endpoint: 'http://localhost:9999/v1',
-      })
-    ).rejects.toMatchObject({ code: 'conflict' });
-    expect(requests).toEqual([]);
-  });
+        endpoint: endpoint + suffix,
+      });
+      await generate(ai, endpoint, 'wizard-local-secret');
+    }
+  );
+  it.each(['http://localhost:9999/v1', 'http://localhost:11434/other/v1/'])(
+    'rejects a different wizard endpoint %s before dispatch',
+    async (otherEndpoint) => {
+      await instance.configureInfrastructure({ aiBaseUrl: endpoint });
+      await instance.seedAiCredential(identity.ownerId, 'local', 'first-endpoint-secret');
+      await expect(
+        resolveCapturedLearningAi(identity.ownerId, execution(), {
+          provider: 'local',
+          model: 'local:qwen3',
+          endpoint: otherEndpoint,
+        })
+      ).rejects.toMatchObject({ code: 'conflict' });
+      expect(requests).toEqual([]);
+    }
+  );
   it('uses a keyless wizard endpoint before a shared endpoint is configured', async () => {
     const ai = await resolveCapturedLearningAi(identity.ownerId, execution(), {
       provider: 'local',
