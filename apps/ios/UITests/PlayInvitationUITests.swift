@@ -170,7 +170,7 @@ final class PlayInvitationUITests: XCTestCase {
             throw InteractionFailure.fieldNotReady(identifier)
         }
         try tap(identifier, type: .textField, app: app)
-        field.typeText(value)
+        field.typeWhenFocused(value)
         let entered = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", value), object: field
         )
@@ -191,6 +191,7 @@ final class PlayInvitationUITests: XCTestCase {
             throw InteractionFailure.missingButton(title)
         }
         let nestedSwitch = named.children(matching: .switch).firstMatch
+        let tapCenter = type == .switch || type == .textField
         var scrolls = 0
         var geometryChecks = 0
         while geometryChecks < 8 {
@@ -199,7 +200,7 @@ final class PlayInvitationUITests: XCTestCase {
             let frame = control.frame
             guard !frame.isEmpty,
                   [frame.minX, frame.minY, frame.maxX, frame.maxY].allSatisfy({ $0.isFinite }) else {
-                if type == .switch {
+                if tapCenter {
                     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
                     continue
                 }
@@ -216,11 +217,16 @@ final class PlayInvitationUITests: XCTestCase {
             let origin = app.coordinate(withNormalizedOffset: .zero)
             if viewport.contains(frame) {
                 if control.isEnabled {
-                    if type == .switch, !waitForSettledFrame(control, in: viewport) { continue }
-                    guard control.wait(for: \.isHittable, toEqual: true, timeout: timeout) else {
-                        throw InteractionFailure.invisibleButton(title)
+                    // SwiftUI can omit activation points for visible input controls.
+                    if tapCenter {
+                        guard waitForSettledFrame(control, in: viewport) else { continue }
+                        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    } else {
+                        guard control.wait(for: \.isHittable, toEqual: true, timeout: timeout) else {
+                            throw InteractionFailure.invisibleButton(title)
+                        }
+                        control.tap()
                     }
-                    control.tap()
                     if type == .switch, named.value as? String != "1" {
                         let toggled = XCTNSPredicateExpectation(
                             predicate: NSPredicate(format: "value == %@", "1"), object: named
