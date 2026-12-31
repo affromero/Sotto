@@ -11,6 +11,12 @@
   line-height: 1.5;
 }
 
+/* Switch the card and all text together, even when a profile overrides transition duration. */
+.root,
+.root * {
+  transition-property: none;
+}
+
 .root :is(p, h2, h3, dl, dd) {
   margin: 0;
 }
@@ -301,5 +307,11 @@
 
   .root button:enabled:active {
     transform: scale(0.98);
+  }
+
+  :global(html[data-reduced-motion='reduce']) .draggable,
+  :global(html[data-reduced-motion='reduce']) .root button:enabled:active {
+    transition-property: none;
+    transform: none;
   }
 }

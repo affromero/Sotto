@@ -323,7 +323,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   }
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
   await page.screenshot({ path: test.info().outputPath('vocabulary-study-375.png') });
-  await page.getByRole('button', { name: 'Play local pronunciation' }).click();
+  await studyAids.getByRole('button', { name: 'Hear pronunciation' }).click();
   await expect
     .poll(
       async () =>
@@ -331,12 +331,31 @@ test('imported words progress through review, refill, resumed study, and the mem
           ?.status
     )
     .toBe('READY');
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toBeEnabled();
+  const replay = studyAids.getByRole('button', { name: 'Hear again' });
+  await expect(replay).toBeEnabled();
+  const player = studyAids.locator('audio');
+  await expect
+    .poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime))
+    .toBeGreaterThan(0);
+  await expect(studyAids.getByRole('alert')).toHaveCount(0);
   const audio = await database.vocabularyPronunciation.findFirstOrThrow({
     where: { courseId: course.id },
   });
-  await page.getByRole('button', { name: 'Play local pronunciation' }).click();
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toBeEnabled();
+  const playback = await player.evaluateHandle((audio: HTMLAudioElement) => {
+    const state = { restarted: false };
+    audio.addEventListener(
+      'playing',
+      () => {
+        state.restarted = true;
+      },
+      { once: true }
+    );
+    return state;
+  });
+  await replay.click();
+  await expect.poll(() => playback.evaluate((state) => state.restarted)).toBe(true);
+  await playback.dispose();
+  await expect(studyAids.getByRole('alert')).toHaveCount(0);
   expect(
     await database.vocabularyPronunciation.findUniqueOrThrow({ where: { id: audio.id } })
   ).toEqual(audio);
@@ -530,7 +549,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   }
   await expect(reviewedCount).toHaveAttribute('value', '1');
   await expect(wordHeading).not.toHaveText(firstWord.lemma);
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Hear pronunciation' })).toHaveCount(1);
   await page.reload();
   await expect(page).toHaveURL((url) => url.searchParams.get('session') === nextSession);
   await expect(wordHeading).toBeVisible();
@@ -602,7 +621,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   ).toMatchObject({ assessment: 'FLASHCARD_SELF_ASSESSMENT', quality: 0 });
   await page.getByRole('button', { name: 'Next word' }).tap();
   await expect(wordHeading).not.toHaveText(secondWord.lemma);
-  await expect(page.getByRole('button', { name: 'Play local pronunciation' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Hear pronunciation' })).toHaveCount(1);
   if (touchBrowser) {
     await touchBrowser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await touchBrowser.detach();

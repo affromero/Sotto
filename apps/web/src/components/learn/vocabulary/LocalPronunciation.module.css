@@ -12,12 +12,11 @@
   font: 600 15px/1.4 var(--font-body);
   cursor: pointer;
 }
-.root button:enabled:hover {
+.root button:not([aria-disabled='true']):hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.root button:disabled {
-  opacity: 0.6;
+.root button[aria-disabled='true'] {
   cursor: wait;
 }
 .root small {

@@ -393,9 +393,7 @@ describe('vocabulary practice', () => {
     expect(screen.getByRole('checkbox', { name: 'Select entry without a word' })).toBeDisabled();
     fireEvent.click(screen.getByText('Word missing'));
     expect(screen.getByText('This entry has no word to practice.')).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: /Edit meanings|Play local pronunciation/ })
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /Edit meanings|Hear pronunciation/ })).toBeNull();
   });
 
   it('shows the supplied course picker in place of the static course name', async () => {
@@ -763,7 +761,7 @@ describe('vocabulary practice', () => {
       'href',
       '/api/v1/materials/material-1/file'
     );
-    fireEvent.click(word.getByRole('button', { name: 'Play local pronunciation' }));
+    fireEvent.click(word.getByRole('button', { name: 'Hear pronunciation' }));
     await advance(0);
     expect(word.getByRole('alert')).toHaveTextContent('Audio unavailable.');
     expect(fetchMock).toHaveBeenCalledWith(

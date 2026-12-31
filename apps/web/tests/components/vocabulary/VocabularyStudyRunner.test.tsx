@@ -140,7 +140,7 @@ describe('dictionary recall and study', () => {
     expect(screen.getByRole('progressbar', { name: 'Words reviewed' })).toHaveValue(0);
     expect(screen.queryByText('station')).not.toBeInTheDocument();
     const aids = within(screen.getByRole('group', { name: 'Study aids' }));
-    expect(aids.getByRole('button', { name: 'Play local pronunciation' })).toBeVisible();
+    expect(aids.getByRole('button', { name: 'Hear pronunciation' })).toBeVisible();
     expect(aids.getByRole('button', { name: 'See two examples' })).toBeVisible();
     const ratings = within(screen.getByRole('group', { name: 'Rate this word' }));
     const reveal = ratings.getByRole('button', { name: 'Reveal meaning' });
@@ -378,13 +378,11 @@ describe('dictionary recall and study', () => {
     );
     expect(screen.queryByText('Bahnhof')).not.toBeInTheDocument();
     expect(screen.queryByText('station')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Play local pronunciation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hear pronunciation' })).toBeInTheDocument();
     first.unmount();
     render(<VocabularyStudyRunner start={session('WORD_RECALL')} onDone={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'station' })).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Play local pronunciation' })
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hear pronunciation' })).not.toBeInTheDocument();
   });
 
   it.each([200, 422])(

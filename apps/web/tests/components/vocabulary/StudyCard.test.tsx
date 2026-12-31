@@ -72,7 +72,7 @@ describe('StudyCard', () => {
     expect(screen.getByText('Bahnhof')).toHaveAttribute('lang', 'de');
     expect(screen.getByRole('heading', { name: 'station' })).toHaveAttribute('lang', 'en');
     expect(screen.queryByText('railway station')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Play local pronunciation' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hear pronunciation' })).toBeEnabled();
   });
 
   it('does not present a reveal as a typed answer', () => {
@@ -126,7 +126,7 @@ describe('StudyCard', () => {
     render(<StudyCard {...props} />);
     expect(screen.getByRole('group', { name: 'Bahnhof' })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Play local pronunciation' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Hear pronunciation' })).toHaveFocus();
     await user.keyboard('{ArrowRight}');
     expect(props.onAct).not.toHaveBeenCalled();
     await user.tab({ shift: true });
