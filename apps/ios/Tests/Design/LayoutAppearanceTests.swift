@@ -28,10 +28,16 @@ final class LayoutAppearanceTests: XCTestCase {
     }
 
     func testCoursePracticeAndVocabularyActionsFitPhoneTabletAndLargeText() async throws {
-        let actions = CourseActionGrid(primaryTitle: "Resume class", primaryIcon: "play.fill",
-            generating: false, onPrimary: {}, onPractice: { _ in }, due: nil,
-            onLive: {}, onExam: {}, onPlacement: {}, onWorkbook: {}, onMemory: {})
-            .padding(18).background(SottoTheme.paper)
+        let course = try LayoutFixtures.course()
+        let overview = try LayoutFixtures.practiceOverview()
+        let actions = VStack(alignment: .leading, spacing: 18) {
+            CourseHeroPanel(title: "German for everyday conversations", course: course,
+                            isManualPlacement: true, onPlacement: {})
+            CourseActionGrid(primaryTitle: "Resume class", primaryIcon: "play.fill",
+                generating: false, onPrimary: {}, onPractice: { _ in }, due: overview,
+                onLive: {}, onExam: {}, onPlacement: {}, onWorkbook: {}, onMemory: {})
+        }
+        .padding(18).background(SottoTheme.paper)
         for viewport in [viewports[0], viewports[1], viewports[2], viewports[3]] {
             let size = measuredSize(actions, viewport: viewport)
             XCTAssertLessThanOrEqual(size.width, viewport.size.width + 1)
@@ -39,6 +45,37 @@ final class LayoutAppearanceTests: XCTestCase {
             await settle()
             attach(host.content.view, name: "course-practice-actions-\(viewport.name)")
             host.close()
+        }
+    }
+
+    func testVocabularyReviewAndLongDictionaryWordsFitCompactAndRegularColumns() async throws {
+        let dictionary = try JSONDecoder().decode(SottoDictionary.self, from: Data(#"""
+        {"words":[{"id":"first","lemma":"Geschwindigkeitsbegrenzung","translation":"speed limit",
+          "acceptedMeanings":[],"partOfSpeech":"noun","state":"due","mastery":0.42,"reviews":3,
+          "lastReviewed":"2026-04-02T15:00:00Z","sourceCount":1,
+          "sources":[{"name":"Road signs","quote":"In der Stadt","meaning":"in town","materialId":"source"}]}],
+          "total":1,"page":1,"pages":1,"materials":[],
+          "counts":{"total":80,"unseen":12,"due":4,"strong":8,"delayedRecall":{"correct":6,"total":8}}}
+        """#.utf8))
+        let word = try XCTUnwrap(dictionary.words.first)
+        let panel = VStack(alignment: .leading, spacing: 16) {
+            VocabularyStudyOverview(courseTitle: "German for everyday conversations",
+                                    counts: dictionary.counts, total: dictionary.counts.total,
+                                    courseNotesOnly: false, onStart: { _ in })
+            VocabularyWordRow(courseId: "course", word: word, selected: true, canAdd: false,
+                              disabled: false, onSelect: {}, onEdit: {})
+        }
+        .padding(20)
+        .environmentObject(LayoutFixtures.model())
+        for viewport in [viewports[1], viewports[2], viewports[5], viewports[7], viewports[8]] {
+            let size = measuredSize(panel, viewport: viewport)
+            XCTAssertLessThanOrEqual(size.width, viewport.size.width + 1, viewport.name)
+            let host = try mount(ScrollView { panel }, viewport: viewport, style: .dark)
+            defer { host.close() }
+            await settle()
+            let scroll = try XCTUnwrap(descendants(of: host.content.view).compactMap { $0 as? UIScrollView }.first)
+            XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
+            attach(host.content.view, name: "vocabulary-home-\(viewport.name)")
         }
     }
 

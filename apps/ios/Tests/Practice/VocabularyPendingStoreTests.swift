@@ -43,6 +43,24 @@ final class VocabularyPendingStoreTests: XCTestCase {
         XCTAssertNil(try anotherLearner.load(SottoVocabularyAdmission.self))
     }
 
+    func testReopeningAFocusedAdmissionKeepsItsOriginalQueueAndRequest() throws {
+        let client = SottoAPIClient(serverURL: URL(string: "https://school.example")!, apiKey: "key", profileId: UUID().uuidString)
+        let scope = "admission/course"
+        let store = VocabularyPendingStore(client: client, scope: scope)
+        defer { try? store.clear() }
+        let swipe = SottoVocabularyAdmission(requestId: UUID().uuidString.lowercased(), mode: .flashcards, focus: .swipe)
+        try store.save(swipe)
+        let reopened = VocabularyPendingStore(client: client, scope: scope)
+        try reopened.save(swipe)
+        XCTAssertThrowsError(try reopened.save(SottoVocabularyAdmission(
+            requestId: UUID().uuidString.lowercased(), mode: .meaning, focus: .due)))
+        XCTAssertEqual(try reopened.load(SottoVocabularyAdmission.self), swipe)
+        let old = try JSONDecoder().decode(SottoVocabularyAdmission.self, from: Data(
+            #"{"requestId":"\#(swipe.requestId)","mode":"FLASHCARDS"}"#.utf8))
+        XCTAssertNil(old.focus)
+        XCTAssertThrowsError(try reopened.save(old))
+    }
+
     func testInterruptedCompletionAndDraftRemainDiscoverableForTheirCourse() throws {
         let client = SottoAPIClient(serverURL: URL(string: "https://school.example")!, apiKey: "key", profileId: UUID().uuidString)
         let action = VocabularyPendingStore(client: client, scope: "action/course/study")

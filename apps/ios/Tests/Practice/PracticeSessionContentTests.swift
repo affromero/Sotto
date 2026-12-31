@@ -20,7 +20,105 @@ final class PracticeSessionContentTests: XCTestCase {
         XCTAssertEqual(session.writingDrafts?["card"], "house")
         XCTAssertEqual(session.cards?.first?.feedback?.meaning, "house")
         XCTAssertEqual(session.cards?.first?.feedback?.correct, true)
+        XCTAssertNil(session.focus)
+        XCTAssertNil(session.practiceOnly)
         XCTAssertNil(session.submissionResult)
+    }
+
+    func testFocusedSessionsRequireTheRightLearnerScopeAndMode() throws {
+        let id = UUID().uuidString.lowercased()
+        func valid(_ fields: String, profile: String? = "learner") throws -> Bool {
+            let session = try start("""
+                {"status":"ready_vocabulary","sessionId":"\(id)","courseId":"course","kind":"VOCAB",
+                 "profileId":"learner","progressRevision":0,"nativeLang":"en","targetLang":"de",
+                 "cards":[{"id":"\(UUID().uuidString.lowercased())","prompt":"Haus"}],\(fields)}
+                """)
+            return session.isValidVocabularyStudy(courseId: "course", profileId: profile, sessionId: id)
+        }
+        let swipe = #""mode":"FLASHCARDS","focus":"SWIPE","selfRatingSupported":true"#
+        let due = #""mode":"MEANING_RECALL","focus":"DUE""#
+        XCTAssertTrue(try valid(swipe))
+        XCTAssertTrue(try valid(swipe + #","practiceOnly":true"#))
+        XCTAssertTrue(try valid(due))
+        XCTAssertFalse(try valid(swipe, profile: "another-learner"))
+        XCTAssertFalse(try valid(swipe, profile: nil))
+        XCTAssertFalse(try valid(swipe + #","courseNotesOnly":true"#))
+        XCTAssertFalse(try valid(#""mode":"FLASHCARDS","focus":"SWIPE""#))
+        XCTAssertFalse(try valid(#""mode":"FLASHCARDS","focus":"DUE""#))
+        XCTAssertFalse(try valid(due + #","practiceOnly":true"#))
+    }
+
+    func testOnlyTheLastUnansweredSwipeCanAdvanceToNewWords() throws {
+        let study = try start("""
+            {"status":"ready_vocabulary","kind":"VOCAB","sessionId":"study","mode":"FLASHCARDS",
+             "focus":"SWIPE","progressRevision":1,"cards":[{"id":"first","prompt":"Haus",
+             "feedback":{"outcome":"STUDIED","lemma":"Haus","meaning":"house","answer":"","selfRating":"KNOWN"}},
+             {"id":"last","prompt":"Baum","feedback":null}]}
+            """)
+        let last = SottoVocabularyAction(action: "RATE", expectedRevision: 1, itemId: "last", rating: "UNKNOWN")
+        let first = SottoVocabularyAction(action: "RATE", expectedRevision: 0, itemId: "first", rating: "KNOWN")
+        XCTAssertTrue(study.finishesSwipe(last, resultingRevision: 2))
+        XCTAssertFalse(study.finishesSwipe(last, resultingRevision: 3))
+        XCTAssertFalse(study.finishesSwipe(first, resultingRevision: 2))
+        XCTAssertFalse(study.finishesSwipe(first, resultingRevision: 1))
+
+        let otherDevice = try start("""
+            {"status":"ready_vocabulary","kind":"VOCAB","sessionId":"study","mode":"FLASHCARDS",
+             "focus":"SWIPE","progressRevision":0,"cards":[{"id":"first","prompt":"Haus"},
+             {"id":"last","prompt":"Baum"}]}
+            """)
+        XCTAssertFalse(otherDevice.finishesSwipe(first, resultingRevision: 2))
+        XCTAssertFalse(otherDevice.finishesSwipe(first, resultingRevision: 1))
+    }
+
+    func testExtraRecallAcceptsExplicitMeaningsAndKeepsSpellingExact() throws {
+        let saved = try start("""
+            {"status":"ready_vocabulary","sessionId":"study","kind":"VOCAB","mode":"FLASHCARDS",
+             "focus":"SWIPE","practiceOnly":true,"cards":[{"id":"card","prompt":"Café",
+             "feedback":{"outcome":"STUDIED","lemma":"Café","meaning":"coffee, espresso",
+             "acceptedMeanings":["coffee drink"],"answer":"","selfRating":"UNKNOWN","scheduleUnchanged":true}}]}
+            """)
+        let feedback = try XCTUnwrap(saved.cards?.first?.feedback)
+        XCTAssertEqual(saved.focus, .swipe)
+        XCTAssertEqual(saved.practiceOnly, true)
+        XCTAssertEqual(feedback.scheduleUnchanged, true)
+        XCTAssertTrue(feedback.matches("  COFFEE   drink ", mode: .meaning, nativeLang: "en"))
+        XCTAssertTrue(feedback.matches("Coffee, Espresso", mode: .listening, nativeLang: "en"))
+        XCTAssertFalse(feedback.matches("coffee", mode: .meaning, nativeLang: "en"))
+        XCTAssertTrue(feedback.matches("Cafe\u{301}", mode: .word, nativeLang: "en"))
+        XCTAssertFalse(feedback.matches("café", mode: .word, nativeLang: "en"))
+        XCTAssertFalse(feedback.matches("Cafe", mode: .word, nativeLang: "en"))
+    }
+
+    func testSwipeContinuationUsesVerifiedSuccessorsForNewAndExistingWords() throws {
+        let current = UUID().uuidString.lowercased()
+        let generated = UUID().uuidString.lowercased()
+        let next = UUID()
+        func successor(_ json: String) throws -> UUID {
+            let refill = try JSONDecoder().decode(SottoVocabularyRefillResponse.self, from: Data(json.utf8))
+            return try refill.swipeContinuation(after: current)
+        }
+        XCTAssertEqual(try successor("""
+            {"status":"READY","canRetry":false,"nextSessionId":"\(generated)",
+             "nextSwipeId":"\(next.uuidString.lowercased())","wordIds":["word"]}
+            """), next)
+        for status in ["NOT_NEEDED", "PENDING", "AVAILABLE", "FAILED"] {
+            let payload = """
+                {"status":"\(status)","canRetry":false,"nextSwipeId":"\(next.uuidString.lowercased())"}
+                """
+            XCTAssertEqual(try successor(payload), next)
+            let refill = try JSONDecoder().decode(SottoVocabularyRefillResponse.self, from: Data(payload.utf8))
+            XCTAssertThrowsError(try refill.swipeContinuation(after: nil))
+        }
+        for payload in [
+            #"{"status":"NOT_NEEDED","canRetry":false}"#,
+            #"{"status":"NOT_NEEDED","canRetry":false,"nextSwipeId":"invalid"}"#,
+            #"{"status":"NOT_NEEDED","canRetry":false,"nextSwipeId":"\#(current)"}"#,
+            #"{"status":"READY","canRetry":false,"nextSessionId":"\#(generated)","nextSwipeId":"\#(generated)","wordIds":["word"]}"#,
+            #"{"status":"READY","canRetry":false,"nextSessionId":"\#(generated)","wordIds":["word"]}"#,
+        ] {
+            XCTAssertThrowsError(try successor(payload))
+        }
     }
 
     func testOnlyVerifiedRefillsCanContinueWithTheirOriginalWords() throws {

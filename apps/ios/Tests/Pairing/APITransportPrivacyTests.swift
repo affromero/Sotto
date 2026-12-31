@@ -18,6 +18,7 @@ private final class VocabularyTransportProtocol: URLProtocol {
                 XCTAssertEqual(json["requestId"] as? String, "3c6d131f-4d72-47e5-8431-d0588d4e8609")
                 XCTAssertEqual(json["mode"] as? String, "FLASHCARDS")
                 XCTAssertEqual(json["wordIds"] as? [String], ["word-1"])
+                XCTAssertNil(json["focus"])
             case "/api/v1/practice/study/vocabulary":
                 XCTAssertEqual(json["expectedRevision"] as? Int, 2)
                 XCTAssertEqual(json["action"] as? String, "REVEAL")
@@ -59,6 +60,7 @@ private final class VocabularyDictionaryProtocol: URLProtocol {
                 XCTAssertEqual(query?.first(where: { $0.name == "search" })?.value, "Straße & Haus")
                 XCTAssertEqual(query?.first(where: { $0.name == "state" })?.value, "due")
                 XCTAssertEqual(query?.first(where: { $0.name == "page" })?.value, "2")
+                XCTAssertNil(query?.first(where: { $0.name == "scope" }))
                 data = Data(#"{"words":[{"id":"word","lemma":"Haus","translation":"house","acceptedMeanings":["home"],"partOfSpeech":null,"state":"due","mastery":0.4,"reviews":2,"dueAt":null,"lastReviewed":null,"sourceCount":0,"sources":[]}],"total":1,"page":2,"pages":2,"counts":{"unseen":0,"due":1,"strong":0},"vocabularySupport":"WORD_RECALL","materials":[]}"#.utf8)
             } else {
                 let body = try XCTUnwrap(request.capturingNativeTestBody().httpBody)
@@ -303,6 +305,83 @@ final class APITransportPrivacyTests: XCTestCase {
             action: SottoVocabularyAction(action: "REVEAL", expectedRevision: 2, itemId: "card"))
     }
 
+    func testSwipeAndDueRequestsOpenDistinctUnscopedQueues() async throws {
+        let queues: [(SottoVocabularyFocus, SottoVocabularyMode)] = [(.swipe, .flashcards), (.due, .word)]
+        for (focus, mode) in queues {
+            let requestID = UUID()
+            let body = """
+                {"status":"ready_vocabulary","kind":"VOCAB","sessionId":"\(requestID.uuidString.lowercased())",
+                 "courseId":"course","profileId":"learner","mode":"\(mode.rawValue)","focus":"\(focus.rawValue)",
+                 "progressRevision":0,"selfRatingSupported":\(focus == .swipe),
+                 "cards":[{"id":"card","prompt":"\(mode == .word ? "house" : "Haus")"}]}
+                """
+            let server = try LocalHTTPServer { _ in .json(body) }
+            try await server.start()
+            defer { server.stop() }
+            let client = SottoAPIClient(serverURL: server.url, apiKey: "practice-secret",
+                profileId: "learner", session: URLSession(configuration: .ephemeral))
+            let result = try await client.startVocabularyStudy(courseId: "course", requestId: requestID,
+                mode: mode, focus: focus)
+            XCTAssertEqual(result.focus, focus)
+            let request = try XCTUnwrap(server.requests.first)
+            XCTAssertTrue(request.hasPrefix("POST /api/v1/courses/course/vocabulary/study "))
+            XCTAssertTrue(request.lowercased().contains("x-sotto-profile-id: learner"))
+            let payload = try XCTUnwrap(request.components(separatedBy: "\r\n\r\n").last)
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: Data(payload.utf8)), [
+                "requestId": requestID.uuidString.lowercased(), "mode": mode.rawValue, "focus": focus.rawValue,
+            ])
+        }
+    }
+
+    func testFocusedPracticeRejectsASelectionOrMismatchedModeBeforeAdmission() async throws {
+        let server = try LocalHTTPServer { _ in .init(status: 400, headers: [:], body: "") }
+        try await server.start()
+        defer { server.stop() }
+        let client = SottoAPIClient(serverURL: server.url, apiKey: "practice-secret",
+            profileId: "learner", session: URLSession(configuration: .ephemeral))
+        let invalid: [(SottoVocabularyFocus, SottoVocabularyMode, [String], Bool)] = [
+            (.swipe, .flashcards, ["word"], false), (.due, .meaning, [], true),
+            (.due, .flashcards, [], false), (.swipe, .meaning, [], false),
+        ]
+        for (focus, mode, words, notes) in invalid {
+            do {
+                _ = try await client.startVocabularyStudy(courseId: "course", requestId: UUID(),
+                    mode: mode, wordIds: words, courseNotesOnly: notes, focus: focus)
+                XCTFail("Incompatible vocabulary practice opened.")
+            } catch SottoAPIError.message(let message) {
+                XCTAssertEqual(message, "Choose either a course review or a custom selection.")
+            }
+        }
+        XCTAssertTrue(server.requests.isEmpty)
+    }
+
+    func testScopedDictionarySeparatesSearchMatchesFromDueWordsAndDelayedRecall() async throws {
+        let resume = UUID().uuidString.lowercased()
+        let body = """
+            {"words":[],"total":0,"page":1,"pages":1,"materials":[],"resumeSessionId":"\(resume)",
+             "counts":{"total":32,"unseen":8,"due":5,"strong":9,"nextDueAt":"2026-05-10T12:00:00Z",
+             "delayedRecall":{"correct":6,"total":8}}}
+            """
+        let server = try LocalHTTPServer { _ in .json(body) }
+        try await server.start()
+        defer { server.stop() }
+        let client = SottoAPIClient(serverURL: server.url, apiKey: "practice-secret",
+            profileId: "learner", session: URLSession(configuration: .ephemeral))
+        let result = try await client.vocabularyDictionary(courseId: "course", search: "Gleis",
+            state: "all", page: 1, courseNotesOnly: true)
+        XCTAssertEqual(result.total, 0)
+        XCTAssertEqual(result.counts.total, 32)
+        XCTAssertEqual(result.counts.due, 5)
+        XCTAssertEqual(result.counts.delayedRecall?.correct, 6)
+        XCTAssertEqual(result.counts.delayedRecall?.total, 8)
+        XCTAssertEqual(result.counts.nextDueAt, "2026-05-10T12:00:00Z")
+        XCTAssertEqual(result.resumeSessionId, resume)
+        let request = try XCTUnwrap(server.requests.first)
+        XCTAssertTrue(request.hasPrefix("GET /api/v1/courses/course/vocabulary?"))
+        XCTAssertTrue(request.contains("scope=notes"))
+        XCTAssertTrue(request.lowercased().contains("x-sotto-profile-id: learner"))
+    }
+
     func testVocabularyExamplesUseTheOwnedSessionAndRetainRequestIdentity() async throws {
         let body = #"{"status":"PENDING","request":{"operationId":"00000000-0000-4000-8000-000000000001","retryOf":null,"sourceHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"canRetry":false}"#
         let server = try LocalHTTPServer { _ in .init(status: 200, headers: [:], body: body) }
@@ -318,7 +397,42 @@ final class APITransportPrivacyTests: XCTestCase {
             XCTAssertTrue(request.contains(path))
             XCTAssertTrue(request.lowercased().contains("x-sotto-profile-id: learner"))
         }
-        XCTAssertTrue(server.requests[1].contains(status.request.sourceHash))
+        let request = try XCTUnwrap(server.requests.first { $0.hasPrefix("POST \(path) ") })
+        let payload = try XCTUnwrap(request.components(separatedBy: "\r\n\r\n").last)
+        let posted = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        XCTAssertEqual(posted["operationId"] as? String, status.request.operationId)
+        XCTAssertEqual(posted["sourceHash"] as? String, status.request.sourceHash)
+        XCTAssertTrue(posted["retryOf"] is NSNull)
+    }
+
+    func testFirstDictionaryRefillSendsAnExplicitNullTriggerAndKeepsItsServerIdentity() async throws {
+        let operation = UUID().uuidString.lowercased()
+        let hash = String(repeating: "a", count: 64)
+        let body = """
+            {"status":"AVAILABLE","canRetry":false,"request":{"operationId":"\(operation)","generation":1,
+            "sourceHash":"\(hash)","triggerSessionId":null}}
+            """
+        let server = try LocalHTTPServer { request in
+            request.hasPrefix("GET ") ? .json(body) :
+                .init(status: 202, headers: [:], body: #"{"status":"PENDING","canRetry":false}"#)
+        }
+        try await server.start()
+        defer { server.stop() }
+        let client = SottoAPIClient(serverURL: server.url, apiKey: "practice-secret", profileId: "learner",
+            session: URLSession(configuration: .ephemeral))
+        let status = try await client.vocabularyRefill(courseId: "course", sessionId: nil)
+        let result = try await client.prepareVocabularyRefill(courseId: "course", request: try XCTUnwrap(status.request))
+        XCTAssertEqual(result.status, "PENDING")
+        let path = "/api/v1/courses/course/vocabulary/refill"
+        XCTAssertTrue(server.requests.contains { $0.hasPrefix("GET \(path) ") })
+        let request = try XCTUnwrap(server.requests.first { $0.hasPrefix("POST \(path) ") })
+        XCTAssertTrue(request.lowercased().contains("x-sotto-profile-id: learner"))
+        let payload = try XCTUnwrap(request.components(separatedBy: "\r\n\r\n").last)
+        let posted = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        XCTAssertEqual(posted["operationId"] as? String, operation)
+        XCTAssertEqual(posted["sourceHash"] as? String, hash)
+        XCTAssertEqual(posted["generation"] as? Int, 1)
+        XCTAssertTrue(posted["triggerSessionId"] is NSNull)
     }
 
     func testDictionarySearchAndMeaningEditsUseTheOwnedCourse() async throws {
@@ -328,6 +442,9 @@ final class APITransportPrivacyTests: XCTestCase {
         let dictionary = try await client.vocabularyDictionary(courseId: "course", search: "Straße & Haus", state: "due", page: 2)
         XCTAssertEqual(dictionary.words.first?.lemma, "Haus")
         XCTAssertEqual(dictionary.vocabularySupport, "WORD_RECALL")
+        XCTAssertNil(dictionary.counts.total)
+        XCTAssertNil(dictionary.counts.delayedRecall)
+        XCTAssertNil(dictionary.resumeSessionId)
         try await client.saveVocabularyMeaning(courseId: "course", wordId: "word", meaning: SottoVocabularyMeaning(translation: "house", acceptedMeanings: ["home"]))
     }
 

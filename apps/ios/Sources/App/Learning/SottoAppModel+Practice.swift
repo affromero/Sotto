@@ -18,29 +18,90 @@ final class NativeLearningSessionState {
     }
 }
 
+struct VocabularyStudyHandoff {
+    let owner: SottoLearnerIdentity
+    let courseId: String
+    let sessionId: String
+    let misses: [SottoVocabularyFeedback]
+    let cycleSaved: Bool
+}
+
 extension SottoAppModel {
     func openVocabularyStudy(courseId: String, courseNotesOnly: Bool = false) {
         vocabularyCourseNotesOnly = courseNotesOnly
         vocabularyCourseId = courseId
     }
 
-    func startVocabularyStudy(courseId: String, mode: SottoVocabularyMode, requestId: UUID, wordIds: [String] = [], courseNotesOnly: Bool = false) async throws -> SottoPracticeStart {
+    func startVocabularyStudy(courseId: String, mode: SottoVocabularyMode, requestId: UUID,
+                              wordIds: [String] = [], courseNotesOnly: Bool = false,
+                              focus: SottoVocabularyFocus? = nil) async throws -> SottoPracticeStart {
         guard let client = makeClient() else { throw SottoAPIError.message("Pair this device to study vocabulary.") }
-        let response = try await client.startVocabularyStudy(courseId: courseId, requestId: requestId, mode: mode, wordIds: wordIds, courseNotesOnly: courseNotesOnly)
+        let response = try await client.startVocabularyStudy(courseId: courseId, requestId: requestId,
+            mode: mode, wordIds: wordIds, courseNotesOnly: courseNotesOnly, focus: focus)
+        try Task.checkCancellation()
         guard isCurrentLearningClient(client), courses.contains(where: { $0.id == courseId }) else { throw CancellationError() }
-        guard response.isVocabularyStudy, response.courseId == courseId,
-              let profileId = client.profileId, response.profileId == profileId,
-              response.sessionId.lowercased() == requestId.uuidString.lowercased(), response.mode == mode.rawValue,
-              response.cards?.isEmpty == false, response.progressRevision != nil else {
+        guard response.isValidVocabularyStudy(courseId: courseId, profileId: client.profileId, sessionId: requestId.uuidString),
+              response.mode == mode.rawValue, response.focus == focus,
+              (response.courseNotesOnly == true) == courseNotesOnly else {
             throw SottoAPIError.message("The saved vocabulary session could not be verified. Retry the same request.")
         }
         return response
     }
 
     func presentVocabularyStudy(_ response: SottoPracticeStart, courseId: String) {
+        guard let client = makeClient(), courses.contains(where: { $0.id == courseId }),
+              response.isValidVocabularyStudy(courseId: courseId, profileId: client.profileId, sessionId: response.sessionId) else { return }
+        vocabularyHandoff = nil
         practiceCourses[response.sessionId] = courseId
         practiceResult = nil
         practiceStart = response
+    }
+
+    private func vocabularyHandoff(for session: SottoPracticeStart) -> VocabularyStudyHandoff? {
+        guard let vocabularyHandoff, vocabularyHandoff.owner == courseRefreshIdentity,
+              vocabularyHandoff.courseId == session.courseId, vocabularyHandoff.sessionId == session.sessionId,
+              session.profileId == vocabularyHandoff.owner.profileId, session.focus == .swipe else { return nil }
+        return vocabularyHandoff
+    }
+
+    func isCyclingSavedWords(for session: SottoPracticeStart) -> Bool {
+        vocabularyHandoff(for: session)?.cycleSaved == true
+    }
+
+    func vocabularyMisses(for session: SottoPracticeStart) -> [SottoVocabularyFeedback] {
+        guard session.focus == .swipe, let owner = courseRefreshIdentity, session.profileId == owner.profileId,
+              session.sessionId == practiceStart?.sessionId else { return [] }
+        var recent = vocabularyHandoff(for: session)?.misses ?? []
+        for card in session.cards ?? [] {
+            guard let feedback = card.feedback, feedback.selfRating == "UNKNOWN" else { continue }
+            recent.removeAll { $0.lemma == feedback.lemma }
+            recent.append(feedback)
+        }
+        return Array(recent.suffix(8))
+    }
+
+    func continueVocabularyStudy(_ response: SottoPracticeStart, from previous: SottoPracticeStart) {
+        guard let owner = courseRefreshIdentity, let courseId = previous.courseId,
+              practiceStart == previous, previous.receipt != nil, previous.focus == .swipe,
+              previous.profileId == owner.profileId, response.focus == .swipe,
+              courses.contains(where: { $0.id == courseId }),
+              response.sessionId.lowercased() != previous.sessionId.lowercased(),
+              response.isValidVocabularyStudy(courseId: courseId, profileId: owner.profileId, sessionId: response.sessionId)
+        else { return }
+        // The sheet is keyed by session, so carry just the confirmed corrections into this successor.
+        vocabularyHandoff = VocabularyStudyHandoff(owner: owner, courseId: courseId, sessionId: response.sessionId,
+            misses: vocabularyMisses(for: previous), cycleSaved: response.practiceOnly == true)
+        releaseCompletedVocabulary(previous)
+        practiceCourses[response.sessionId] = courseId
+        practiceResult = nil
+        practiceStart = response
+    }
+
+    private func releaseCompletedVocabulary(_ session: SottoPracticeStart) {
+        guard session.isVocabularyStudy, session.receipt != nil, let client = makeClient() else { return }
+        practiceCourses[session.sessionId] = nil
+        let key = learningSessionKey(client: client, path: "/api/v1/practice/\(session.sessionId)", attempt: 1)
+        learningSessions[key] = nil
     }
 
     func acknowledgeClassSpeakingRecovery(classId: String, promptId: String, recordingId: String) async throws {
@@ -106,9 +167,13 @@ extension SottoAppModel {
         return SottoLearnerIdentity(current) == SottoLearnerIdentity(client)
     }
 
+    private func learningSessionKey(client: SottoAPIClient?, path: String, attempt: Int) -> String {
+        "\(client?.serverURL.absoluteString ?? "")/\(client?.profileId ?? "")/\(path)/\(attempt)"
+    }
+
     func learningSessionState(path: String, attempt: Int, revision: Int) -> NativeLearningSessionState {
         let client = makeClient()
-        let key = "\(client?.serverURL.absoluteString ?? "")/\(client?.profileId ?? "")/\(path)/\(attempt)"
+        let key = learningSessionKey(client: client, path: path, attempt: attempt)
         let state = learningSessions[key] ?? NativeLearningSessionState(owner: client.map(SottoLearnerIdentity.init))
         state.bindOwner(client.map(SottoLearnerIdentity.init))
         let detail = selectedClass.flatMap { path == "/api/v1/classes/\($0.id)" ? $0 : nil }
@@ -171,7 +236,7 @@ extension SottoAppModel {
               let original = practiceStart, original.sessionId == sessionId else {
             throw SottoAPIError.message("The practice session changed. Your edits are still kept here.")
         }
-        let key = "\(client.serverURL.absoluteString)/\(client.profileId ?? "")//api/v1/practice/\(sessionId)/1"
+        let key = learningSessionKey(client: client, path: "/api/v1/practice/\(sessionId)", attempt: 1)
         guard let state = learningSessions[key], state.progress === progress else {
             throw SottoAPIError.message("The practice session changed. Your edits are still kept here.")
         }
@@ -243,11 +308,13 @@ extension SottoAppModel {
 
     func closePractice() {
         let courseId = practiceStart.flatMap { practiceCourses[$0.sessionId] }
+        if let practiceStart { releaseCompletedVocabulary(practiceStart) }
+        vocabularyHandoff = nil
         practiceStart = nil
         practiceResult = nil
         guard let courseId, let client = makeClient() else { return }
         Task {
-            guard isCurrentLearningClient(client) else { return }
+            guard isCurrentLearningClient(client), practiceOverviewCourseId == nil || practiceOverviewCourseId == courseId else { return }
             await loadPracticeOverview(courseId: courseId)
         }
     }

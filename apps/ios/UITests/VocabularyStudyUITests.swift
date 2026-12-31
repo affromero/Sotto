@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class VocabularyStudyUITests: XCTestCase {
-    func testFlashcardSwipesRateTheCardAndResumeWithoutLosingProgress() async throws {
+    func testSwipesCarryMissesIntoTheNextSetAndRecoverALostFinalRatingWithoutGenerating() async throws {
         continueAfterFailure = false
         let fixture = FlashcardStudyFixture()
         let server = try LocalHTTPServer { fixture.respond($0) }
@@ -20,15 +20,16 @@ final class VocabularyStudyUITests: XCTestCase {
         tap(app.buttons["Allow AI processing"], in: app)
         tap(app.staticTexts["EN to DE"], in: app)
         tap(app.buttons["Vocabulary, Flashcards and word review"], in: app)
-        tap(app.buttons["Flashcards"], in: app)
-        tap(app.buttons["Start practice"], in: app)
+        tap(app.buttons["Swipe words"], in: app)
 
         let first = app.staticTexts["Haus"]
         XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["1 / 3"].exists)
+        XCTAssertTrue(app.staticTexts["Word 1 of 3"].exists)
+        XCTAssertTrue(app.buttons["Reveal meaning"].exists)
+        XCTAssertTrue(app.buttons["Know it"].exists)
         drag(from: first, relativeX: 0.5, dx: 0, dy: -110)
         XCTAssertEqual(fixture.attempts, [])
-        XCTAssertTrue(app.staticTexts["1 / 3"].exists)
+        XCTAssertTrue(app.staticTexts["Word 1 of 3"].exists)
 
         drag(from: first, relativeX: 0.2, dx: 145, dy: 0)
         tap(app.buttons["Retry saved response"], in: app)
@@ -40,21 +41,55 @@ final class VocabularyStudyUITests: XCTestCase {
 
         let second = app.staticTexts["Baum"]
         XCTAssertTrue(second.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["2 / 3"].exists)
-        drag(from: second, relativeX: 1, dx: -90, dy: 0, startOffset: 90)
+        XCTAssertTrue(app.staticTexts["Word 2 of 3"].exists)
+        drag(from: second, relativeX: 1, dx: -130, dy: 0, startOffset: 90)
         XCTAssertTrue(app.staticTexts["tree"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Still learning"].exists)
         XCTAssertEqual(fixture.attempts, ["1:KNOWN", "1:KNOWN", "2:UNKNOWN"])
         tap(app.buttons["Next word"], in: app)
         XCTAssertTrue(app.staticTexts["Weg"].waitForExistence(timeout: 15), app.debugDescription)
         tap(app.buttons["Know it"], in: app)
-        XCTAssertTrue(app.buttons["Finish session"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(fixture.verifiedResumedProgress)
+
+        let beforeRecall = server.requests.count
+        tap(app.buttons["Recall 1 word"], in: app)
+        XCTAssertTrue(app.staticTexts["Baum"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["tree"].exists)
+        let meaning = app.textFields["Its meaning"]
+        tap(meaning, in: app)
+        meaning.typeText("A tree\n")
+        XCTAssertTrue(app.staticTexts["Recalled"].waitForExistence(timeout: 5), app.debugDescription)
+        tap(app.buttons["Try spelling"], in: app)
+        let spelling = app.textFields["The word"]
+        tap(spelling, in: app)
+        spelling.typeText("Baum\n")
+        XCTAssertTrue(app.staticTexts["Recalled"].waitForExistence(timeout: 5), app.debugDescription)
+        tap(app.buttons["Back to swiping"], in: app)
+        XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(server.requests.dropFirst(beforeRecall).contains {
+            $0.hasPrefix("POST /api/v1/practice/") || $0.hasPrefix("PATCH /api/v1/practice/")
+        })
+
+        // The server commits the last rating, but the device never receives its receipt.
+        tap(app.buttons["Know it"], in: app)
+        XCTAssertTrue(app.buttons["Retry saved response"].waitForExistence(timeout: 15), app.debugDescription)
+        tap(app.buttons["Close"], in: app)
+        tap(app.buttons["Vocabulary, Flashcards and word review"], in: app)
+        tap(app.buttons["Resume vocabulary study"], in: app)
+        tap(app.buttons["Retry saved response"], in: app)
+        XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(fixture.attempts, ["1:KNOWN", "1:KNOWN", "2:UNKNOWN", "3:KNOWN", "4:KNOWN", "4:KNOWN"])
+        XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/v1/courses/flashcards-course/vocabulary/refill") })
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), app.debugDescription)
-        for _ in 0..<3 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 5), app.debugDescription)
+        for _ in 0..<3 where !element.isHittable {
+            if !element.frame.isEmpty, element.frame.midY < app.frame.midY { app.swipeDown() }
+            else { app.swipeUp() }
+        }
         XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         element.tap()
     }
@@ -67,6 +102,14 @@ final class VocabularyStudyUITests: XCTestCase {
 }
 
 private final class FlashcardStudyFixture: @unchecked Sendable {
+    private struct Admission: Decodable {
+        let requestId: String
+        let mode: String
+        let focus: String
+        let wordIds: [String]?
+        let courseNotesOnly: Bool?
+    }
+
     private struct Rating: Decodable, Equatable {
         let action: String
         let itemId: String
@@ -77,6 +120,12 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let course = "flashcards-course"
     private var sessionId: String?
+    private let nextId = UUID().uuidString.lowercased()
+    private let operationId = UUID().uuidString.lowercased()
+    private let savedSwipeId = UUID().uuidString.lowercased()
+    private var nextOpened = false
+    private var finalRating: Rating?
+    private var restoredReceipt = false
     private var pending: Rating?
     private var saved: [Rating] = []
     private var received: [String] = []
@@ -107,18 +156,48 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
             case "/api/v1/agent-usage":
                 return .json(#"{"providers":[]}"#)
             case "/api/v1/courses/\(course)/practice":
-                let recent = sessionId.map { #"{"id":"\#($0)","kind":"VOCAB","status":"ACTIVE","vocabularyFormat":"FLASHCARDS"}"# } ?? ""
-                return .json(#"{"due":{"vocab":3,"grammar":0},"totalVocab":3,"recent":[\#(recent)]}"#)
+                let active = nextOpened ? (finalRating == nil ? nextId : nil) : (saved.count < 3 ? sessionId : nil)
+                let recent = active.map { #"{"id":"\#($0)","kind":"VOCAB","status":"ACTIVE","vocabularyFormat":"FLASHCARDS"}"# } ?? ""
+                return .json(#"{"due":{"vocab":0,"grammar":0},"totalVocab":4,"recent":[\#(recent)]}"#)
             case "/api/v1/courses/\(course)/vocabulary":
-                return .json(#"{"words":[],"total":0,"page":1,"pages":1,"counts":{"unseen":0,"due":0,"strong":0},"materials":[]}"#)
+                let unseen = 4 - saved.count - (finalRating == nil ? 0 : 1)
+                return .json(#"{"words":[],"total":0,"page":1,"pages":1,"counts":{"total":4,"unseen":\#(unseen),"due":0,"strong":0},"materials":[]}"#)
             case "/api/v1/courses/\(course)/vocabulary/study":
-                struct Admission: Decodable { let requestId: String; let mode: String }
                 guard method == "POST", let admission = try? JSONDecoder().decode(Admission.self, from: body),
-                      UUID(uuidString: admission.requestId) != nil, admission.mode == "FLASHCARDS" else { break }
-                sessionId = admission.requestId
+                      UUID(uuidString: admission.requestId) != nil, admission.mode == "FLASHCARDS",
+                      admission.focus == "SWIPE", admission.wordIds == nil, admission.courseNotesOnly == nil else { break }
+                if sessionId == nil {
+                    sessionId = admission.requestId
+                } else {
+                    guard saved.count == 3, admission.requestId == nextId, !nextOpened else { break }
+                    nextOpened = true
+                }
                 return .json(projection(admission.requestId))
+            case "/api/v1/courses/\(course)/vocabulary/refill":
+                guard method == "GET", let sessionId, saved.count == 3 else { break }
+                if parts[1].hasSuffix("?sessionId=\(sessionId)") {
+                    return .json(#"{"status":"NOT_NEEDED","canRetry":false,"nextSwipeId":"\#(nextId)"}"#)
+                }
+                guard restoredReceipt, parts[1].hasSuffix("?sessionId=\(nextId)") else { break }
+                let hash = String(repeating: "a", count: 64)
+                return .json(#"{"status":"AVAILABLE","canRetry":false,"nextSwipeId":"\#(savedSwipeId)","request":{"operationId":"\#(operationId)","generation":1,"triggerSessionId":"\#(nextId)","sourceHash":"\#(hash)"}}"#)
             default:
                 guard let sessionId else { break }
+                if nextOpened, path == "/api/v1/practice/\(nextId)", method == "GET" {
+                    restoredReceipt = finalRating != nil
+                    return .json(projection(nextId))
+                }
+                if nextOpened, path == "/api/v1/practice/\(nextId)/vocabulary", method == "POST",
+                   let rating = try? JSONDecoder().decode(Rating.self, from: body),
+                   rating.action == "RATE", rating.expectedRevision == 0, rating.itemId == "4" {
+                    received.append("\(rating.itemId):\(rating.rating)")
+                    if finalRating == nil {
+                        finalRating = rating
+                        return .init(status: 503, headers: [:], body: #"{"error":"Lost receipt"}"#)
+                    }
+                    guard restoredReceipt, finalRating == rating else { break }
+                    return .json(projection(nextId))
+                }
                 if path == "/api/v1/practice/\(sessionId)", method == "GET" {
                     resumed = saved.count == 1
                     return .json(projection(sessionId))
@@ -144,12 +223,24 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
     }
 
     private func projection(_ sessionId: String) -> String {
-        let cards = [("1", "Haus", "house"), ("2", "Baum", "tree"), ("3", "Weg", "path")].map { id, word, meaning in
-            let feedback = saved.first(where: { $0.itemId == id }).map {
-                #"{"outcome":"STUDIED","lemma":"\#(word)","meaning":"\#(meaning)","answer":"","selfRating":"\#($0.rating)"}"#
+        let items = sessionId == nextId ? [("4", "Brot", "bread")] :
+            [("1", "Haus", "house"), ("2", "Baum", "tree"), ("3", "Weg", "path")]
+        let ratings = sessionId == nextId ? [finalRating].compactMap { $0 } : saved
+        let cards = items.map { id, word, meaning in
+            let feedback = ratings.first(where: { $0.itemId == id }).map {
+                let aliases = id == "2" ? #"["a tree"]"# : "[]"
+                return #"{"outcome":"STUDIED","lemma":"\#(word)","meaning":"\#(meaning)","acceptedMeanings":\#(aliases),"answer":"","selfRating":"\#($0.rating)"}"#
             } ?? "null"
             return #"{"id":"\#(id)","prompt":"\#(word)","feedback":\#(feedback)}"#
         }.joined(separator: ",")
-        return #"{"status":"ready_vocabulary","kind":"VOCAB","sessionId":"\#(sessionId)","courseId":"\#(course)","profileId":"flashcards-learner","mode":"FLASHCARDS","progressRevision":\#(saved.count),"selfRatingSupported":true,"cards":[\#(cards)]}"#
+        let known = ratings.filter { $0.rating == "KNOWN" }.count
+        let receipt = ratings.count == items.count ?
+            #"{"correct":0,"total":\#(items.count),"studied":\#(items.count)}"# : "null"
+        return """
+            {"status":"ready_vocabulary","kind":"VOCAB","sessionId":"\(sessionId)","courseId":"\(course)",
+            "profileId":"flashcards-learner","mode":"FLASHCARDS","focus":"SWIPE","nativeLang":"en","targetLang":"de",
+            "progressRevision":\(ratings.count),"selfRatingSupported":true,"cards":[\(cards)],"receipt":\(receipt),
+            "ratingSummary":{"known":\(known),"unknown":\(ratings.count - known),"studied":0}}
+            """
     }
 }

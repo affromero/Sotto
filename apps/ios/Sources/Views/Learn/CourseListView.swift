@@ -16,7 +16,7 @@ struct CourseListView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Sotto")
-                            .font(.title.bold())
+                            .font(.system(.title, design: .serif, weight: .semibold))
                             .foregroundStyle(SottoTheme.ink)
                         if let activeProfile = model.activeProfile {
                             Text(activeProfile.name)
@@ -38,7 +38,7 @@ struct CourseListView: View {
                         showingSettings = true
                     } label: {
                         Image(systemName: "gearshape")
-                            .frame(width: 42, height: 42)
+                            .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -51,7 +51,7 @@ struct CourseListView: View {
                         showingNewCourse = true
                     } label: {
                         Image(systemName: "plus")
-                            .frame(width: 42, height: 42)
+                            .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -69,9 +69,6 @@ struct CourseListView: View {
                 .buttonStyle(SottoSecondaryButtonStyle())
                 .padding(.horizontal, 18)
 
-                AgentUsageStatusCard()
-                    .padding(.horizontal, 18)
-
                 List(selection: $selectedCourseId) {
                     ForEach(model.courses) { course in
                         CourseRow(
@@ -81,6 +78,11 @@ struct CourseListView: View {
                         )
                             .tag(course.id)
                     }
+
+                    AgentUsageStatusCard()
+                        .selectionDisabled()
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -110,7 +112,7 @@ struct CourseListView: View {
             await model.loadAgentUsage()
         }
         .onChange(of: model.courses) { _, courses in
-            guard selectedCourseId == nil else { return }
+            guard !courses.contains(where: { $0.id == selectedCourseId }) else { return }
             selectedCourseId = courses.first?.id
         }
         .sheet(isPresented: $showingNewCourse) {
@@ -153,7 +155,7 @@ private struct AgentUsageStatusCard: View {
                             }
                         } label: {
                             Image(systemName: "arrow.clockwise")
-                                .frame(width: 28, height: 28)
+                                .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -329,7 +331,7 @@ private struct CourseRow: View {
                     Label(course.activeClassId == nil ? "Ready" : "Class open", systemImage: course.activeClassId == nil ? "checkmark.circle" : "bolt.circle")
                         .foregroundStyle(course.activeClassId == nil ? SottoTheme.success : SottoTheme.primary)
                 }
-                Text("\(course.nativeLang.uppercased()) -> \(course.targetLang.uppercased())")
+                Text("\(course.nativeLang.uppercased()) → \(course.targetLang.uppercased())")
                     .foregroundStyle(SottoTheme.muted)
             }
             .font(.caption)
@@ -367,11 +369,13 @@ private struct CourseDetailPane: View {
         course.placementSource == "MANUAL"
     }
 
+    private var practiceOverview: SottoPracticeOverview? {
+        model.practiceOverviewCourseId == course.id ? model.practiceOverview : nil
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                ActivityHeatmapView()
-
                 CourseHeroPanel(
                     title: courseTitle,
                     course: course,
@@ -402,7 +406,7 @@ private struct CourseDetailPane: View {
                     onPrimary: startOrResumeClass,
                     onPractice: { startPractice($0) },
                     onPracticeCourseNotes: { startPractice($0, courseNotesOnly: true) },
-                    due: model.practiceOverview,
+                    due: practiceOverview,
                     onLive: openLive,
                     onExam: openExam,
                     onPlacement: openPlacement,
@@ -410,7 +414,7 @@ private struct CourseDetailPane: View {
                     onMemory: { showingMemory = true }
                 )
 
-                if let overview = model.practiceOverview {
+                if let overview = practiceOverview {
                     PracticeDuePanel(
                         overview: overview,
                         onResume: { sessionId in
@@ -425,6 +429,8 @@ private struct CourseDetailPane: View {
                         }
                     )
                 }
+
+                ActivityHeatmapView()
 
                 Button {
                     showingLearningMap = true
@@ -480,7 +486,7 @@ private struct CourseDetailPane: View {
         .sheet(isPresented: $showingMemory, onDismiss: {
             if vocabularyAfterMemory {
                 vocabularyAfterMemory = false
-                model.vocabularyCourseId = course.id
+                model.openVocabularyStudy(courseId: course.id)
             }
         }) {
             MemoryGraphView(course: course, onReview: {

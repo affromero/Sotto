@@ -13,6 +13,7 @@ struct PracticeStartView: View {
     @State private var showingRecovery = false
     @State private var vocabularyBlocksDismissal = false
     @State private var vocabularyCloseError: String?
+    @State private var vocabularyClosing = false
     @State private var vocabularyDraftDurable = true
     @State private var recoveryInProgress = false
     @State private var submittedAnswers: [String: Int] = [:]
@@ -82,7 +83,9 @@ struct PracticeStartView: View {
                     } else if currentStart.status == "unavailable" {
                         UnavailablePractice(reason: currentStart.reason)
                     } else if currentStart.isVocabularyStudy {
-                        VocabularyStudyView(progress: progress, blocksDismissal: $vocabularyBlocksDismissal, draftDurable: $vocabularyDraftDurable, start: currentStart)
+                        VocabularyStudyView(progress: progress, blocksDismissal: $vocabularyBlocksDismissal,
+                            draftDurable: $vocabularyDraftDurable, start: currentStart,
+                            activityOwner: activityOwner, closing: vocabularyClosing)
                         if let vocabularyCloseError { Text(vocabularyCloseError).foregroundStyle(.red) }
                     } else if model.practiceResult == nil && currentStart.submissionResult == nil {
                         if let episodeId = currentStart.episodeId {
@@ -128,15 +131,22 @@ struct PracticeStartView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
                         if currentStart.isVocabularyStudy {
+                            guard !vocabularyClosing, let client = model.makeClient(),
+                                  SottoLearnerIdentity(client) == activityOwner else { return }
+                            vocabularyClosing = true
                             Task {
-                                do { _ = try await progress.flushRevision(); model.closePractice(); dismiss() }
+                                defer { vocabularyClosing = false }
+                                do { _ = try await progress.flushRevision() }
                                 catch {
-                                    if vocabularyDraftDurable { model.closePractice(); dismiss() }
-                                    else { vocabularyCloseError = error.localizedDescription }
+                                    guard vocabularyDraftDurable else { vocabularyCloseError = error.localizedDescription; return }
                                 }
+                                guard model.isCurrentLearningClient(client),
+                                      model.practiceStart?.sessionId == start.sessionId else { return }
+                                model.closePractice()
+                                dismiss()
                             }
                         } else { model.closePractice(); dismiss() }
-                    }.disabled(vocabularyBlocksDismissal)
+                    }.disabled(vocabularyBlocksDismissal || vocabularyClosing)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if !currentStart.isVocabularyStudy {

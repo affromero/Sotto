@@ -12,6 +12,7 @@ final class SottoAppModel: ObservableObject {
     var practiceRecoveryId: UUID?
     var pendingPracticeAdmissions: [String: UUID] = [:]
     @Published var practiceStart: SottoPracticeStart?
+    var vocabularyHandoff: VocabularyStudyHandoff?
     @Published var vocabularyCourseId: String?
     @Published var vocabularyCourseNotesOnly = false
     @Published private(set) var practiceOverview: SottoPracticeOverview?
@@ -42,6 +43,7 @@ final class SottoAppModel: ObservableObject {
     var courseRefreshTasks: [SottoLearnerIdentity: SottoCourseRefreshRequest] = [:]
     var practiceCourses: [String: String] = [:]
     var practiceOverviewCourseId: String?
+    private var practiceOverviewRequest: UUID?
 
     private let credentialStore: any SottoCredentialPersistence
     private let session: URLSession
@@ -253,11 +255,14 @@ final class SottoAppModel: ObservableObject {
         courseRefreshTasks.removeAll()
         courseRefreshError = nil
         practiceCourses = [:]
+        practiceOverview = nil
+        practiceOverviewRequest = nil
         practiceOverviewCourseId = nil
         courses = []
         selectedClass = nil
         classPreludeNavigation = nil
         practiceStart = nil
+        vocabularyHandoff = nil
         vocabularyCourseId = nil
         vocabularyCourseNotesOnly = false
         pencilWorkbook = false
@@ -302,9 +307,15 @@ final class SottoAppModel: ObservableObject {
         if let sessionId = practiceStart?.sessionId, let courseId = practiceCourses[sessionId], !ids.contains(courseId) {
             practiceStart = nil
             practiceResult = nil
+            vocabularyHandoff = nil
+        }
+        if let vocabularyCourseId, !ids.contains(vocabularyCourseId) {
+            self.vocabularyCourseId = nil
+            vocabularyCourseNotesOnly = false
         }
         if let courseId = practiceOverviewCourseId, !ids.contains(courseId) {
             practiceOverview = nil
+            practiceOverviewRequest = nil
             practiceOverviewCourseId = nil
         }
         practiceCourses = practiceCourses.filter { ids.contains($0.value) }
@@ -526,15 +537,25 @@ final class SottoAppModel: ObservableObject {
         await startPractice(courseId: course.id, kind: "FULL")
     }
 
-    /// What is due and what was left unfinished on a course. Quiet on failure:
-    /// this decorates the practice menu, it does not gate it.
+    /// Only the most recently selected course can update the practice menu.
     func loadPracticeOverview(courseId: String) async {
-        guard let client = makeClient() else { return }
-        let overview = try? await client.fetchPracticeOverview(courseId: courseId)
-        guard isCurrentLearningClient(client), courses.contains(where: { $0.id == courseId }) else { return }
-        practiceOverview = overview
-        practiceOverviewCourseId = courseId
-        for practice in overview?.recent ?? [] { practiceCourses[practice.id] = courseId }
+        guard !Task.isCancelled, let client = makeClient(), courses.contains(where: { $0.id == courseId }) else { return }
+        let request = UUID()
+        practiceOverviewRequest = request
+        if practiceOverviewCourseId != courseId {
+            practiceOverviewCourseId = courseId
+            practiceOverview = nil
+        }
+        do {
+            let overview = try await client.fetchPracticeOverview(courseId: courseId)
+            guard !Task.isCancelled, isCurrentLearningClient(client), practiceOverviewRequest == request else { return }
+            practiceOverview = overview
+            for practice in overview.recent { practiceCourses[practice.id] = courseId }
+        } catch {
+            guard !Task.isCancelled, isCurrentLearningClient(client), practiceOverviewRequest == request else { return }
+            practiceOverview = nil
+            report(error)
+        }
     }
 
     /// Discards a session the learner is not going to finish, then refreshes
@@ -559,20 +580,27 @@ final class SottoAppModel: ObservableObject {
     /// Reopens a session the learner started and never finished.
     func resumePractice(sessionId: String) async {
         guard let client = makeClient() else { return }
+        let courseId = practiceCourses[sessionId]
         isLoading = true
         errorMessage = nil
-
+        defer { if isCurrentLearningClient(client) { isLoading = false } }
         do {
             let resumed = try await client.fetchPractice(sessionId: sessionId)
-            guard isCurrentLearningClient(client) else { return }
+            guard !Task.isCancelled, isCurrentLearningClient(client), practiceStart == nil else { return }
+            if resumed.isVocabularyStudy {
+                guard let courseId, practiceOverviewCourseId == courseId,
+                      resumed.isValidVocabularyStudy(courseId: courseId, profileId: client.profileId, sessionId: sessionId) else {
+                    throw SottoAPIError.message("This vocabulary session could not be verified for the current course.")
+                }
+                presentVocabularyStudy(resumed, courseId: courseId)
+                return
+            }
             practiceStart = resumed.preservingContext(
                 kind: practiceOverview?.recent.first { $0.id == sessionId }?.kind, sessionId: sessionId)
             practiceResult = resumed.submissionResult
         } catch {
-            report(error)
+            if isCurrentLearningClient(client) { report(error) }
         }
-
-        isLoading = false
     }
 
     func fetchCourseTopics(courseId: String) async throws -> [SottoTopicSuggestion] {

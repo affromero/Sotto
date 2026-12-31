@@ -1,14 +1,25 @@
 import Foundation
 
 extension SottoAPIClient {
-    func startVocabularyStudy(courseId: String, requestId: UUID, mode: SottoVocabularyMode, wordIds: [String] = [], courseNotesOnly: Bool = false) async throws -> SottoPracticeStart {
-        try await post("/api/v1/courses/\(courseId)/vocabulary/study",
-            body: SottoVocabularyAdmission(requestId: requestId.uuidString.lowercased(), mode: mode, wordIds: courseNotesOnly || wordIds.isEmpty ? nil : wordIds, courseNotesOnly: courseNotesOnly ? true : nil))
+    func startVocabularyStudy(courseId: String, requestId: UUID, mode: SottoVocabularyMode,
+                              wordIds: [String] = [], courseNotesOnly: Bool = false,
+                              focus: SottoVocabularyFocus? = nil) async throws -> SottoPracticeStart {
+        if let focus {
+            guard !courseNotesOnly, wordIds.isEmpty, (focus == .swipe) == (mode == .flashcards) else {
+                throw SottoAPIError.message("Choose either a course review or a custom selection.")
+            }
+        }
+        let admission = SottoVocabularyAdmission(requestId: requestId.uuidString.lowercased(), mode: mode,
+            wordIds: courseNotesOnly || wordIds.isEmpty ? nil : wordIds,
+            courseNotesOnly: courseNotesOnly ? true : nil, focus: focus)
+        return try await post("/api/v1/courses/\(courseId)/vocabulary/study", body: admission)
     }
 
-    func vocabularyDictionary(courseId: String, search: String, state: String, page: Int) async throws -> SottoDictionary {
+    func vocabularyDictionary(courseId: String, search: String, state: String, page: Int,
+                              courseNotesOnly: Bool = false) async throws -> SottoDictionary {
         var query = URLComponents()
         query.queryItems = [URLQueryItem(name: "search", value: search), URLQueryItem(name: "state", value: state), URLQueryItem(name: "page", value: String(page))]
+        if courseNotesOnly { query.queryItems?.append(URLQueryItem(name: "scope", value: "notes")) }
         return try await get("/api/v1/courses/\(courseId)/vocabulary?\(query.percentEncodedQuery ?? "")")
     }
 

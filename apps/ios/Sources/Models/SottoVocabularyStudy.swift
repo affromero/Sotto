@@ -1,5 +1,10 @@
 import Foundation
 
+enum SottoVocabularyFocus: String, Codable {
+    case swipe = "SWIPE"
+    case due = "DUE"
+}
+
 enum SottoVocabularyMode: String, CaseIterable, Identifiable, Codable {
     case flashcards = "FLASHCARDS"
     case meaning = "MEANING_RECALL"
@@ -27,9 +32,24 @@ struct SottoVocabularyFeedback: Decodable, Equatable {
     let outcome: String
     let lemma: String
     let meaning: String
+    let acceptedMeanings: [String]?
     let answer: String
     let correct: Bool?
     let selfRating: String?
+    let scheduleUnchanged: Bool?
+
+    /// Local, ungraded retries follow vocabularyAnswerMatches on the server.
+    func matches(_ answer: String, mode: SottoVocabularyMode, nativeLang: String) -> Bool {
+        func normalize(_ text: String) -> String {
+            text.precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let normalized = normalize(answer)
+        guard !normalized.isEmpty, mode != .flashcards else { return false }
+        if mode == .word { return normalized == normalize(lemma) }
+        let locale = Locale(identifier: nativeLang)
+        let folded = normalized.lowercased(with: locale)
+        return ([meaning] + (acceptedMeanings ?? [])).contains { normalize($0).lowercased(with: locale) == folded }
+    }
 }
 
 struct SottoVocabularyRatingSummary: Decodable, Equatable {
@@ -44,11 +64,48 @@ struct SottoVocabularyReceipt: Decodable, Equatable {
     let studied: Int
 }
 
+extension SottoPracticeStart {
+    var allowsAutomaticVocabularyRefill: Bool {
+        isVocabularyStudy && focus == .swipe && practiceOnly != true && courseNotesOnly != true && receipt != nil
+    }
+
+    // An earlier rating can replay a receipt from another device. Only the
+    // last unanswered card and a single revision can continue automatically.
+    func finishesSwipe(_ input: SottoVocabularyAction, resultingRevision: Int) -> Bool {
+        guard focus == .swipe, receipt == nil, input.action == "RATE", let itemId = input.itemId,
+              resultingRevision > 0, input.expectedRevision == resultingRevision - 1,
+              let cards else { return false }
+        return cards.filter { $0.feedback == nil }.map(\.id) == [itemId]
+    }
+
+    func isValidVocabularyStudy(courseId: String, profileId: String?, sessionId: String) -> Bool {
+        guard isVocabularyStudy, kind == nil || kind == "VOCAB",
+              let profileId, !profileId.isEmpty, self.profileId == profileId,
+              self.courseId == courseId, self.sessionId.lowercased() == sessionId.lowercased(),
+              let mode = mode.flatMap(SottoVocabularyMode.init(rawValue:)),
+              let progressRevision, progressRevision >= 0,
+              let cards, (1...24).contains(cards.count),
+              cards.allSatisfy({ !$0.id.isEmpty && !$0.prompt.isEmpty }),
+              Set(cards.map(\.id)).count == cards.count else { return false }
+        if let receipt, receipt.total != cards.count || cards.contains(where: { $0.feedback == nil }) {
+            return false
+        }
+        if practiceOnly == true && focus != .swipe { return false }
+        guard let focus else { return true }
+        guard courseNotesOnly != true else { return false }
+        switch focus {
+        case .swipe: return mode == .flashcards && selfRatingSupported == true
+        case .due: return mode != .flashcards && cards.count <= 8
+        }
+    }
+}
+
 struct SottoVocabularyAdmission: Codable, Equatable {
     let requestId: String
     let mode: SottoVocabularyMode
     var wordIds: [String]?
     var courseNotesOnly: Bool? = nil
+    var focus: SottoVocabularyFocus? = nil
 }
 
 struct SottoVocabularyAction: Codable, Equatable {
@@ -65,6 +122,13 @@ struct SottoVocabularyExamplesRequest: Codable {
     let operationId: String
     let retryOf: String?
     let sourceHash: String
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(operationId, forKey: .operationId)
+        try values.encode(retryOf, forKey: .retryOf)
+        try values.encode(sourceHash, forKey: .sourceHash)
+    }
 }
 struct SottoVocabularyExamplesResponse: Decodable {
     struct Example: Decodable { let sentence: String; let translation: String? }
@@ -79,6 +143,14 @@ struct SottoVocabularyRefillRequest: Codable {
     let generation: Int
     let triggerSessionId: String?
     let sourceHash: String
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(operationId, forKey: .operationId)
+        try values.encode(generation, forKey: .generation)
+        try values.encode(triggerSessionId, forKey: .triggerSessionId)
+        try values.encode(sourceHash, forKey: .sourceHash)
+    }
 }
 struct SottoVocabularyRefillResponse: Decodable {
     let status: String
@@ -86,8 +158,19 @@ struct SottoVocabularyRefillResponse: Decodable {
     let request: SottoVocabularyRefillRequest?
     let added: Int?
     let nextSessionId: String?
+    let nextSwipeId: String?
     let wordIds: [String]?
     let error: String?
+
+    func swipeContinuation(after sessionId: String?) throws -> UUID {
+        guard let nextSwipeId, let next = UUID(uuidString: nextSwipeId),
+              next != sessionId.flatMap(UUID.init(uuidString:)),
+              next != nextSessionId.flatMap(UUID.init(uuidString:)),
+              status == "READY" || (sessionId != nil && ["AVAILABLE", "PENDING", "FAILED", "NOT_NEEDED"].contains(status)) else {
+            throw SottoAPIError.message("The next set of words could not be verified.")
+        }
+        return next
+    }
 
     func continuation() throws -> (requestId: UUID, wordIds: [String]) {
         guard status == "READY", let nextSessionId,
@@ -101,8 +184,20 @@ struct SottoVocabularyRefillResponse: Decodable {
 struct SottoVocabularyImportResult: Decodable { let status: String }
 
 struct SottoDictionary: Decodable {
-    struct Counts: Decodable { let unseen: Int; let due: Int; let strong: Int }
+    struct Counts: Decodable {
+        struct DelayedRecall: Decodable {
+            let correct: Int
+            let total: Int
+        }
+        let unseen: Int
+        let due: Int
+        let strong: Int
+        let total: Int?
+        let nextDueAt: String?
+        let delayedRecall: DelayedRecall?
+    }
     let words: [SottoDictionaryWord]
+    let resumeSessionId: String?
     let total: Int
     let page: Int
     let pages: Int
