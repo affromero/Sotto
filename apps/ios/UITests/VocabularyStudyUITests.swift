@@ -32,24 +32,36 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Review due"].exists)
         XCTAssertFalse(app.buttons["Start practice"].exists)
 
-        let notes = app.switches["Course notes only"].firstMatch
-        tap(notes, in: app)
+        // The iPad sidebar is also a collection. Keep gestures inside the vocabulary sheet.
+        let form = try XCTUnwrap(app.collectionViews.allElementsBoundByIndex.first {
+            $0.switches["Course notes only"].exists
+        })
+        let notes = form.switches["Course notes only"].firstMatch
+        // SwiftUI exposes the whole row as a switch, with the control at its trailing edge.
+        let nested = notes.children(matching: .switch).firstMatch
+        let control = nested.exists ? nested : notes
+        tap(control, in: app)
         let guidance = app.staticTexts["Add a meaning to a word from your notes to start practicing."]
         XCTAssertTrue(guidance.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(notes.value as? String, "1")
         XCTAssertFalse(app.buttons["Practice course notes"].exists)
         XCTAssertFalse(app.buttons["Prepare new words"].exists)
-        tap(notes, in: app)
+        tap(control, in: app)
         XCTAssertTrue(app.buttons["Prepare new words"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(notes.value as? String, "0")
 
         let add = app.buttons["Add meaning for Haus"]
-        for _ in 0..<4 where !add.exists { app.swipeUp() }
+        for _ in 0..<4 where !add.exists || !add.isHittable { form.swipeUp() }
         XCTAssertFalse(app.buttons["Select Haus"].exists)
         tap(add, in: app)
         let meaning = app.textFields["Primary meaning"]
         tap(meaning, in: app)
         meaning.typeWhenFocused("house\n")
         tap(app.buttons["Save meanings"], in: app)
-        for _ in 0..<4 where !swipe.waitForExistence(timeout: 2) { app.swipeDown() }
+        XCTAssertTrue(meaning.waitForNonExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<4 where !swipe.waitForExistence(timeout: 2) || !swipe.isHittable {
+            form.swipeDown()
+        }
         tap(swipe, in: app)
         XCTAssertTrue(app.staticTexts["Word 1 of 1"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Haus"].exists)
