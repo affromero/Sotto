@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   vocabularyRefillResponseSchema,
   vocabularyStudySessionSchema,
@@ -43,6 +43,7 @@ function CourseVocabularyRefill({
   onReplay,
   onContinue,
 }: VocabularyRefillProps) {
+  const feeId = useId();
   const [status, setValue] = useState<VocabularyRefillResponse | null>(null);
   const [failedAttempt, setFailedAttempt] = useState<{
     target: VocabularyRefillResponse;
@@ -221,6 +222,7 @@ function CourseVocabularyRefill({
 
   if (reviewing || (value?.status === 'NOT_NEEDED' && !ready && !error && !swipe)) return null;
   const canPrepare = value?.status === 'AVAILABLE' && !error;
+  const canRetry = value?.status === 'FAILED' && value.canRetry && !error;
   const noSuccessor = swipe && value?.status === 'NOT_NEEDED' && !ready;
   return (
     <section className={styles.refill} aria-live="polite">
@@ -231,11 +233,14 @@ function CourseVocabularyRefill({
         </p>
       )}
       {noSuccessor && <p>Return to your dictionary to start another set.</p>}
+      {canPrepare && saved && !starting && !automatic && (
+        <p>You’ve seen all your new words. Keep swiping without changing your review dates.</p>
+      )}
       {saved &&
         (starting || automatic ? (
           <p role="status">Opening saved words…</p>
         ) : (
-          <button className={styles.secondary} onClick={() => void continuePractice()}>
+          <button className={styles.primary} onClick={() => void continuePractice()}>
             {failedAttempt ? 'Retry opening words' : 'Swipe saved words'}
           </button>
         ))}
@@ -262,12 +267,17 @@ function CourseVocabularyRefill({
           Keep swiping these words
         </button>
       )}
-      {!error && sessionId && (canPrepare || (value?.status === 'FAILED' && value.canRetry)) && (
-        <p>Preparing more words sends recent words to your model. Provider fees may apply.</p>
+      {(canPrepare || canRetry) && (
+        <p id={feeId} className={styles.fee}>
+          {sessionId
+            ? 'Preparing more words sends recent words to your model. Provider fees may apply.'
+            : 'Your model prepares the first set. Sotto shares recent words with it for automatic refills. Provider fees may apply.'}
+        </p>
       )}
-      {(error || canPrepare || (value?.status === 'FAILED' && value.canRetry)) && (
+      {(error || canPrepare || canRetry) && (
         <button
-          className={styles.secondary}
+          className={saved ? styles.secondary : styles.primary}
+          aria-describedby={canPrepare || canRetry ? feeId : undefined}
           disabled={starting}
           onClick={() => {
             prepare.current = error ? null : canPrepare ? 'prepare' : 'retry';

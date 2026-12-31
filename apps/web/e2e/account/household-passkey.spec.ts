@@ -21,10 +21,14 @@ test('an owner enrolls and uses a household passkey, then removes it', async ({
     },
   });
   try {
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/access');
     await page.getByLabel(/password/i).fill('browser test household password');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('button', { name: 'Continue without a passkey' }).click();
+    const withoutPasskey = page.getByRole('button', { name: 'Continue without a passkey' });
+    await expect(withoutPasskey).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText(/Enter the shared password/i)).toHaveCount(0);
+    await withoutPasskey.click();
     await page.getByRole('button', { name: 'Switch to Browser learner' }).click();
     await expect(page).toHaveURL(/\/(dashboard|learn|welcome)$/);
 

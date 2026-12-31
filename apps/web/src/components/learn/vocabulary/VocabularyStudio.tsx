@@ -50,7 +50,7 @@ const STATE_LABELS = {
   strong: 'Strong',
 };
 const SWIPE_NOTICE =
-  'When you run out, Sotto automatically sends recent words to your configured model for more. Provider fees may apply.';
+  'After the last new word, Sotto sends recent words to your model for an automatic refill. Fees may apply.';
 
 function verifyStudy(
   body: unknown,
@@ -479,8 +479,7 @@ function VocabularyHome({
                         <p>We’re looking for vocabulary in your course materials.</p>
                       ) : (
                         <>
-                          <p>Ask your configured model for a first set of words.</p>
-                          <p className={styles.caption}>{SWIPE_NOTICE}</p>
+                          <p>Start a set here or add words from your course materials.</p>
                           <VocabularyRefill
                             courseId={courseId}
                             profileId={profileId}
@@ -544,8 +543,7 @@ function VocabularyHome({
                   )}
                   {delayed && delayed.total > 0 && (
                     <p className={styles.recall}>
-                      {delayed.correct} of {delayed.total} correct at least a day after the last
-                      recorded review.
+                      You recalled {delayed.correct} of {delayed.total} after a day or more.
                     </p>
                   )}
                 </div>

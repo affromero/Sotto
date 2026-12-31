@@ -298,16 +298,27 @@ function VocabularyStudyRunnerContent({
           input.rating
       )
         throw new Error('The server did not confirm this rating. Retry the saved response.');
+      // Retrying an earlier rating can return a set that another device already finished.
+      // Only the final swipe and its single revision can start the next set automatically.
+      const unanswered = session.cards.filter((item) => !item.feedback);
+      const finalSwipe =
+        input.action === 'RATE' &&
+        unanswered.length === 1 &&
+        unanswered[0]!.id === input.itemId &&
+        updated.progressRevision === input.expectedRevision + 1;
+      const live = Boolean(
+        updated.receipt && !session.receipt && (updated.focus !== 'SWIPE' || finalSwipe)
+      );
       if (input.action === 'RATE') {
         if (submittedRating !== null) clearRating(ratingKey, submittedRating);
         if (input.rating === 'KNOWN') {
           const next = updated.cards.findIndex((item) => !item.feedback);
           if (next >= 0) setIndex(next);
-        } else if (updated.focus === 'SWIPE' && updated.receipt) {
+        } else if (updated.focus === 'SWIPE' && live) {
           setShowLastMeaning(true);
         }
       }
-      setFinishedHere(Boolean(updated.receipt && !session.receipt));
+      setFinishedHere(live);
       setSession(updated);
       setPending(null);
     } catch (cause) {
@@ -488,13 +499,25 @@ function VocabularyStudyRunnerContent({
       )}
       <LearningSaveRecovery endpoint={endpoint} error={saveError} />
       <div className={styles.actions}>
-        <button
-          className={styles.secondary}
-          onClick={() => (ratingStorageError ? onDone() : void leave())}
-          disabled={busy || (pending?.action === 'RATE' && !ratingStorageError)}
-        >
-          {ratingStorageError ? 'Back to vocabulary' : 'Save and leave'}
-        </button>
+        {showLastMeaning ? (
+          <button
+            className={styles.secondary}
+            onClick={() => {
+              setFinishedHere(false);
+              setShowLastMeaning(false);
+            }}
+          >
+            See results
+          </button>
+        ) : (
+          <button
+            className={styles.secondary}
+            onClick={() => (ratingStorageError ? onDone() : void leave())}
+            disabled={busy || (pending?.action === 'RATE' && !ratingStorageError)}
+          >
+            {ratingStorageError ? 'Back to vocabulary' : 'Save and leave'}
+          </button>
+        )}
         {canSwipe && missed.length > 0 && (
           <button className={styles.secondary} onClick={() => setReviewing(true)}>
             Recall {missed.length} {missed.length === 1 ? 'word' : 'words'}

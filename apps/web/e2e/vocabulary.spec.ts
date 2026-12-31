@@ -255,9 +255,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('button', { name: 'Check answer' }).click();
   await page.getByRole('button', { name: 'Finish session' }).click();
   await page.getByRole('button', { name: 'Back to vocabulary' }).click();
-  await expect(
-    page.getByText(/1 of 1 correct at least a day after the last recorded review/i)
-  ).toBeVisible();
+  await expect(page.getByText(/You recalled 1 of 1 after a day or more/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review due' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Select Bahnhof', exact: true }).check();
   await page.getByRole('radio', { name: 'Flashcards' }).check();
@@ -415,17 +413,40 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('button', { name: 'Clear selection' }).click();
   await page.getByRole('button', { name: 'Swipe words' }).click();
   await expect(page).toHaveURL((url) => url.searchParams.has('session'));
-  const trigger = new URL(page.url()).searchParams.get('session');
+  const familiar = new URL(page.url()).searchParams.get('session')!;
+  const saved = page.getByRole('button', { name: 'Swipe saved words' });
+  const prepare = page.getByRole('button', { name: 'Prepare new words' });
   await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
   await finishFlashcards(page, true);
+  await expect(prepare).toBeEnabled();
+  await saved.click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== familiar
+  );
+  const cycling = new URL(page.url()).searchParams.get('session')!;
+  await finishFlashcards(page, true);
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== cycling
+  );
+  const trigger = new URL(page.url()).searchParams.get('session')!;
+  expect(trigger).not.toBe(familiar);
+  await page.reload();
+  await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
+  await finishFlashcards(page, true);
+  await expect(saved).toBeEnabled();
+  await expect(prepare).toBeEnabled();
+  expect(await database.vocabularyRefill.findUnique({ where: { courseId: course.id } })).toBeNull();
+  await prepare.click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.has('session') && url.searchParams.get('session') !== trigger,
     { timeout: 60_000 }
   );
   const nextSession = new URL(page.url()).searchParams.get('session')!;
-  expect(await database.learnerReviewEvent.count({ where: { practiceSessionId: trigger! } })).toBe(
-    0
-  );
+  expect(
+    await database.learnerReviewEvent.count({
+      where: { practiceSessionId: { in: [familiar, cycling, trigger] } },
+    })
+  ).toBe(0);
   const refill = await database.vocabularyRefill.findUniqueOrThrow({
     where: { courseId: course.id },
   });
@@ -582,6 +603,14 @@ test('imported words progress through review, refill, resumed study, and the mem
   expect(
     await database.learnerReviewEvent.count({ where: { practiceSessionId: nextSession } })
   ).toBe(3);
+
+  await page.getByRole('button', { name: 'Reveal meaning' }).tap();
+  await page.getByRole('button', { name: 'See results' }).tap();
+  await expect(prepare).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Practice 2 words again' })).toBeVisible();
+  expect(
+    await database.vocabularyRefill.findUniqueOrThrow({ where: { courseId: course.id } })
+  ).toMatchObject({ generation: 1, triggerSessionId: trigger });
 
   const graphResponse = page.waitForResponse(
     (response) =>

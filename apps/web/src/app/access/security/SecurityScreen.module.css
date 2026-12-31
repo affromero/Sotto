@@ -2,9 +2,12 @@
   width: min(640px, 100%);
 }
 .back {
-  color: inherit;
-  display: inline-block;
-  margin-bottom: 24px;
+  color: var(--color-primary);
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  font-weight: 500;
+  margin-bottom: 12px;
 }
 .security {
   width: 100%;

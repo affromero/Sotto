@@ -111,7 +111,10 @@ export function StudyRecap({
           <>
             {cards.length > 0 && (
               <div className={styles.tools}>
-                <button className={styles.primary} onClick={() => begin('RECALL')}>
+                <button
+                  className={swipe ? styles.secondary : styles.primary}
+                  onClick={() => begin('RECALL')}
+                >
                   {misses.length
                     ? `Practice ${misses.length} ${misses.length === 1 ? 'word' : 'words'} again`
                     : 'Test yourself again'}

@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AccessSecurity } from 'thesidedoor/react';
 import 'thesidedoor/styles.css';
+import { EntryScreen } from '@/components/profiles/EntryScreen';
 import theme from '../AccessScreen.module.css';
 import styles from './SecurityScreen.module.css';
 
 export function SecurityScreen() {
   const router = useRouter();
   return (
-    <main className={theme.root}>
-      <p className={theme.brand}>Sotto</p>
+    <EntryScreen>
       <div className={styles.content}>
         <Link className={styles.back} href="/dashboard">
           Back to learning
@@ -40,6 +40,6 @@ export function SecurityScreen() {
           }}
         />
       </div>
-    </main>
+    </EntryScreen>
   );
 }

@@ -309,16 +309,20 @@ If the dictionary is empty, add course materials or choose **Prepare new words**
 3. Use **Recall** during a swipe session to try the last eight words you marked as still learning. **Try spelling** reverses the prompt. A missed word can return once after another card. These extra attempts leave the first result and review date intact.
 4. Choose **Save and leave** on the web or **Close** on iPhone or iPad to pause. Use the resume button to reopen the latest unfinished set for this course. **Course notes only** keeps practice and the resume link within that scope.
 
-After a swipe set, Sotto uses remaining dictionary words first. When you
-finish the last new words, it asks your configured model for more. The request
+If you reveal the last meaning, choose **See results** to pause and practice
+missed words, or **Next word** to keep swiping. Sotto uses any remaining
+dictionary words first. Continuing past the last new word automatically
+asks your configured model for more. The request
 includes the language pair, course level and up to 200 recent words to avoid
 duplicates. A second request checks the proposed set. Provider fees may apply.
 Review generated meanings in the dictionary and edit them as needed.
 
-While new words are pending or unavailable, choose **Swipe saved words** to
-cycle through previously reviewed words without moving their review dates.
-Completing a set of familiar words or reopening a finished set won’t start
-a new model request. Choose **Prepare new words** when you want another set.
+Choose **Swipe saved words** to keep going while new words are pending or
+unavailable. Familiar words cycle without moving their review dates. New words
+from an import or your model take priority in the next set. Finishing a saved
+set, opening a completed set on another device or checking the status of a
+request won’t start a new model request. Choose **Prepare new words** when
+you want another set.
 If the server is unreachable between sets, you can repeat the last set.
 Fresh words require a working provider or new course material.
 

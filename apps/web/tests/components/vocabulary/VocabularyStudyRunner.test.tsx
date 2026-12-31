@@ -159,27 +159,48 @@ describe('dictionary recall and study', () => {
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
   });
 
-  it.each(['saved-only', 'completed in another tab'])(
-    'allows a manual refill after a set is %s without starting paid preparation',
+  it.each([
+    'saved-only',
+    'completed in another tab',
+    'earlier known rating',
+    'earlier reveal',
+    'later revision',
+    'paused at the last correction',
+  ])(
+    'keeps new words available manually without starting paid preparation for %s',
     async (scenario) => {
       const user = userEvent.setup();
       const start = session('FLASHCARDS');
       start.focus = 'SWIPE';
       if (scenario === 'saved-only') start.practiceOnly = true;
+      const conflict = scenario === 'completed in another tab';
+      const pause = scenario === 'paused at the last correction';
+      const reveal = pause || scenario === 'earlier reveal';
+      if (scenario.startsWith('earlier'))
+        start.cards.push({ id: crypto.randomUUID(), prompt: 'Baum', feedback: null });
       const completed = feedback(start, 'STUDIED');
-      completed.cards[0]!.feedback!.selfRating = scenario === 'saved-only' ? 'KNOWN' : 'UNKNOWN';
+      completed.progressRevision = scenario === 'later revision' ? 2 : completed.cards.length;
+      completed.cards[0]!.feedback!.selfRating = conflict || reveal ? 'UNKNOWN' : 'KNOWN';
+      if (completed.cards[1]) {
+        completed.cards[1].feedback = {
+          ...completed.cards[1].feedback!,
+          lemma: 'Baum',
+          meaning: 'tree',
+          selfRating: 'UNKNOWN',
+        };
+      }
       completed.receipt = {
         version: 1,
         type: 'VOCABULARY_STUDY',
         mode: 'FLASHCARDS',
         score: null,
         correct: 0,
-        total: 1,
+        total: completed.cards.length,
         reviewed: 0,
-        studied: 1,
+        studied: completed.cards.length,
         completedAt: new Date().toISOString(),
       };
-      if (scenario !== 'saved-only')
+      if (conflict)
         fetchMock.mockResolvedValueOnce(
           Response.json({ error: 'Another tab finished.' }, { status: 409 })
         );
@@ -197,10 +218,16 @@ describe('dictionary recall and study', () => {
         })
       );
       render(<VocabularyStudyRunner start={start} onDone={vi.fn()} />);
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Know it' })).toBeEnabled());
-      await user.click(screen.getByRole('button', { name: 'Know it' }));
-      if (scenario !== 'saved-only')
+      const choice = () =>
+        screen.getByRole('button', { name: reveal ? 'Reveal meaning' : 'Know it' });
+      await waitFor(() => expect(choice()).toBeEnabled());
+      await user.click(choice());
+      if (conflict)
         await user.click(await screen.findByRole('button', { name: 'Check saved progress' }));
+      if (pause) {
+        expect(await screen.findByText('station')).toBeVisible();
+        await user.click(screen.getByRole('button', { name: 'See results' }));
+      }
       expect(await screen.findByRole('button', { name: 'Prepare new words' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Swipe saved words' })).toBeEnabled();
       expect(

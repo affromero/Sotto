@@ -1,15 +1,23 @@
 'use client';
 
+import Image from 'next/image';
 import { AccessForm } from 'thesidedoor/react';
+import { EntryScreen } from '@/components/profiles/EntryScreen';
 import styles from './AccessScreen.module.css';
 
 export function AccessScreen({ returnToSecurity }: { returnToSecurity: boolean }) {
   return (
-    <main className={styles.root}>
-      <p className={styles.brand}>Sotto</p>
+    <EntryScreen>
       <div className={styles.content}>
+        <Image
+          className={styles.illustration}
+          src="/illustrations/course-book.webp"
+          alt=""
+          width={260}
+          height={130}
+          unoptimized
+        />
         <h1 className={styles.heading}>Open Sotto</h1>
-        <p className={styles.sub}>Enter the shared password, then choose a profile.</p>
         <AccessForm
           copy={{ householdAccount: 'Sotto' }}
           endpoint="/api/v1/access"
@@ -38,6 +46,6 @@ export function AccessScreen({ returnToSecurity }: { returnToSecurity: boolean }
           }
         />
       </div>
-    </main>
+    </EntryScreen>
   );
 }

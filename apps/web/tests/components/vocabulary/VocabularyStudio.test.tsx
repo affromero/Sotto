@@ -314,11 +314,9 @@ describe('vocabulary practice', () => {
     await advance(0);
     expect(screen.getByRole('link', { name: 'Back to courses' })).toHaveAttribute('href', '/learn');
     expect(screen.getByText('21 words')).toBeVisible();
-    expect(
-      screen.getByText('6 of 8 correct at least a day after the last recorded review.')
-    ).toBeVisible();
+    expect(screen.getByText('You recalled 6 of 8 after a day or more.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Swipe words' })).toHaveAccessibleDescription(
-      /automatically sends recent words to your configured model.*Provider fees may apply/
+      /After the last new word.*sends recent words to your model for an automatic refill.*Fees may apply/
     );
     expect(screen.getByRole('button', { name: 'Review due' })).toHaveAccessibleDescription(
       /8 words/

@@ -80,6 +80,7 @@ describe('new vocabulary', () => {
       .mockResolvedValueOnce(Response.json(ready));
     render(<VocabularyRefill courseId="course" profileId="learner" onContinue={vi.fn()} />);
     const prepare = await screen.findByRole('button', { name: 'Prepare new words' });
+    expect(prepare).toHaveAccessibleDescription(/first set.*recent words.*Provider fees may apply/);
     expect(submissions()).toEqual([]);
     await user.click(prepare);
     expect(await screen.findByRole('button', { name: 'Continue with new words' })).toBeEnabled();
@@ -433,7 +434,7 @@ describe('continuing a swipe session', () => {
     const latest = { ...saved, operationId: crypto.randomUUID(), generation: 2 };
     fetchMock
       .mockResolvedValueOnce(
-        Response.json({ status: 'AVAILABLE', canRetry: false, request: saved })
+        Response.json({ status: 'AVAILABLE', canRetry: false, request: saved, nextSwipeId })
       )
       .mockResolvedValueOnce(
         Response.json({ status: 'AVAILABLE', canRetry: false, request: latest })
@@ -442,6 +443,9 @@ describe('continuing a swipe session', () => {
     render(<SwipePractice paused autoPrepare={false} />);
 
     const prepare = await screen.findByRole('button', { name: 'Prepare new words' });
+    expect(prepare).toHaveAccessibleDescription(/recent words.*Provider fees may apply/);
+    expect(screen.getByText(/You’ve seen all your new words/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Swipe saved words' })).toBeEnabled();
     expect(submissions()).toEqual([]);
     await user.click(prepare);
     expect(await screen.findByRole('button', { name: 'Continue with new words' })).toBeEnabled();
