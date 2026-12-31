@@ -1,13 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { prismaUnfiltered as database } from '@/lib/prisma';
 
 test.use({ viewport: { width: 375, height: 812 }, isMobile: true });
 test.afterAll(async () => database.$disconnect());
 
-async function checkEntryHeading(page: Page) {
-  const heading = page.getByRole('heading', { level: 1 });
-  await expect(heading).toBeVisible();
-  const contrast = await heading.evaluate((element) => {
+async function checkContrast(label: Locator) {
+  await expect(label).toBeVisible();
+  const contrast = await label.evaluate((element) => {
     function luminance(color: string) {
       const [r, g, b] = color.match(/\d+/g)!.map((value) => {
         const n = Number(value) / 255;
@@ -16,13 +15,13 @@ async function checkEntryHeading(page: Page) {
       return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
     }
     const text = luminance(getComputedStyle(element).color);
-    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) {
       const color = getComputedStyle(parent).backgroundColor;
       if (!color.startsWith('rgb(')) continue;
       const surface = luminance(color);
       return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05);
     }
-    throw new Error('No solid surface behind the heading');
+    throw new Error('No solid surface behind the label');
   });
   expect(contrast).toBeGreaterThanOrEqual(4.5);
 }
@@ -50,7 +49,8 @@ test('an owner manages a learner profile and checks system health', async ({ pag
   });
 
   await page.goto('/access');
-  await checkEntryHeading(page);
+  const heading = page.getByRole('heading', { level: 1 });
+  await checkContrast(heading);
   await expect
     .poll(() =>
       page
@@ -85,7 +85,7 @@ test('an owner manages a learner profile and checks system health', async ({ pag
     await page.unrouteAll({ behavior: 'wait' });
   }
   await expect(learner).toBeEnabled();
-  await checkEntryHeading(page);
+  await checkContrast(heading);
   const selected = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' && response.url().endsWith('/api/v1/profiles/switch')
@@ -127,16 +127,22 @@ test('an owner manages a learner profile and checks system health', async ({ pag
   await page.getByRole('button', { name: /^Notifications - \d+ unread$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Notifications' })).toContainText(notice.title);
   await page.goto('/profiles');
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'light';
+    document.documentElement.dataset.palette = 'paper';
+    document.documentElement.style.setProperty('--user-accent', '#BC4B26');
+  });
+  await checkContrast(page.getByRole('button', { name: 'Add learner' }));
   await page.getByRole('button', { name: 'Manage profiles' }).click();
   await page.getByRole('button', { name: 'Edit Browser admin fixture' }).click();
   await page.setViewportSize({ width: 375, height: 480 });
-  await checkEntryHeading(page);
+  await checkContrast(heading);
   const save = page.getByRole('button', { name: 'Save', exact: true });
   await save.scrollIntoViewIfNeeded();
   await expect(save).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeInViewport({
-    ratio: 1,
-  });
+  const remove = page.getByRole('button', { name: 'Delete', exact: true });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await checkContrast(remove);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByLabel('Name', { exact: true }).fill('Browser renamed fixture');

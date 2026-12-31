@@ -1,4 +1,5 @@
 .root {
+  --entry-link: var(--color-primary);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -11,6 +12,11 @@
   color: var(--color-text-primary);
   font: 400 1rem/1.5 var(--font-body);
   overflow-wrap: anywhere;
+}
+
+:global([data-palette='paper']:not([data-theme='dark'])) .root {
+  --entry-link: var(--color-text-primary);
+  --color-error: var(--color-error-hover);
 }
 
 .brand {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   vocabularyStudyActionSchema,
   vocabularyStudySessionSchema,
@@ -152,6 +152,8 @@ function VocabularyStudyRunnerContent({
   const submitting = useRef(false);
   const [showLastMeaning, setShowLastMeaning] = useState(false);
   const [finishedHere, setFinishedHere] = useState(false);
+  const [pauseAfterSet, setPauseAfterSet] = useState(false);
+  const pauseHelp = useId();
   const [reviewing, setReviewing] = useState(false);
   const flashcards = session.mode === 'FLASHCARDS';
   const saveError = useLearningProgress(
@@ -419,7 +421,7 @@ function VocabularyStudyRunnerContent({
         session={session}
         cycleSaved={cycleSaved}
         recentMisses={missed}
-        live={finishedHere}
+        live={finishedHere && !pauseAfterSet}
         onDone={onDone}
         onContinue={(next) => onContinue(next, missed)}
       />
@@ -524,6 +526,7 @@ function VocabularyStudyRunnerContent({
           </button>
         )}
         {card.feedback &&
+          !(showLastMeaning && pauseAfterSet) &&
           !pending &&
           !ratingStorageError &&
           (nextIndex >= 0 || showLastMeaning ? (
@@ -544,6 +547,25 @@ function VocabularyStudyRunnerContent({
             </button>
           ))}
       </div>
+      {session.focus === 'SWIPE' && !session.receipt && session.selfRatingSupported && (
+        <>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={pauseAfterSet}
+            aria-describedby={pauseHelp}
+            className={styles.pause}
+            onClick={() => setPauseAfterSet((value) => !value)}
+            disabled={busy || !ratingReady || ratingStorageError}
+          >
+            <span aria-hidden="true" />
+            Pause after this set
+          </button>
+          <p id={pauseHelp} hidden>
+            Show results without opening another set or requesting more words.
+          </p>
+        </>
+      )}
     </section>
   );
 }

@@ -428,8 +428,21 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(page).toHaveURL(
     (url) => url.searchParams.has('session') && url.searchParams.get('session') !== cycling
   );
+  const paused = new URL(page.url()).searchParams.get('session')!;
+  expect(paused).not.toBe(familiar);
+  const stop = page.getByRole('switch', { name: 'Pause after this set' });
+  await expect(stop).toBeEnabled();
+  await stop.click();
+  await expect(stop).toBeChecked();
+  await finishFlashcards(page, true);
+  await expect(prepare).toBeEnabled();
+  await saved.click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.has('session') && url.searchParams.get('session') !== paused
+  );
   const trigger = new URL(page.url()).searchParams.get('session')!;
-  expect(trigger).not.toBe(familiar);
+  await expect(stop).toBeEnabled();
+  await expect(stop).not.toBeChecked();
   await page.reload();
   await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
   await finishFlashcards(page, true);
@@ -444,7 +457,7 @@ test('imported words progress through review, refill, resumed study, and the mem
   const nextSession = new URL(page.url()).searchParams.get('session')!;
   expect(
     await database.learnerReviewEvent.count({
-      where: { practiceSessionId: { in: [familiar, cycling, trigger] } },
+      where: { practiceSessionId: { in: [familiar, cycling, paused, trigger] } },
     })
   ).toBe(0);
   const refill = await database.vocabularyRefill.findUniqueOrThrow({

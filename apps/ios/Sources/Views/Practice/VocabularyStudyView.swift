@@ -20,6 +20,7 @@ struct VocabularyStudyView: View {
     @State private var draftStorageFailed = false
     @State private var lastMeaning = false
     @State private var live = false
+    @State private var pauseAfterSet = false
     @State private var recapReady = false
     @AccessibilityFocusState private var promptFocused: Bool
     @AccessibilityFocusState private var correctionFocused: Bool
@@ -55,7 +56,7 @@ struct VocabularyStudyView: View {
                     recap(receipt)
                 }
                 .task {
-                    guard live, session.focus == .swipe else { return }
+                    guard live, !pauseAfterSet, session.focus == .swipe else { return }
                     // Skip flashing the previous results while a ready batch opens.
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     recapReady = true
@@ -84,7 +85,7 @@ struct VocabularyStudyView: View {
 
     @ViewBuilder
     private func recap(_ receipt: SottoVocabularyReceipt) -> some View {
-        let showDetails = session.focus != .swipe || !live || recapReady
+        let showDetails = session.focus != .swipe || !live || pauseAfterSet || recapReady
         if showDetails {
             Text(session.focus == .swipe ? "This set" : "Session complete")
                 .font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -101,7 +102,8 @@ struct VocabularyStudyView: View {
             }
             if session.courseNotesOnly != true, let courseId = session.courseId {
                 VocabularyRefillView(courseId: courseId, sessionId: session.sessionId,
-                    focused: session.focus == .swipe, live: live, cyclingSaved: model.isCyclingSavedWords(for: session),
+                    focused: session.focus == .swipe, live: live && !pauseAfterSet,
+                    cyclingSaved: model.isCyclingSavedWords(for: session),
                     onReplay: session.focus == .swipe ? { beginPractice(.swipe) } : nil) { next in
                         guard !closing, model.practiceStart?.sessionId == session.sessionId else { return }
                         if session.focus == .swipe {
@@ -181,15 +183,17 @@ struct VocabularyStudyView: View {
             if let feedback = card.feedback {
                 correction(feedback)
                 let next = cards.firstIndex(where: { $0.feedback == nil })
-                Button {
-                    if lastMeaning { lastMeaning = false }
-                    else if let next { index = next }
-                    else { submit("COMPLETE", card: card) }
-                } label: {
-                    Text(next != nil || lastMeaning ? "Next word" : "Finish session").frame(maxWidth: .infinity)
+                if !lastMeaning || !pauseAfterSet {
+                    Button {
+                        if lastMeaning { lastMeaning = false }
+                        else if let next { index = next }
+                        else { submit("COMPLETE", card: card) }
+                    } label: {
+                        Text(next != nil || lastMeaning ? "Next word" : "Finish session").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(SottoTheme.primary).controlSize(.large)
+                    .disabled(locked || pending != nil)
                 }
-                .buttonStyle(.borderedProminent).tint(SottoTheme.primary).controlSize(.large)
-                .disabled(locked || pending != nil)
                 if lastMeaning {
                     Button("See results") {
                         live = false
@@ -224,6 +228,14 @@ struct VocabularyStudyView: View {
         if canRate && session.focus == .swipe && card.feedback == nil && !misses.isEmpty {
             Button("Recall \(misses.count) \(misses.count == 1 ? "word" : "words")") { beginPractice(.recall) }
                 .buttonStyle(.bordered).controlSize(.large)
+        }
+        if session.focus == .swipe, session.receipt == nil, session.selfRatingSupported == true {
+            Toggle("Pause after this set", isOn: $pauseAfterSet)
+                .font(.callout)
+                .tint(SottoTheme.primary)
+                .frame(minHeight: 44)
+                .disabled(locked)
+                .accessibilityHint("Show results without opening another set or requesting more words.")
         }
     }
 

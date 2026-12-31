@@ -2,7 +2,7 @@
   width: min(640px, 100%);
 }
 .back {
-  color: var(--color-primary);
+  color: var(--entry-link);
   display: inline-flex;
   min-height: 44px;
   align-items: center;

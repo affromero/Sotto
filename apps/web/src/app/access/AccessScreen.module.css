@@ -78,7 +78,7 @@
 .secondary:hover:not(:disabled),
 .secondary[aria-pressed='true'] {
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--entry-link);
 }
 
 .button:disabled,

@@ -166,6 +166,8 @@ describe('dictionary recall and study', () => {
     'earlier reveal',
     'later revision',
     'paused at the last correction',
+    'paused before a known word',
+    'paused before a reveal',
   ])(
     'keeps new words available manually without starting paid preparation for %s',
     async (scenario) => {
@@ -174,7 +176,9 @@ describe('dictionary recall and study', () => {
       start.focus = 'SWIPE';
       if (scenario === 'saved-only') start.practiceOnly = true;
       const conflict = scenario === 'completed in another tab';
-      const pause = scenario === 'paused at the last correction';
+      const pauseAhead = scenario.startsWith('paused before');
+      const pause =
+        scenario === 'paused at the last correction' || scenario === 'paused before a reveal';
       const reveal = pause || scenario === 'earlier reveal';
       if (scenario.startsWith('earlier'))
         start.cards.push({ id: crypto.randomUUID(), prompt: 'Baum', feedback: null });
@@ -221,11 +225,21 @@ describe('dictionary recall and study', () => {
       const choice = () =>
         screen.getByRole('button', { name: reveal ? 'Reveal meaning' : 'Know it' });
       await waitFor(() => expect(choice()).toBeEnabled());
+      if (pauseAhead) {
+        const stop = screen.getByRole('switch', { name: 'Pause after this set' });
+        expect(stop).toHaveAccessibleDescription(
+          /without opening another set or requesting more words/
+        );
+        expect(stop).not.toBeChecked();
+        await user.click(stop);
+        expect(stop).toBeChecked();
+      }
       await user.click(choice());
       if (conflict)
         await user.click(await screen.findByRole('button', { name: 'Check saved progress' }));
       if (pause) {
         expect(await screen.findByText('station')).toBeVisible();
+        if (pauseAhead) expect(screen.queryByRole('button', { name: 'Next word' })).toBeNull();
         await user.click(screen.getByRole('button', { name: 'See results' }));
       }
       expect(await screen.findByRole('button', { name: 'Prepare new words' })).toBeEnabled();

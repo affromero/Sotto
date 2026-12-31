@@ -31,7 +31,7 @@
   border-radius: var(--radius-xl);
   cursor: pointer;
   background: none;
-  color: var(--color-primary);
+  color: var(--entry-link);
   font: 500 1rem/1.4 var(--font-body);
   padding: 10px 16px;
 }
@@ -103,7 +103,7 @@
 }
 
 .manageBtn:hover:not(:disabled) {
-  color: var(--color-primary);
+  color: var(--entry-link);
   background: var(--color-surface);
 }
 

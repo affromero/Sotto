@@ -2,25 +2,53 @@ import XCTest
 
 @MainActor
 final class VocabularyStudyUITests: XCTestCase {
-    func testSwipesCarryMissesIntoTheNextSetAndRecoverALostFinalRatingWithoutGenerating() async throws {
-        continueAfterFailure = false
-        let fixture = FlashcardStudyFixture()
-        let server = try LocalHTTPServer { fixture.respond($0) }
-        try await server.start()
-        defer { server.stop() }
+    private func openFlashcards(_ server: LocalHTTPServer) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SOTTO_UI_TEST_NAMESPACE"] = UUID().uuidString
         app.launch()
 
         let link = app.textFields["Paste pairing link"]
         tap(link, in: app)
-        link.typeText(server.url.absoluteString + "/?token=flashcards-fixture")
+        link.typeWhenFocused(server.url.absoluteString + "/?token=flashcards-fixture")
         tap(app.buttons["Pair from link"], in: app)
         tap(app.staticTexts["Flashcards learner"], in: app)
         tap(app.buttons["Allow AI processing"], in: app)
         tap(app.staticTexts["EN to DE"], in: app)
         tap(app.buttons["Vocabulary, Flashcards and word review"], in: app)
         tap(app.buttons["Swipe words"], in: app)
+        return app
+    }
+
+    func testPausingAfterKnownWordsShowsResultsAndResetsForTheNextSet() async throws {
+        continueAfterFailure = false
+        let fixture = FlashcardStudyFixture()
+        let server = try LocalHTTPServer { fixture.respond($0) }
+        try await server.start()
+        defer { server.stop() }
+        let app = openFlashcards(server)
+        let pause = app.switches["Pause after this set"].firstMatch
+        tap(pause, in: app)
+        XCTAssertEqual(pause.value as? String, "1")
+        tap(app.buttons["Know it"], in: app)
+        tap(app.buttons["Retry saved response"], in: app)
+        for word in ["Baum", "Weg"] {
+            XCTAssertTrue(app.staticTexts[word].waitForExistence(timeout: 15), app.debugDescription)
+            tap(app.buttons["Know it"], in: app)
+        }
+        XCTAssertTrue(app.staticTexts["3 known · 0 still learning"].waitForExistence(timeout: 15), app.debugDescription)
+        tap(app.buttons["Continue with new words"], in: app)
+        XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        XCTAssertEqual(pause.value as? String, "0")
+    }
+
+    func testSwipesCarryMissesIntoTheNextSetAndRecoverALostFinalRatingWithoutGenerating() async throws {
+        continueAfterFailure = false
+        let fixture = FlashcardStudyFixture()
+        let server = try LocalHTTPServer { fixture.respond($0) }
+        try await server.start()
+        defer { server.stop() }
+        let app = openFlashcards(server)
 
         let first = app.staticTexts["Haus"]
         XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
@@ -58,12 +86,12 @@ final class VocabularyStudyUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["tree"].exists)
         let meaning = app.textFields["Its meaning"]
         tap(meaning, in: app)
-        meaning.typeText("A tree\n")
+        meaning.typeWhenFocused("A tree\n")
         XCTAssertTrue(app.staticTexts["Recalled"].waitForExistence(timeout: 5), app.debugDescription)
         tap(app.buttons["Try spelling"], in: app)
         let spelling = app.textFields["The word"]
         tap(spelling, in: app)
-        spelling.typeText("Baum\n")
+        spelling.typeWhenFocused("Baum\n")
         XCTAssertTrue(app.staticTexts["Recalled"].waitForExistence(timeout: 5), app.debugDescription)
         tap(app.buttons["Back to swiping"], in: app)
         XCTAssertTrue(app.staticTexts["Brot"].waitForExistence(timeout: 5), app.debugDescription)

@@ -309,6 +309,10 @@ If the dictionary is empty, add course materials or choose **Prepare new words**
 3. Use **Recall** during a swipe session to try the last eight words you marked as still learning. **Try spelling** reverses the prompt. A missed word can return once after another card. These extra attempts leave the first result and review date intact.
 4. Choose **Save and leave** on the web or **Close** on iPhone or iPad to pause. Use the resume button to reopen the latest unfinished set for this course. **Course notes only** keeps practice and the resume link within that scope.
 
+Turn on **Pause after this set** to finish the current set and see results
+without opening another set or asking your model for words. The switch
+resets when you leave the session or start another set.
+
 If you reveal the last meaning, choose **See results** to pause and practice
 missed words, or **Next word** to keep swiping. Sotto uses any remaining
 dictionary words first. Continuing past the last new word automatically
