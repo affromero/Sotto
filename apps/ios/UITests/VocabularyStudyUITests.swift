@@ -76,7 +76,8 @@ final class VocabularyStudyUITests: XCTestCase {
         tap(save, in: app)
         XCTAssertTrue(save.waitForNonExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 15), app.debugDescription)
-        for _ in 0..<4 where !swipe.waitForExistence(timeout: 2) || !swipe.isHittable {
+        for _ in 0..<4 {
+            if swipe.waitForExistence(timeout: 2), swipe.isHittable { break }
             form.swipeDown()
         }
         XCTAssertTrue(feeNotice.waitForExistence(timeout: 5), app.debugDescription)
@@ -218,7 +219,11 @@ final class VocabularyStudyUITests: XCTestCase {
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 5), app.debugDescription)
-        for _ in 0..<3 where !element.isHittable {
+        for _ in 0..<3 {
+            if element.isHittable {
+                element.tap()
+                return
+            }
             if !element.frame.isEmpty, element.frame.midY < app.frame.midY { app.swipeDown() }
             else { app.swipeUp() }
         }
