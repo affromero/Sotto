@@ -46,13 +46,20 @@ function Feedback({ session, index }: Pick<StudyCardProps, 'session' | 'index'>)
           (meaning) => meaning !== answer && meaning !== feedback.answer
         );
   const verdictRef = useRef<HTMLParagraphElement>(null);
+  const lemmaId = useId();
+  const answerId = useId();
   useEffect(() => {
     verdictRef.current?.focus();
   }, []);
 
   return (
-    <div className={styles.feedback} aria-live="polite" data-recalled={positive || undefined}>
-      <p className={styles.verdict} ref={verdictRef} tabIndex={-1}>
+    <div className={styles.feedback} data-recalled={positive || undefined}>
+      <p
+        className={styles.verdict}
+        ref={verdictRef}
+        tabIndex={-1}
+        aria-describedby={session.mode === 'LISTENING_RECALL' ? `${lemmaId} ${answerId}` : answerId}
+      >
         {positive ? (
           <Check size={18} aria-hidden="true" />
         ) : (
@@ -61,7 +68,7 @@ function Feedback({ session, index }: Pick<StudyCardProps, 'session' | 'index'>)
         {verdict}
       </p>
       {session.mode === 'LISTENING_RECALL' && (
-        <h3 lang={session.targetLang} dir="auto">
+        <h3 id={lemmaId} lang={session.targetLang} dir="auto">
           {feedback.lemma}
         </h3>
       )}
@@ -74,7 +81,7 @@ function Feedback({ session, index }: Pick<StudyCardProps, 'session' | 'index'>)
             </dd>
           </div>
         )}
-        <div>
+        <div id={answerId}>
           <dt>{word ? 'Correct word' : 'Meaning'}</dt>
           <dd lang={answerLanguage} dir="auto">
             {answer}
@@ -157,7 +164,7 @@ export function StudyCard({
           className={styles.prompt}
           role="group"
           aria-labelledby={headingId}
-          aria-describedby={canRate ? keyboardId : undefined}
+          aria-describedby={canRate ? `${keyboardId} ${consequenceId}` : undefined}
           tabIndex={canRate ? 0 : -1}
           onKeyDown={(event) => {
             if (
@@ -227,7 +234,11 @@ export function StudyCard({
       {!card.feedback &&
         (flashcard ? (
           <div className={styles.ratings} role="group" aria-label="Rate this word">
-            <p id={consequenceId}>Revealing the meaning counts as still learning.</p>
+            <p id={consequenceId}>
+              {session.practiceOnly
+                ? 'Reveal means “still learning” for this round.'
+                : 'Revealing the meaning counts as still learning.'}
+            </p>
             <div className={styles.choices}>
               <button
                 className={styles.learning}

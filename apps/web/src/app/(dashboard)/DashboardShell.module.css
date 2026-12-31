@@ -144,3 +144,7 @@
 .contentWithPlayer:has([data-vocabulary-study]) {
   --study-clearance: calc(var(--mini-player-height) + env(safe-area-inset-bottom, 0px));
 }
+
+.content [data-vocabulary-study] :where(a, button, input, textarea, summary, select, [tabindex]) {
+  scroll-margin-bottom: calc(var(--study-clearance, 0px) + 12px);
+}

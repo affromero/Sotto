@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Layers, RotateCcw } from 'lucide-react';
 import type { VocabularyStudySession } from '@sotto/shared';
 import { vocabularyAnswerMatches } from '@/lib/vocabulary/study-state';
@@ -41,6 +41,7 @@ export function StudyRecap({
   const swipe = session.focus === 'SWIPE';
   const [showResults, setShowResults] = useState(!live || !swipe);
   const title = useRef<HTMLHeadingElement>(null);
+  const earlierHint = useId();
   useEffect(() => {
     if (showResults && !review) title.current?.focus();
   }, [review, showResults]);
@@ -58,6 +59,9 @@ export function StudyRecap({
         flashcards ? feedback.selfRating === 'UNKNOWN' : !feedback.correct
       );
   const queue = review === 'RECALL' && misses.length ? misses : cards;
+  const earlier = misses.filter(
+    (card) => card.originSessionId && card.originSessionId !== session.sessionId
+  ).length;
 
   function begin(mode: Review) {
     setPaused(true);
@@ -66,6 +70,11 @@ export function StudyRecap({
 
   return (
     <section className={styles.root} aria-label="Study results">
+      {showResults && (
+        <button className={styles.back} onClick={onDone}>
+          <ArrowLeft size={18} aria-hidden="true" /> Back to vocabulary
+        </button>
+      )}
       {showResults && !review && (
         <header className={styles.recap}>
           {flashcards ? (
@@ -86,11 +95,11 @@ export function StudyRecap({
             </div>
           )}
           <p className={styles.eyebrow}>{swipe ? 'Flashcards' : 'Session complete'}</p>
-          <h2 ref={title} tabIndex={-1} className={styles.title}>
+          <h1 ref={title} tabIndex={-1} className={styles.title}>
             {flashcards
               ? `${receipt.studied} ${receipt.studied === 1 ? 'word' : 'words'} studied`
               : `${receipt.correct} of ${receipt.total} correct this round`}
-          </h2>
+          </h1>
           <p className={styles.summary}>
             {flashcards
               ? rated
@@ -102,75 +111,79 @@ export function StudyRecap({
           </p>
         </header>
       )}
+      {showResults && !review && cards.length > 0 && (
+        <div className={styles.tools}>
+          <button
+            className={swipe ? styles.secondary : styles.primary}
+            aria-describedby={earlier ? earlierHint : undefined}
+            onClick={() => begin('RECALL')}
+          >
+            <RotateCcw size={18} aria-hidden="true" />
+            {misses.length
+              ? `Practice ${misses.length} ${misses.length === 1 ? 'word' : 'words'} again`
+              : flashcards
+                ? 'Type meanings for this set'
+                : 'Test yourself again'}
+          </button>
+          {earlier > 0 && (
+            <p className={styles.hint} id={earlierHint}>
+              {earlier === 1
+                ? 'Includes 1 word from an earlier set.'
+                : `Includes ${earlier} words from earlier sets.`}
+            </p>
+          )}
+        </div>
+      )}
+      {/* Keep the exit and practice actions still while the refill status changes. */}
       {flashcards && !session.courseNotesOnly && (
-        <VocabularyRefill
-          courseId={session.courseId}
-          profileId={session.profileId}
-          sessionId={session.sessionId}
-          onContinue={onContinue}
-          swipe={swipe}
-          autoPrepare={live && swipe && !session.practiceOnly && !cycleSaved}
-          autoContinue={swipe && !paused}
-          reviewing={Boolean(review)}
-          cycleSaved={cycleSaved}
-          onReplay={
-            swipe && showResults && !review && cards.length ? () => begin('SWIPE') : undefined
-          }
+        <div className={styles.refillSlot} hidden={!showResults}>
+          <VocabularyRefill
+            courseId={session.courseId}
+            profileId={session.profileId}
+            sessionId={session.sessionId}
+            onContinue={onContinue}
+            swipe={swipe}
+            autoPrepare={live && swipe && !session.practiceOnly && !cycleSaved}
+            autoContinue={swipe && !paused}
+            reviewing={Boolean(review)}
+            cycleSaved={cycleSaved}
+            onReplay={
+              swipe && showResults && !review && cards.length ? () => begin('SWIPE') : undefined
+            }
+          />
+        </div>
+      )}
+      {showResults && review && queue.length > 0 && (
+        <PracticeRound
+          review={review}
+          session={session}
+          cards={queue}
+          onEnd={() => setReview(null)}
         />
       )}
-      {showResults &&
-        (review && queue.length ? (
-          <PracticeRound
-            review={review}
-            session={session}
-            cards={queue}
-            onEnd={() => setReview(null)}
-          />
-        ) : (
-          <>
-            {cards.length > 0 && (
-              <div className={styles.tools}>
-                <button
-                  className={swipe ? styles.secondary : styles.primary}
-                  onClick={() => begin('RECALL')}
-                >
-                  <RotateCcw size={18} aria-hidden="true" />
-                  {misses.length
-                    ? `Practice ${misses.length} ${misses.length === 1 ? 'word' : 'words'} again`
-                    : 'Test yourself again'}
-                </button>
+      {showResults && !review && misses.length > 0 && (
+        <section className={styles.misses} aria-label="Words to revisit">
+          <h2>Words to revisit</h2>
+          <dl>
+            {misses.map(({ id, feedback, originSessionId }) => (
+              <div key={id}>
+                <dt lang={session.targetLang} dir="auto">
+                  {feedback.lemma}
+                </dt>
+                <dd lang={session.nativeLang} dir="auto">
+                  {feedback.meaning}
+                </dd>
+                <dd>
+                  <LocalPronunciation
+                    endpoint={`/api/v1/practice/${originSessionId ?? session.sessionId}/vocabulary/${id}/audio`}
+                    profileId={session.profileId}
+                    forWord={feedback.lemma}
+                  />
+                </dd>
               </div>
-            )}
-            {misses.length > 0 && (
-              <section className={styles.misses} aria-label="Words to revisit">
-                <h3>Words to revisit</h3>
-                <dl>
-                  {misses.map(({ id, feedback, originSessionId }) => (
-                    <div key={id}>
-                      <dt lang={session.targetLang} dir="auto">
-                        {feedback.lemma}
-                      </dt>
-                      <dd lang={session.nativeLang} dir="auto">
-                        {feedback.meaning}
-                      </dd>
-                      <dd>
-                        <LocalPronunciation
-                          endpoint={`/api/v1/practice/${originSessionId ?? session.sessionId}/vocabulary/${id}/audio`}
-                          profileId={session.profileId}
-                          forWord={feedback.lemma}
-                        />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            )}
-          </>
-        ))}
-      {showResults && (
-        <button className={styles.back} onClick={onDone}>
-          Back to vocabulary
-        </button>
+            ))}
+          </dl>
+        </section>
       )}
     </section>
   );
@@ -281,9 +294,9 @@ function PracticeAgain({
       ref={root}
       className={`${styles.replay} ${swipe && !revealed ? cardStyles.draggable : ''}`}
     >
-      <p className={styles.eyebrow}>Extra practice</p>
+      <h1 className={styles.eyebrow}>Extra practice</h1>
       <p className={styles.hint}>Your score and review dates stay the same.</p>
-      <h3
+      <h2
         className={styles.title}
         ref={prompt}
         tabIndex={swipe && !revealed ? 0 : -1}
@@ -299,7 +312,7 @@ function PracticeAgain({
         }}
       >
         {spelling ? feedback.meaning : card.prompt}
-      </h3>
+      </h2>
       {mode === 'LISTENING_RECALL' && (
         <LocalPronunciation
           endpoint={`/api/v1/practice/${session.sessionId}/vocabulary/${card.id}/audio`}

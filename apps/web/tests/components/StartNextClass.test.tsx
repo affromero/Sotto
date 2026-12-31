@@ -578,6 +578,8 @@ describe('StartNextClass', () => {
     await screen.findByText('No class is being prepared.');
 
     fireEvent.click(screen.getByText('Class options'));
+    expect(screen.getByRole('combobox', { name: 'Review rigor' })).toHaveValue('thorough');
+    expect(screen.getByRole('combobox', { name: 'Review reasoning effort' })).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Review rigor'), { target: { value: 'balanced' } });
     fireEvent.change(screen.getByLabelText('Review reasoning effort'), {
       target: { value: 'low' },

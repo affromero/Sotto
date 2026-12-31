@@ -94,6 +94,12 @@ async function advance(milliseconds: number) {
   });
 }
 
+async function openStudio() {
+  const view = render(<VocabularyStudio {...course} />);
+  await advance(0);
+  return view;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   fetchMock.mockReset();
@@ -131,8 +137,7 @@ it('keeps the original URL in history when leaving an unconfirmed rating', async
 describe('vocabulary import progress', () => {
   it('shows the available practice modes and lets learners select flashcards', async () => {
     fetchMock.mockResolvedValue(Response.json(dictionary({}, [importedWord])));
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     fireEvent.click(screen.getByText('Custom practice'));
     const flashcards = screen.getByRole('radio', { name: 'Flashcards' });
     expect(flashcards).toBeVisible();
@@ -169,7 +174,10 @@ describe('vocabulary import progress', () => {
 
     await advance(4000);
     expect(imports.getByText('Indexing vocabulary')).toBeVisible();
-    expect(imports.getByRole('progressbar')).toHaveAttribute('value', '1');
+    expect(imports.getByRole('progressbar', { name: 'Deutsch.txt verified sections' })).toHaveValue(
+      1
+    );
+    expect(imports.getByText(/1 \/ 2 sections/)).toBeVisible();
     expect(screen.queryByText('Bahnhof')).not.toBeInTheDocument();
 
     await advance(4000);
@@ -279,8 +287,7 @@ describe('vocabulary practice', () => {
         },
       });
     });
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     expect(screen.getByRole('heading', { name: 'Add a meaning to start' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Prepare new words' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Swipe words' })).toBeNull();
@@ -323,8 +330,7 @@ describe('vocabulary practice', () => {
         },
       });
     });
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     fireEvent.click(screen.getByRole('button', { name: 'Define Bahnhof' }));
     expect(screen.getByRole('heading', { name: 'Add a meaning for Bahnhof' })).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Prepare new words' })).toBeNull();
@@ -343,8 +349,7 @@ describe('vocabulary practice', () => {
         counts: { total: 1, unseen: 0, due: 0, strong: 0, hasStudyWords: false },
       })
     );
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     expect(screen.getByRole('heading', { name: 'Adding your words' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Prepare new words' })).toBeNull();
     fireEvent.click(screen.getByText('Meaning needed'));
@@ -404,8 +409,7 @@ describe('vocabulary practice', () => {
         counts: { total: 2, unseen: 1, due: 0, strong: 0, hasStudyWords: true },
       })
     );
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bahnhof' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
     await advance(200);
@@ -434,8 +438,7 @@ describe('vocabulary practice', () => {
         return Response.json({ error: 'Practice unavailable.' }, { status: 422 });
       return Response.json(wordsDue());
     });
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     fireEvent.click(screen.getByText('How practice works and vocabulary support'));
     fireEvent.click(screen.getByRole('radio', { name: /miss them when listening/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save vocabulary support' }));
@@ -459,8 +462,7 @@ describe('vocabulary practice', () => {
         ? Response.json({ error: 'Practice unavailable.' }, { status: 422 })
         : Response.json(wordsDue())
     );
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     fireEvent.click(screen.getByText('Custom practice'));
     fireEvent.click(screen.getByRole('button', { name: 'Start practice' }));
     await advance(0);
@@ -534,14 +536,17 @@ describe('vocabulary practice', () => {
           session({ sessionId: JSON.parse(sent[0]!).requestId, mode: 'FLASHCARDS', focus: 'SWIPE' })
         );
       });
-      render(<VocabularyStudio {...course} />);
-      await advance(0);
+      await openStudio();
       expect(screen.queryByRole('button', { name: 'Review due' })).toBeNull();
       if (action === 'Start practice') {
         fireEvent.click(screen.getByText('Custom practice'));
         fireEvent.click(screen.getByRole('radio', { name: 'Flashcards' }));
       }
-      fireEvent.click(screen.getByRole('button', { name: action }));
+      const start = screen.getByRole('button', { name: action });
+      expect(start).toHaveAccessibleDescription(
+        /auto-refill sends recent words to your model.*Fees may apply/
+      );
+      fireEvent.click(start);
       await advance(0);
       expect(screen.getByRole('alert')).toHaveTextContent('Lost response');
       expect(screen.getByRole('button', { name: 'Swipe words' })).toBeDisabled();
@@ -566,8 +571,7 @@ describe('vocabulary practice', () => {
       }
       return Response.json(String(url) === endpoint ? wordsDue() : wordsDue([]));
     });
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     expect(screen.getByText('Select words to practice together.')).toBeVisible();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bahnhof' }));
     expect(screen.queryByText('Select words to practice together.')).toBeNull();
@@ -602,8 +606,7 @@ describe('vocabulary practice', () => {
   it('links back to the course’s unfinished study without admitting another session', async () => {
     const resumeSessionId = crypto.randomUUID();
     fetchMock.mockResolvedValueOnce(Response.json({ ...wordsDue(), resumeSessionId }));
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     expect(screen.getByRole('link', { name: 'Resume unfinished session' })).toHaveAttribute(
       'href',
       `/learn/vocabulary?course=german&session=${resumeSessionId}`
@@ -640,8 +643,7 @@ describe('vocabulary practice', () => {
         ? Response.json({ ...wordsDue(), resumeSessionId: general })
         : notes.promise
     );
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     const resume = () => screen.queryByRole('link', { name: 'Resume unfinished session' });
     expect(resume()).toHaveAttribute('href', `/learn/vocabulary?course=german&session=${general}`);
     fireEvent.click(screen.getByText('Custom practice'));
@@ -752,9 +754,9 @@ describe('vocabulary practice', () => {
         return Response.json(session({ mode: 'FLASHCARDS', focus: 'SWIPE', sessionId }));
       return Response.json(dictionary({ status: 'COMPLETE' }));
     });
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     expect(screen.getByText('Your first words')).toBeVisible();
+    expect(screen.getByText(/add words from your course materials/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Swipe words' })).toBeNull();
     expect(fetchMock.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Prepare new words' }));
@@ -777,8 +779,7 @@ describe('vocabulary practice', () => {
       }
       return Response.json(dictionary({ status: 'COMPLETE' }, [changed]));
     });
-    render(<VocabularyStudio {...course} />);
-    await advance(0);
+    await openStudio();
     fireEvent.click(screen.getByText('Bahnhof'));
     fireEvent.click(screen.getByText('1 source location'));
     const word = within(screen.getByRole('region', { name: 'Dictionary' }));
@@ -867,8 +868,7 @@ describe('vocabulary session identity', () => {
       if (String(url).endsWith(other.sessionId)) return Response.json(other);
       return Response.json(wordsDue());
     });
-    const { rerender } = render(<VocabularyStudio {...course} />);
-    await advance(0);
+    const { rerender } = await openStudio();
     fireEvent.click(screen.getByRole('button', { name: 'Review due' }));
     await advance(0);
     const current = JSON.parse(String(fetchMock.mock.calls.at(-1)![1]?.body)).requestId;
@@ -906,8 +906,7 @@ describe('vocabulary session identity', () => {
             )
           : Response.json(wordsDue())
       );
-      render(<VocabularyStudio {...course} />);
-      await advance(0);
+      await openStudio();
       fireEvent.click(screen.getByRole('button', { name: 'Swipe words' }));
       await advance(0);
       expect(screen.getByRole('alert')).toHaveTextContent(/could not be verified/);
@@ -985,8 +984,7 @@ describe('vocabulary session identity', () => {
           );
       });
     });
-    const { rerender } = render(<VocabularyStudio {...course} />);
-    await advance(0);
+    const { rerender } = await openStudio();
     fireEvent.click(screen.getByRole('button', { name: 'Swipe words' }));
     rerender(<VocabularyStudio {...course} profileId="someone-else" />);
     finish();

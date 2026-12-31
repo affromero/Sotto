@@ -13,6 +13,51 @@ async function signIn(page: Page, learnerName: string) {
   await expect(page).toHaveURL(/\/(dashboard|learn)$/);
 }
 
+test('a learner can jump to another course and open its dictionary with the keyboard', async ({
+  page,
+}) => {
+  const learner = await seedBrowserLearner('Browser language switcher');
+  const french = await seedLearningMapCourse('fr', 'A1', learner.id);
+  const japanese = await seedLearningMapCourse('ja', 'A2', learner.id);
+  const source = await database.curriculum.findUniqueOrThrow({
+    where: { id: japanese.curriculumId! },
+  });
+  const destination = await database.curriculum.findUniqueOrThrow({
+    where: { id: french.curriculumId! },
+  });
+  await signIn(page, learner.name);
+  await page.goto('/learn');
+  const items = page.getByRole('listitem');
+  const start = items.getByLabel(`Switch course from ${source.title}`);
+  const label = `Switch course from ${destination.title}`;
+  const selected = items.filter({ has: page.getByLabel(label) });
+  const heading = selected.getByLabel(label);
+  const takeClass = selected.getByRole('button', { name: 'Take a class at this level' });
+  await expect(takeClass).toBeEnabled();
+  await start.focus();
+  await page.keyboard.press('Enter');
+  const course = page.getByRole('navigation', { name: `Other courses from ${source.title}` });
+  const target = course.getByRole('link', { name: destination.title });
+  await page.keyboard.press('Tab');
+  await expect(target).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const dictionary = selected.getByRole('link', { name: /Vocabulary/ });
+  await expect(dictionary).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Tab');
+  await expect(selected.getByRole('link', { name: 'Confirm your level' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(takeClass).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dictionary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/learn/vocabulary' && url.searchParams.get('course') === french.id
+  );
+  await expect(page.getByText(destination.title, { exact: true }).first()).toBeVisible();
+});
+
 test('a sourced class rejects an unreadable link and lets the learner edit their source', async ({
   page,
 }) => {

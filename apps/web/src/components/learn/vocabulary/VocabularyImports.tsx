@@ -70,6 +70,7 @@ export function VocabularyImports({
             {material.totalChunks > 0 && (
               <div className={styles.progress}>
                 <progress
+                  className={styles.meter}
                   max={material.totalChunks}
                   value={material.processedChunks}
                   aria-label={`${material.name} verified sections`}

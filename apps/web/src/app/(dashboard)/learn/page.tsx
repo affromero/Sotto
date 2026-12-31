@@ -171,6 +171,23 @@ export default async function LearnPage() {
         {courses.map((course, index) => {
           const isManualPlacement = course.placementSource === 'MANUAL';
           const courseTitle = course.curriculum?.title ?? langLabel(course.targetLang);
+          const heading = (
+            <h2 className={styles.courseName}>
+              {courseTitle}
+              {courses.length > 1 && <ChevronDown size={20} aria-hidden="true" />}
+            </h2>
+          );
+          const descriptionId = `course-description-${course.id}`;
+          const description = (
+            <span className={styles.courseMeta} id={descriptionId}>
+              <span>
+                {langLabel(course.nativeLang)} → {langLabel(course.targetLang)}
+              </span>
+              <span className={styles.level}>
+                <b>{course.currentLevel}</b> {LEVEL_LABELS[course.currentLevel]}
+              </span>
+            </span>
+          );
           const placementHref = `/learn/placement?native=${course.nativeLang}&target=${course.targetLang}`;
           const query = new URLSearchParams({ course: course.id });
           const activeClass = course.classes.find(
@@ -191,15 +208,33 @@ export default async function LearnPage() {
               <li className={styles.courseCard}>
                 <header className={styles.courseInfo}>
                   <div className={styles.courseIdentity}>
-                    <h2 className={styles.courseName}>{courseTitle}</h2>
-                    <p className={styles.courseMeta}>
-                      <span>
-                        {langLabel(course.nativeLang)} → {langLabel(course.targetLang)}
-                      </span>
-                      <span className={styles.level}>
-                        <b>{course.currentLevel}</b> {LEVEL_LABELS[course.currentLevel]}
-                      </span>
-                    </p>
+                    {courses.length > 1 ? (
+                      <details className={styles.switcher} name="course-navigation">
+                        <summary
+                          id={`course-${course.id}`}
+                          aria-label={`Switch course from ${courseTitle}`}
+                          aria-describedby={descriptionId}
+                        >
+                          {heading}
+                          {description}
+                        </summary>
+                        <nav aria-label={`Other courses from ${courseTitle}`}>
+                          {courses
+                            .filter((other) => other.id !== course.id)
+                            .map((other) => (
+                              <a key={other.id} href={`#course-${other.id}`}>
+                                {other.curriculum?.title ?? langLabel(other.targetLang)}
+                                <span>{other.currentLevel}</span>
+                              </a>
+                            ))}
+                        </nav>
+                      </details>
+                    ) : (
+                      <>
+                        {heading}
+                        {description}
+                      </>
+                    )}
                   </div>
                   {index === 0 && (
                     <details className={styles.addCourse}>

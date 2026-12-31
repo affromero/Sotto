@@ -140,6 +140,38 @@ async function finishFlashcards(page: Page, continuous = false) {
   await expect(page.getByText('Session complete', { exact: true })).toBeVisible();
 }
 
+async function finishSelectionAndLeave(page: Page) {
+  // Let the status panel disappear between pressing and releasing Back.
+  const pressed = Promise.withResolvers<void>();
+  await page.route(
+    '**/vocabulary/refill?*',
+    async (route) => {
+      await pressed.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  try {
+    await finishFlashcards(page);
+    const pending = page.getByText('Checking for more words…', { exact: true });
+    const back = page.getByRole('button', { name: 'Back to vocabulary' });
+    const practice = page.getByRole('button', { name: 'Type meanings for this set' });
+    await expect(pending).toBeVisible();
+    await back.hover();
+    const backBounds = await back.boundingBox();
+    const practiceBounds = await practice.boundingBox();
+    await page.mouse.down();
+    pressed.resolve();
+    await expect(pending).toHaveCount(0);
+    expect(await back.boundingBox()).toEqual(backBounds);
+    expect(await practice.boundingBox()).toEqual(practiceBounds);
+    await page.mouse.up();
+    await expect(page.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+  } finally {
+    pressed.resolve();
+  }
+}
+
 test('imported words progress through review, refill, resumed study, and the memory graph', async ({
   page,
   browserName,
@@ -211,6 +243,10 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(page.getByRole('checkbox', { name: 'Select Gedächtnis' })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('vocabulary-incomplete-375.png') });
   const define = page.getByRole('button', { name: 'Define Gedächtnis' });
+  const vocabularyArt = page.locator('img[src*="vocabulary.webp"]:visible').first();
+  await expect(vocabularyArt).toBeVisible();
+  const artBox = (await vocabularyArt.boundingBox())!;
+  expect((await define.boundingBox())!.y).toBeGreaterThan(artBox.y + artBox.height);
   await define.click();
   await expect(page.getByRole('heading', { name: 'Add a meaning for Gedächtnis' })).toBeFocused();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -236,6 +272,14 @@ test('imported words progress through review, refill, resumed study, and the mem
     .toBeGreaterThan(0);
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(card.getByRole('button', { name: 'Review 1 word' })).toBeInViewport({ ratio: 1 });
+  const options = card.getByText('Class options', { exact: true });
+  await options.click();
+  for (const name of ['Review rigor', 'Review reasoning effort']) {
+    const control = card.getByRole('combobox', { name });
+    await expect(control).toBeVisible();
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await options.click();
   await card.getByText('Materials, settings and class history').click();
   const teaching = card.getByRole('combobox', { name: 'Teaching approach' });
   await expect(teaching).toBeVisible();
@@ -254,7 +298,6 @@ test('imported words progress through review, refill, resumed study, and the mem
   ).toBeVisible();
   await card.getByRole('link', { name: 'View vocabulary and import progress' }).click();
   await expect(page.getByRole('heading', { name: 'Vocabulary', exact: true })).toBeVisible();
-  const vocabularyArt = page.locator('img[src*="vocabulary.webp"]:visible').first();
   await expect(vocabularyArt).toBeVisible();
   await expect
     .poll(() => vocabularyArt.evaluate((image: HTMLImageElement) => image.naturalWidth))
@@ -269,6 +312,9 @@ test('imported words progress through review, refill, resumed study, and the mem
   await expect(uploadedVocabulary.getByText('Coverage verified', { exact: true })).toBeVisible({
     timeout: 60_000,
   });
+  const meter = uploadedVocabulary.getByRole('progressbar', { name: /verified sections/ });
+  await expect(meter).toBeVisible();
+  expect((await meter.boundingBox())!.height).toBeGreaterThanOrEqual(8);
   expect(
     await database.learnerVocab.count({
       where: { courseId: course.id, lemma: { in: entries.map(([lemma]) => lemma!) } },
@@ -413,6 +459,8 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('button', { name: 'Finish session' }).click();
   await expect(page.getByText('0 known · 1 still learning.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Practice 1 word again' }).click();
+  await expect(page.getByRole('heading', { name: 'Extra practice', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bahnhof', level: 2 })).toBeFocused();
   await expect(page.getByText('station', { exact: true })).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Its meaning' }).fill('station');
   await page.getByRole('button', { name: 'Check answer' }).click();
@@ -433,9 +481,10 @@ test('imported words progress through review, refill, resumed study, and the mem
     })
   ).toBe(1);
   await page.getByRole('button', { name: 'Finish session' }).click();
-  await expect(page.getByText(/1 of 1 correct this round/)).toBeVisible();
+  const result = page.getByRole('heading', { level: 1, name: '1 of 1 correct this round' });
+  await expect(result).toBeFocused();
   await page.reload();
-  await expect(page.getByText(/1 of 1 correct this round/)).toBeVisible();
+  await expect(result).toBeVisible();
   expect(
     await database.learnerReviewEvent.count({
       where: { vocabId: word.id, assessment: 'MEANING_RECALL' },
@@ -501,13 +550,12 @@ test('imported words progress through review, refill, resumed study, and the mem
   await page.getByRole('link', { name: /Change practice mode/ }).click();
   await page.getByRole('radio', { name: 'Flashcards' }).check();
   await page.getByRole('button', { name: 'Practice selection' }).click();
-  await finishFlashcards(page);
+  await finishSelectionAndLeave(page);
   expect(await database.learnerVocab.findUniqueOrThrow({ where: { id: word.id } })).toMatchObject({
     lastReviewed: recalled.lastReviewed,
     dueAt: recalled.dueAt,
     mastery: recalled.mastery,
   });
-  await page.getByRole('button', { name: 'Back to vocabulary' }).click();
   await page.getByRole('button', { name: 'Clear selection' }).click();
   await page.getByRole('button', { name: 'Swipe words' }).click();
   await expect(page).toHaveURL((url) => url.searchParams.has('session'));
@@ -515,6 +563,9 @@ test('imported words progress through review, refill, resumed study, and the mem
   const saved = page.getByRole('button', { name: 'Swipe saved words' });
   const prepare = page.getByRole('button', { name: 'Prepare new words' });
   await expect(page.getByText(/Swipe through familiar words/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reveal meaning' })).toHaveAccessibleDescription(
+    /still learning.*this round/
+  );
   await finishFlashcards(page, true);
   await expect(prepare).toBeEnabled();
   await saved.click();
@@ -655,7 +706,15 @@ test('imported words progress through review, refill, resumed study, and the mem
       await page.screenshot({
         path: test.info().outputPath('vocabulary-refill-safe-area-375.png'),
       });
+      await page.setViewportSize({ width: 375, height: 590 });
+      await ratingControls.getByRole('button', { name: 'Know it' }).focus();
+      await page.keyboard.press('Tab');
+      await expect(stop).toBeFocused();
+      await expect
+        .poll(() => stop.evaluate((control) => control.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(590 - 34);
     } finally {
+      await page.setViewportSize({ width: 375, height: 812 });
       await browserViewport.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
       await browserViewport.detach();
     }
@@ -779,6 +838,15 @@ test('imported words progress through review, refill, resumed study, and the mem
       exact: true,
     })
   ).toBeVisible();
+  const browse = memory.getByRole('button', { name: 'Browse this view' });
+  await browse.focus();
+  await page.keyboard.press('Enter');
+  const items = memory.getByRole('list', { name: 'Items in this graph view' });
+  await expect(items).toBeVisible();
+  await expect(items.getByRole('button').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(items).toBeHidden();
+  await expect(memory.getByRole('searchbox')).toBeFocused();
   const snapshot = page.waitForEvent('download');
   await memory.getByRole('button', { name: 'Export graph snapshot as PNG' }).click();
   const download = await snapshot;

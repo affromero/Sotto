@@ -44,6 +44,11 @@
   color: var(--color-text-primary);
 }
 
+.back {
+  composes: exit;
+  justify-self: start;
+}
+
 .track {
   display: flex;
   gap: 14px;
@@ -169,8 +174,10 @@
 .eyebrow {
   margin: 0;
   color: var(--color-primary);
+  font-family: inherit;
   font-size: 0.9375rem;
   font-weight: 600;
+  line-height: inherit;
   letter-spacing: -0.01em;
 }
 
@@ -322,6 +329,10 @@
   padding-top: 1rem;
 }
 
+.refillSlot:empty {
+  display: none;
+}
+
 .refill {
   justify-items: center;
   text-align: center;
@@ -365,8 +376,7 @@
 }
 
 .primary,
-.secondary,
-.back {
+.secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -394,8 +404,7 @@
   min-height: 54px;
 }
 
-.secondary,
-.back {
+.secondary {
   background: transparent;
   color: var(--color-primary);
 }
@@ -407,8 +416,7 @@
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
 
-.root .secondary:hover,
-.back:hover {
+.root .secondary:hover {
   background: var(--color-primary-lighter);
 }
 
@@ -422,7 +430,7 @@
   cursor: default;
 }
 
-.misses h3 {
+.misses h2 {
   font: 600 1.25rem / 1.3 var(--font-body);
   margin: 1rem 0 0;
 }
@@ -463,6 +471,10 @@
 .misses dd {
   color: var(--color-text-secondary);
   margin: 0;
+}
+
+h1.error {
+  font: inherit;
 }
 
 .error,

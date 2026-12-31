@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { VocabularyStudySession } from '@sotto/shared';
+import { StudyRecap } from '@/components/learn/vocabulary/study/StudyRecap';
 import { VocabularyStudyRunner } from '@/components/learn/vocabulary/VocabularyStudyRunner';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -154,10 +155,14 @@ describe('dictionary recall and study', () => {
     expect(reveal).toHaveAccessibleDescription(consequence.textContent);
     await user.click(reveal);
     expect(await screen.findByText('station')).toBeInTheDocument();
+    expect(screen.getByText('Still learning')).toHaveAccessibleDescription('Meaning station');
     expect(screen.getByRole('progressbar', { name: 'Words reviewed' })).toHaveValue(1);
     expect(screen.queryByText('Recalled')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Finish session' }));
     expect(await screen.findByText(/0 known · 1 still learning/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '1 word studied' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 2, name: 'Words to revisit' })).toBeVisible();
+    expect(screen.queryByText(/from an earlier set/)).toBeNull();
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
     const revisit = screen.getByRole('region', { name: 'Words to revisit' });
     expect(
@@ -261,6 +266,11 @@ describe('dictionary recall and study', () => {
       }
       expect(await screen.findByRole('button', { name: 'Prepare new words' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Swipe saved words' })).toBeEnabled();
+      if (scenario === 'saved-only') {
+        await user.click(await screen.findByRole('button', { name: 'Type meanings for this set' }));
+        expect(screen.getByText('Extra practice')).toBeVisible();
+        expect(screen.getByRole('textbox')).toBeEnabled();
+      }
       expect(
         fetchMock.mock.calls.filter(
           ([url, options]) => String(url).includes('/courses/') && options?.method === 'POST'
@@ -268,6 +278,56 @@ describe('dictionary recall and study', () => {
       ).toEqual([]);
     }
   );
+
+  it('distinguishes misses from earlier sets from the current set score', async () => {
+    const user = userEvent.setup();
+    const completed = feedback(session('FLASHCARDS'), 'STUDIED');
+    completed.focus = 'SWIPE';
+    completed.receipt = {
+      version: 1,
+      type: 'VOCABULARY_STUDY',
+      mode: 'FLASHCARDS',
+      score: null,
+      correct: 0,
+      total: 1,
+      reviewed: 0,
+      studied: 1,
+      completedAt: new Date().toISOString(),
+    };
+    const current = completed.cards[0]!;
+    const rating = current.feedback!;
+    rating.selfRating = 'UNKNOWN';
+    fetchMock.mockResolvedValueOnce(Response.json({ status: 'AVAILABLE', canRetry: false }));
+    render(
+      <StudyRecap
+        session={completed}
+        live={false}
+        cycleSaved={false}
+        recentMisses={[
+          {
+            id: crypto.randomUUID(),
+            prompt: 'Tisch',
+            originSessionId: crypto.randomUUID(),
+            feedback: { ...rating, lemma: 'Tisch', meaning: 'table', acceptedMeanings: [] },
+          },
+          { ...current, feedback: rating, originSessionId: completed.sessionId },
+        ]}
+        onDone={vi.fn()}
+        onContinue={vi.fn()}
+      />
+    );
+    const retry = await screen.findByRole('button', { name: 'Practice 2 words again' });
+    expect(retry).toHaveAccessibleDescription('Includes 1 word from an earlier set.');
+    expect(await screen.findByRole('button', { name: 'Prepare new words' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Back to vocabulary' })).toHaveFocus();
+    await user.tab();
+    expect(retry).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('heading', { level: 1, name: 'Extra practice' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tisch' })).toHaveFocus();
+  });
 
   it('rates a right swipe as known', async () => {
     const start = session('FLASHCARDS');
@@ -472,6 +532,7 @@ describe('dictionary recall and study', () => {
     render(<VocabularyStudyRunner start={session('FLASHCARDS')} onDone={done} />);
     await user.click(screen.getByRole('button', { name: 'Know it' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Practice not found.');
+    expect(screen.getByRole('heading', { level: 1, name: 'Practice not found.' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Back to vocabulary' }));
     expect(done).toHaveBeenCalled();
   });

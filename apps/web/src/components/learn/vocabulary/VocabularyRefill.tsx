@@ -287,7 +287,7 @@ function CourseVocabularyRefill({
             setRevision((current) => current + 1);
           }}
         >
-          {canPrepare ? 'Prepare new words' : error ? 'Check new words' : 'Try again'}
+          {canPrepare ? 'Prepare new words' : error ? 'Check new words' : 'Try again for new words'}
         </button>
       )}
     </section>

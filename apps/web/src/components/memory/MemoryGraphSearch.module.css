@@ -42,6 +42,11 @@
   display: none;
 }
 
+.field .browse {
+  padding-inline: 8px;
+  font: 600 14px/1.4 var(--font-body);
+}
+
 .root button {
   min-width: 44px;
   min-height: 44px;
@@ -52,12 +57,13 @@
   cursor: pointer;
 }
 
-.root button:disabled {
+.root button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
 
-.root button:enabled:hover,
+.root button:not([aria-disabled='true']):hover,
+.root button[aria-expanded='true'],
 .root button[aria-current] {
   background: var(--color-primary-subtle);
 }

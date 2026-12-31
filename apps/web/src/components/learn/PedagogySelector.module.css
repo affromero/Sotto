@@ -12,7 +12,7 @@
 }
 
 .select {
-  min-height: 46px;
+  height: max(46px, 2.875em);
   width: min(100%, 22rem);
   padding: 8px 12px;
   border: 1px solid var(--color-border);

@@ -325,6 +325,14 @@ details.schedule {
   font: 400 16px/1.4 var(--sans);
 }
 
+.schedule select {
+  height: max(44px, 2.75em);
+}
+
+:global([data-theme='dark']) .schedule input {
+  color-scheme: dark;
+}
+
 .schedule ol {
   padding-inline-start: 20px;
 }

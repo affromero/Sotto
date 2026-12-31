@@ -300,8 +300,13 @@ sequenceDiagram
 
 ### Vocabulary practice
 
-On the web, open **Words** and choose a course, or use **Vocabulary** on its
-course card. On iPhone or iPad, open the course and tap **Vocabulary**.
+On the web, choose **Review** beside **Vocabulary** on your course to start
+the next due set. If you have several courses, open the course title to jump
+to another one. To browse your dictionary, open **Words** and choose a
+course, or use **Vocabulary** on the course itself. On iPhone or iPad,
+open the course, tap **Vocabulary**, then use **Dictionary** to jump to
+your words.
+
 If the dictionary is empty, add course materials or choose **Prepare new words**.
 Words saved without a meaning stay in your dictionary. Choose **Add meaning**
 on the entry to make it available for practice. If all entries need meanings,
@@ -312,7 +317,8 @@ you can also prepare a new set. Saving a meaning never asks a model for words.
 3. Use **Recall** during a swipe session to try the last eight words you marked as still learning. **Try spelling** reverses the prompt. A missed word can return once after another card. These extra attempts leave the first result and review date intact.
 4. Choose **Save and leave** on the web or **Close** on iPhone or iPad to pause. Use the resume button to reopen the latest unfinished set for this course. **Course notes only** keeps practice and the resume link within that scope.
 
-Turn on **Pause after this set** to finish the current set and see results
+Turn on **Pause swiping after this set** on the web or **Pause after this
+set** on iPhone and iPad to finish the current set and see results
 without opening another set or asking your model for words. The switch
 resets when you leave the session or start another set. If you reopen a set
 with a saved swipe awaiting confirmation, the switch starts on. You can
@@ -331,7 +337,11 @@ unavailable. Familiar words cycle without moving their review dates. New words
 from an import or your model take priority in the next set. Finishing a saved
 set, opening a completed set on another device or checking the status of a
 request won’t start a new model request. Choose **Prepare new words** when
-you want another set.
+you want another set. If preparation failed and the server allows a retry,
+**Try again for new words** requests another attempt. If you marked every
+card as known, **Type meanings for this set** lets you check your recall
+without another model request.
+
 If the server is unreachable between sets, you can repeat the last set.
 Fresh words require a working provider or new course material.
 
@@ -642,6 +652,12 @@ Practice updates the memory graph and spaced-repetition state. It does not advan
 ### Memory graph
 
 Use `/memory` to inspect course-scoped vocabulary and grammar.
+
+Search by word, meaning or grammar point. You can type `cafe` to find
+`café`. To explore without a search term, choose **Browse**. The list
+follows the filters and timeline. Open a result to see its details, then
+press Escape to return to the list. Press Escape again to clear the search
+or close the list.
 
 Select a vocabulary node and choose **Practice this word** to open the
 dictionary with that word selected. New words have no review date until their

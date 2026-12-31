@@ -52,10 +52,8 @@
   gap: 0.3rem;
   margin-top: 0.75rem;
 }
-.progress progress {
-  width: 100%;
-  height: 0.25rem;
-  accent-color: var(--color-primary);
+.meter {
+  composes: progress from './VocabularyStudyRunner.module.css';
 }
 .failure {
   color: var(--color-error);

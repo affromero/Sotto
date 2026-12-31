@@ -491,7 +491,7 @@ function VocabularyHome({
                       </>
                     ) : (
                       <>
-                        <h2 className={styles.counts}>
+                        <h2>
                           {due > 0 && <span>{due} due</span>}
                           {counts?.unseen
                             ? `${due > 0 ? ' · ' : ''}${counts.unseen} new ${counts.unseen === 1 ? 'word' : 'words'}`
@@ -598,7 +598,7 @@ function VocabularyHome({
                 />
                 Course notes only
               </label>
-              <p>
+              <p id="custom-practice-help">
                 {empty || needsMeanings
                   ? courseNotesOnly
                     ? 'Practice needs a word from your course notes with a meaning.'
@@ -614,6 +614,7 @@ function VocabularyHome({
               {!selected.length && (
                 <button
                   className={styles.primary}
+                  aria-describedby="custom-practice-help"
                   disabled={locked || empty || needsMeanings || !dictionary}
                   onClick={() => void begin(custom)}
                 >

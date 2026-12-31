@@ -112,6 +112,18 @@ it('keeps the active class, due count and numbered practice scoped to each cours
   const heading = screen.getByRole('heading', { name: 'Everyday Spanish' });
   const course = within(heading.closest('li')!);
   await screen.findAllByText('No class is being prepared.');
+  const otherCourses = screen.getByLabelText('Other courses from Everyday Spanish');
+  expect(otherCourses).not.toBeVisible();
+  const switcher = course.getByLabelText('Switch course from Everyday Spanish');
+  fireEvent.click(switcher);
+  expect(otherCourses).toBeVisible();
+  expect(switcher).toHaveAccessibleDescription('English → Spanish A2 Elementary');
+  const french = screen.getByLabelText('Switch course from French');
+  expect(within(otherCourses).getByRole('link', { name: /French/ })).toHaveAttribute(
+    'href',
+    `#${french.id}`
+  );
+  expect(within(otherCourses).queryByRole('link', { name: /Everyday Spanish/ })).toBeNull();
   expect(course.getByRole('heading', { level: 3, name: 'Ordering a coffee' })).toBeVisible();
   expect(course.getByText('Class 5 · In progress')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Your first class' })).toBeVisible();
@@ -144,6 +156,7 @@ it('keeps the active class, due count and numbered practice scoped to each cours
 it('invites learners to study without marking incomplete words or fresh imports as due', async () => {
   boundary.courses.mockResolvedValue([{ ...spanish, _count: { vocab: 0 } }]);
   render(await LearnPage());
+  expect(screen.queryByLabelText(/Switch course from/)).toBeNull();
   await screen.findByText('No class is being prepared.');
   expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull();
   expect(screen.getByRole('link', { name: /Vocabulary Swipe or practice recall/ })).toHaveAttribute(

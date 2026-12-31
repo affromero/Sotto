@@ -39,6 +39,53 @@
   width: 100%;
 }
 
+.switcher > summary {
+  width: fit-content;
+  max-width: 100%;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  scroll-margin-top: 16px;
+}
+
+.switcher .courseName,
+.switcher a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.switcher svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.switcher nav {
+  max-width: 24rem;
+  margin-block: 8px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.switcher a {
+  justify-content: space-between;
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.switcher a + a {
+  border-top: 1px solid var(--line);
+}
+
+.switcher a span {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
 .addCourse > summary,
 .ctaButton,
 .languageLink,
@@ -372,6 +419,7 @@
   list-style: none;
 }
 
+.switcher > summary::-webkit-details-marker,
 .addCourse > summary::-webkit-details-marker,
 .disclosure > summary::-webkit-details-marker {
   display: none;
@@ -381,6 +429,7 @@
   color: var(--ink);
 }
 
+.switcher[open] > summary svg,
 .disclosure[open] > summary svg {
   transform: rotate(180deg);
 }

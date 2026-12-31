@@ -198,9 +198,16 @@
   max-width: 51ch;
 }
 
-.overview:has(.illustration) h2,
-.counts + p {
-  padding-right: 68px;
+@container (width < 530px) {
+  .overview:has(.illustration) h2,
+  .overview:has(.illustration) h2 + p {
+    padding-right: 74px;
+  }
+
+  .overview:has(.illustration) h2:has(+ .actions) {
+    min-height: 48px;
+    align-content: center;
+  }
 }
 
 .overview .caption {
@@ -713,10 +720,6 @@
   .overview:has(.illustration) {
     grid-template-columns: minmax(0, 1fr) 22%;
   }
-  .overview:has(.illustration) h2,
-  .counts + p {
-    padding-right: 0;
-  }
   .illustration {
     position: static;
     width: 100%;
@@ -731,11 +734,6 @@
 
   .header {
     margin-bottom: 24px;
-  }
-
-  .overview:has(.illustration) h2,
-  .counts + p {
-    padding-right: 0;
   }
 
   .illustration {

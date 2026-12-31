@@ -417,9 +417,9 @@ function VocabularyStudyRunnerContent({
   if (unavailable)
     return (
       <section className={styles.root} aria-label={description.title}>
-        <p className={styles.error} role="alert">
-          {error || 'This session is no longer available.'}
-        </p>
+        <h1 className={styles.error}>
+          <span role="alert">{error || 'This session is no longer available.'}</span>
+        </h1>
         <button className={styles.secondary} onClick={() => onDone()}>
           Back to vocabulary
         </button>

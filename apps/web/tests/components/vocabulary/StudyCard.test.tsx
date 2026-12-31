@@ -56,6 +56,9 @@ describe('StudyCard', () => {
     props.session.cards[0]!.feedback = correction;
     render(<StudyCard {...props} draft="a later edit" />);
     expect(screen.getByText('Keep practicing')).toHaveFocus();
+    expect(screen.getByText('Keep practicing')).toHaveAccessibleDescription(
+      'Bahnhof Meaning station'
+    );
     expect(screen.queryByRole('button', { name: 'Check answer' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Rate this word' })).toBeNull();
     expect(screen.getByText('railway')).toHaveAttribute('lang', 'en');
@@ -70,6 +73,7 @@ describe('StudyCard', () => {
     const props = study('WORD_RECALL');
     props.session.cards[0]!.feedback = { ...correction, answer: 'bahnhof' };
     render(<StudyCard {...props} />);
+    expect(screen.getByText('Keep practicing')).toHaveAccessibleDescription('Correct word Bahnhof');
     expect(screen.getByText('bahnhof')).toHaveAttribute('lang', 'de');
     expect(screen.getByText('Bahnhof')).toHaveAttribute('lang', 'de');
     expect(screen.getByRole('heading', { name: 'station' })).toHaveAttribute('lang', 'en');
@@ -123,11 +127,24 @@ describe('StudyCard', () => {
     expect(screen.queryByText('Recalled')).not.toBeInTheDocument();
   });
 
+  it('explains how a reveal counts when practicing familiar words', () => {
+    const props = study();
+    render(
+      <StudyCard {...props} session={{ ...props.session, focus: 'SWIPE', practiceOnly: true }} />
+    );
+    expect(screen.getByRole('button', { name: 'Reveal meaning' })).toHaveAccessibleDescription(
+      /still learning.*this round/
+    );
+  });
+
   it('enables ratings with arrows only when the prompt has keyboard focus', async () => {
     const props = study();
     const user = userEvent.setup();
     render(<StudyCard {...props} />);
     expect(screen.getByRole('group', { name: 'Bahnhof' })).toHaveFocus();
+    expect(screen.getByRole('group', { name: 'Bahnhof' })).toHaveAccessibleDescription(
+      /Press Left.*Right.*Revealing the meaning counts as still learning/
+    );
     await user.tab();
     expect(screen.getByRole('button', { name: 'Hear pronunciation' })).toHaveFocus();
     await user.keyboard('{ArrowRight}');

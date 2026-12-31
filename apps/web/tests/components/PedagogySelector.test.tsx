@@ -12,9 +12,12 @@ describe('PedagogySelector', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders all five approaches and the current basis', () => {
+  it('makes all five approaches and the current basis available from the keyboard', async () => {
+    const user = userEvent.setup();
     render(<PedagogySelector courseId="c1" current="IMMERSION" />);
     const select = screen.getByRole('combobox', { name: 'Teaching approach' });
+    await user.tab();
+    expect(select).toHaveFocus();
     expect(select).toBeEnabled();
     expect(select).toHaveValue('IMMERSION');
     expect(select).toHaveAccessibleDescription(/Krashen/);
