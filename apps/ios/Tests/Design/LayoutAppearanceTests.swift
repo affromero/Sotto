@@ -54,12 +54,15 @@ final class LayoutAppearanceTests: XCTestCase {
           "acceptedMeanings":[],"partOfSpeech":"noun","state":"due","mastery":0.42,"reviews":3,
           "lastReviewed":"2026-04-02T15:00:00Z","sourceCount":1,
           "sources":[{"name":"Road signs","quote":"In der Stadt","meaning":"in town","materialId":"source"}]},
+          {"id":"missing","lemma":"  ","translation":"station","acceptedMeanings":[],
+           "state":"unseen","mastery":0,"reviews":0,"sourceCount":0,"sources":[]},
           {"id":"blank","lemma":"Fahrkartenautomat","translation":"  ","acceptedMeanings":[],
            "state":"unseen","mastery":0,"reviews":0,"sourceCount":0,"sources":[]}],
-          "total":2,"page":1,"pages":1,"materials":[],
+          "total":3,"page":1,"pages":1,"materials":[],
           "counts":{"total":80,"unseen":12,"due":4,"strong":8,"delayedRecall":{"correct":6,"total":8}}}
         """#.utf8))
         let word = try XCTUnwrap(dictionary.words.first)
+        let missing = try XCTUnwrap(dictionary.words.first(where: { $0.id == "missing" }))
         let blank = try XCTUnwrap(dictionary.words.last)
         XCTAssertNil(dictionary.counts.hasStudyWords)
         XCTAssertTrue(word.hasMeaning)
@@ -71,6 +74,8 @@ final class LayoutAppearanceTests: XCTestCase {
             VocabularyWordRow(courseId: "course", word: word, selected: true, canAdd: false,
                               disabled: false, onSelect: {}, onEdit: {})
             VocabularyWordRow(courseId: "course", word: blank, selected: false, canAdd: true,
+                              disabled: false, onSelect: {}, onEdit: {})
+            VocabularyWordRow(courseId: "course", word: missing, selected: false, canAdd: true,
                               disabled: false, onSelect: {}, onEdit: {})
         }
         .padding(20)

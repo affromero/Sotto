@@ -177,8 +177,13 @@ struct VocabularyWordRow: View {
     let onEdit: () -> Void
 
     var body: some View {
+        let hasWord = !word.lemma.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 8) {
-            if word.hasMeaning {
+            if !hasWord {
+                Text("This entry has no word to practice.")
+                    .foregroundStyle(SottoTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if word.hasMeaning {
                 selectableWord
             } else {
                 definition
@@ -192,8 +197,10 @@ struct VocabularyWordRow: View {
                     .font(.footnote).foregroundStyle(SottoTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            VocabularyPronunciation(path: "/api/v1/courses/\(courseId)/vocabulary/\(word.id)/audio")
-                .controlSize(.large)
+            if hasWord {
+                VocabularyPronunciation(path: "/api/v1/courses/\(courseId)/vocabulary/\(word.id)/audio")
+                    .controlSize(.large)
+            }
             if !word.sources.isEmpty {
                 DisclosureGroup("\(word.sourceCount) source \(word.sourceCount == 1 ? "location" : "locations")") {
                     ForEach(Array(word.sources.enumerated()), id: \.offset) { _, source in
