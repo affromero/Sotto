@@ -338,8 +338,10 @@ Fresh words require a working provider or new course material.
 To study specific words, select up to 24 in the dictionary and choose
 **Practice selection**. **Custom practice** lets you change the exercise or
 limit the set to your notes and uploads. A word selection or a notes-only
-session ends with your chosen words. Set your preferred exercise in the
-vocabulary support options. Listening requires local speech.
+session ends with your chosen words. In these sets, a first flashcard rating
+schedules a review for a new word. Rating a word you’ve already reviewed
+keeps its next review date. Set your preferred exercise in the vocabulary
+support options. Listening requires local speech.
 
 The delayed result counts first answers at least 24 hours after the previous
 recorded review, among the last 100 typed and listening checks. It excludes

@@ -111,10 +111,11 @@ export async function actOnVocabularyStudy(
       if (!word)
         throw new VocabularyStudyUnavailable('This dictionary word changed or was removed.');
       const now = new Date();
-      // A lapse is due again immediately, even if two reviews share a millisecond.
       const previous = card.dueReview;
       const alreadyReviewed =
-        (state.focus === 'SWIPE' && !state.practiceOnly && word.lastReviewed !== null) ||
+        // Selected words and course notes can mix first ratings with repeat swipes.
+        (action.action === 'RATE' && !state.practiceOnly && word.lastReviewed !== null) ||
+        // A lapse is due again immediately, even if two reviews share a millisecond.
         (state.focus === 'DUE' &&
           (word.dueAt > now ||
             (previous !== undefined &&

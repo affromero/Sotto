@@ -100,9 +100,8 @@ describe('StudyCard', () => {
     expect(screen.queryByText(/schedules more practice/)).not.toBeInTheDocument();
   });
 
-  it('shows a late flashcard rating separately from practice-only ratings', () => {
+  it('shows when rating a reviewed flashcard left the date unchanged', () => {
     const props = study();
-    props.session.focus = 'SWIPE';
     props.session.cards[0]!.feedback = {
       ...correction,
       outcome: 'STUDIED',
@@ -113,9 +112,11 @@ describe('StudyCard', () => {
     };
     const { rerender } = render(<StudyCard {...props} />);
     expect(screen.getByText('Known')).toBeVisible();
-    expect(screen.getByText(/Another review already set/)).toBeVisible();
-    rerender(<StudyCard {...props} session={{ ...props.session, practiceOnly: true }} />);
-    expect(screen.queryByText(/Another review already set/)).not.toBeInTheDocument();
+    expect(screen.getByText('Your review date stayed the same.')).toBeVisible();
+    rerender(
+      <StudyCard {...props} session={{ ...props.session, focus: 'SWIPE', practiceOnly: true }} />
+    );
+    expect(screen.queryByText('Your review date stayed the same.')).not.toBeInTheDocument();
     expect(screen.queryByText('Recalled')).not.toBeInTheDocument();
   });
 

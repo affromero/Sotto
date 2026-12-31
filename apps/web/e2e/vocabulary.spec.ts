@@ -424,12 +424,17 @@ test('imported words progress through review, refill, resumed study, and the mem
     });
   }
 
-  for (const [lemma] of entries.slice(1)) {
+  for (const [lemma] of entries) {
     await page.getByRole('checkbox', { name: `Select ${lemma}`, exact: true }).check();
   }
   await page.getByRole('radio', { name: 'Flashcards' }).check();
   await page.getByRole('button', { name: 'Practice selection' }).click();
   await finishFlashcards(page);
+  expect(await database.learnerVocab.findUniqueOrThrow({ where: { id: word.id } })).toMatchObject({
+    lastReviewed: recalled.lastReviewed,
+    dueAt: recalled.dueAt,
+    mastery: recalled.mastery,
+  });
   await page.getByRole('button', { name: 'Back to vocabulary' }).click();
   await page.getByRole('button', { name: 'Clear selection' }).click();
   await page.getByRole('button', { name: 'Swipe words' }).click();

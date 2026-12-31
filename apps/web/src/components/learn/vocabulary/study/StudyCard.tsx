@@ -93,7 +93,11 @@ function Feedback({ session, index }: Pick<StudyCardProps, 'session' | 'index'>)
         <p>Revealing the answer does not count as a successful recall.</p>
       )}
       {feedback.scheduleUnchanged && !session.practiceOnly && (
-        <p>Another review already set the next date for this word.</p>
+        <p>
+          {flashcard
+            ? 'Your review date stayed the same.'
+            : 'Another review already set the next date for this word.'}
+        </p>
       )}
     </div>
   );

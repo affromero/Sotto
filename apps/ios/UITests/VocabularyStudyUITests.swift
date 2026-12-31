@@ -141,6 +141,7 @@ final class VocabularyStudyUITests: XCTestCase {
         drag(from: second, relativeX: 1, dx: -130, dy: 0, startOffset: 90)
         XCTAssertTrue(app.staticTexts["tree"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Still learning"].exists)
+        XCTAssertTrue(app.staticTexts["Your review date stayed the same."].exists)
         XCTAssertEqual(fixture.attempts, ["1:KNOWN", "1:KNOWN", "2:UNKNOWN"])
         tap(app.buttons["Next word"], in: app)
         XCTAssertTrue(app.staticTexts["Weg"].waitForExistence(timeout: 15), app.debugDescription)
@@ -363,7 +364,8 @@ private final class FlashcardStudyFixture: @unchecked Sendable {
         let cards = items.map { id, word, meaning in
             let feedback = ratings.first(where: { $0.itemId == id }).map {
                 let aliases = id == "2" ? #"["a tree"]"# : "[]"
-                return #"{"outcome":"STUDIED","lemma":"\#(word)","meaning":"\#(meaning)","acceptedMeanings":\#(aliases),"answer":"","selfRating":"\#($0.rating)"}"#
+                let unchanged = id == "2" ? #","scheduleUnchanged":true"# : ""
+                return #"{"outcome":"STUDIED","lemma":"\#(word)","meaning":"\#(meaning)","acceptedMeanings":\#(aliases),"answer":"","selfRating":"\#($0.rating)"\#(unchanged)}"#
             } ?? "null"
             return #"{"id":"\#(id)","prompt":"\#(word)","feedback":\#(feedback)}"#
         }.joined(separator: ",")

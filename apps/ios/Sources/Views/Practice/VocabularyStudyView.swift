@@ -266,7 +266,8 @@ struct VocabularyStudyView: View {
             }
         }
         if feedback.scheduleUnchanged == true {
-            Text("Another review already set the next date.").font(.callout).foregroundStyle(SottoTheme.muted)
+            Text(flashcard ? "Your review date stayed the same." : "Another review already set the next date.")
+                .font(.callout).foregroundStyle(SottoTheme.muted)
         } else if feedback.outcome == "REVEALED" && !flashcard {
             Text("Revealing an answer schedules more practice.").font(.callout).foregroundStyle(SottoTheme.muted)
         } else if feedback.selfRating == "UNKNOWN" {

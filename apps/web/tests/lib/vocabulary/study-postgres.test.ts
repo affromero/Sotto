@@ -287,7 +287,6 @@ suite('owned dictionary study against PostgreSQL', () => {
       itemId: swipe.cards[0]!.id,
       expectedRevision: 0,
     });
-    await db.learnerVocab.update({ where: { id: wordId }, data: { lastReviewed: yesterday } });
     const reveal = await start('WORD_RECALL');
     await actOnVocabularyStudy(reveal.sessionId, execution(), {
       action: 'REVEAL',
@@ -398,6 +397,56 @@ suite('owned dictionary study against PostgreSQL', () => {
     expect(await read()).toEqual(before);
     expect(await db.learnerReviewEvent.count({ where: { courseId } })).toBe(0);
   });
+
+  it.each([
+    { scope: 'selection', rating: 'KNOWN', recall: 'platform' },
+    { scope: 'notes', rating: 'UNKNOWN', recall: 'station' },
+  ] as const)(
+    'schedules only the new word in a mixed $scope flashcard set',
+    async ({ scope, rating, recall }) => {
+      const db = instance.database;
+      const first = await start();
+      await answer(first.sessionId, first.cards[0]!.id, recall);
+      const reviewed = () => db.learnerVocab.findUniqueOrThrow({ where: { id: wordId } });
+      const before = await reviewed();
+      const fresh = await db.learnerVocab.findFirstOrThrow({
+        where: { courseId, lemma: 'Fahrkarte' },
+      });
+      if (scope === 'notes')
+        await db.courseNote.create({
+          data: { courseId, body: 'Am Bahnhof eine Fahrkarte kaufen.' },
+        });
+      const request = {
+        requestId: randomUUID(),
+        mode: 'FLASHCARDS',
+        ...(scope === 'notes' ? { courseNotesOnly: true } : { wordIds: [wordId, fresh.id] }),
+      };
+      let study = await startVocabularyStudy(courseId, execution(), request);
+      expect(study.cards).toHaveLength(2);
+      const freshRating = rating === 'KNOWN' ? 'UNKNOWN' : 'KNOWN';
+      for (const card of study.cards) {
+        study = await actOnVocabularyStudy(study.sessionId, execution(), {
+          action: 'RATE',
+          itemId: card.id,
+          rating: card.prompt === 'Bahnhof' ? rating : freshRating,
+          expectedRevision: study.progressRevision,
+        });
+      }
+      const saved = await startVocabularyStudy(courseId, execution(), request);
+      expect(saved.ratingSummary).toEqual({ known: 1, unknown: 1, studied: 0 });
+      expect(await reviewed()).toEqual(before);
+      expect(saved.cards.find((card) => card.prompt === 'Bahnhof')?.feedback).toMatchObject({
+        selfRating: rating,
+        scheduleUnchanged: true,
+      });
+      expect(
+        await db.learnerReviewEvent.findMany({
+          where: { practiceSessionId: study.sessionId },
+          select: { vocabId: true, assessment: true },
+        })
+      ).toEqual([{ vocabId: fresh.id, assessment: 'FLASHCARD_SELF_ASSESSMENT' }]);
+    }
+  );
 
   it('keeps words awaiting a meaning editable without offering impossible practice', async () => {
     const db = instance.database;
