@@ -648,7 +648,7 @@ com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava|list
 com.google.j2objc:j2objc-annotations:3.0.0|j2objc-annotations-3.0.0.jar
   Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0.txt
 
-com.google.zxing:core:3.5.4|core-3.5.4.jar
+com.google.zxing:core:3.6.0|core-3.6.0.jar
   The Apache Software License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0.txt
 
 com.squareup.okhttp3:okhttp-android:5.5.1|okhttp.aar
