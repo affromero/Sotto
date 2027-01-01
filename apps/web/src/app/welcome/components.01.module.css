@@ -576,6 +576,16 @@
     transform: rotate(360deg);
   }
 }
+.setupError:not(:empty) {
+  margin-top: 16px;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--bad);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .locknote {
   display: flex;
   align-items: center;

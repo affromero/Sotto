@@ -367,12 +367,9 @@ export function StepReady({
         </div>
       </div>
 
-      {error && (
-        <div className={c.locknote} role="alert">
-          <Glyph name="lock" size={15} />
-          {error}
-        </div>
-      )}
+      <div className={c.setupError} role="alert">
+        {error}
+      </div>
       {demoComplete && (
         <div className={c.locknote} role="status">
           <Glyph name="shield" size={15} />
