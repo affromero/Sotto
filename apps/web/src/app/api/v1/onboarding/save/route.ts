@@ -106,6 +106,39 @@ export async function POST(request: NextRequest) {
   });
 }
 
+// The web app and the provider adapters can load separate copies of the SDKs.
+// Match their API errors by shape. A status alone can also come from storage.
+function curriculumProviderMessage(error: unknown): string | undefined {
+  if (
+    !(error instanceof Error) ||
+    isAccessError(error) ||
+    error.name === 'AbortError' ||
+    !('status' in error) ||
+    !('requestID' in error) ||
+    !('headers' in error) ||
+    !('error' in error)
+  ) {
+    return;
+  }
+  const { status } = error;
+  if (status === undefined) {
+    return 'Sotto couldn’t reach the AI provider. Check the server URL and try again.';
+  }
+  if (typeof status !== 'number' || !(error.headers instanceof Headers)) return;
+  if (status === 429) {
+    return 'The AI provider is limiting requests. Wait a few minutes before trying again.';
+  }
+  if (status === 408 || (status >= 500 && status < 600)) {
+    return 'The AI provider is temporarily unavailable. Try again in a few minutes or choose another model.';
+  }
+  if (status === 401 || status === 403) {
+    return 'The AI provider denied access. Check your API key and whether it can use the selected model.';
+  }
+  if (status === 400 || status === 404 || status === 422) {
+    return 'The AI provider rejected the request. Check the model name and server URL.';
+  }
+}
+
 async function save(request: NextRequest) {
   const authed = await authenticateRequest(request);
   if (!authed) throw new AccessError('unauthorized');
@@ -219,13 +252,20 @@ async function save(request: NextRequest) {
   });
 
   // Shared curriculum generation can call AI. It must never run inside a retried transaction.
-  const curriculum = await getOrCreateCurriculum(
-    authed.userId,
-    { userId: authed.userId, authorize, signal: request.signal },
-    course.native,
-    course.target,
-    learningAiSetupSelection(preferred, infra)
-  );
+  let curriculum: Awaited<ReturnType<typeof getOrCreateCurriculum>>;
+  try {
+    curriculum = await getOrCreateCurriculum(
+      authed.userId,
+      { userId: authed.userId, authorize, signal: request.signal },
+      course.native,
+      course.target,
+      learningAiSetupSelection(preferred, infra)
+    );
+  } catch (error) {
+    const message = request.signal.aborted ? undefined : curriculumProviderMessage(error);
+    if (!message) throw error;
+    return errorResponse(message, 503);
+  }
   const courseId = await sottoTransaction(prismaUnfiltered, async (database) => {
     const current = await authorize(database);
     if ((await revisions(database)) !== expected)

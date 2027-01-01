@@ -207,6 +207,90 @@ suite('Atomic onboarding with shared authority', () => {
     ).toBeNull();
     expect(await instance.database.courseNote.count()).toBe(0);
   });
+
+  async function firstCourseRequest() {
+    const ai = {
+      aiProvider: 'local',
+      aiBaseUrl: 'https://tutor.example/v1',
+      aiModel: 'test-model',
+    };
+    await instance.configureInfrastructure(ai);
+    await instance.seedAiCredential(identity.ownerId, 'local', 'setup-local-secret');
+    return request(
+      {
+        ...base,
+        course: { native: 'en', target: 'fr', level: 'A1' },
+        preferred: { ...base.preferred, language: 'fr' },
+        infra: ai,
+      },
+      identity.ownerToken
+    );
+  }
+
+  it.each([
+    [
+      503,
+      'The AI provider is temporarily unavailable. Try again in a few minutes or choose another model.',
+    ],
+    [
+      502,
+      'The AI provider is temporarily unavailable. Try again in a few minutes or choose another model.',
+    ],
+    [429, 'The AI provider is limiting requests. Wait a few minutes before trying again.'],
+    [
+      401,
+      'The AI provider denied access. Check your API key and whether it can use the selected model.',
+    ],
+    [404, 'The AI provider rejected the request. Check the model name and server URL.'],
+    [null, 'Sotto couldn’t reach the AI provider. Check the server URL and try again.'],
+  ] as const)(
+    'explains a curriculum provider failure (%s) without saving setup',
+    async (status, message) => {
+      const pending = await firstCourseRequest();
+      const configuration = await getSiteConfig();
+      vi.stubGlobal('fetch', async () => {
+        if (status === null) throw new TypeError('Private network details');
+        return Response.json({ error: { message: 'Private provider details' } }, { status });
+      });
+
+      const response = await POST(pending);
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(await response.json()).toEqual({ error: message, requestId: expect.any(String) });
+      await noLearnerChanges();
+      expect(await getSiteConfig()).toEqual(configuration);
+    }
+  );
+
+  it('keeps a cancelled curriculum request separate from a provider outage', async () => {
+    const controller = new AbortController();
+    const pending = new NextRequest(await firstCourseRequest(), { signal: controller.signal });
+    vi.stubGlobal('fetch', async () => {
+      controller.abort();
+      throw controller.signal.reason;
+    });
+
+    const response = await POST(pending);
+
+    expect(response.status).toBe(499);
+    expect(await response.text()).toBe('');
+    await noLearnerChanges();
+  });
+
+  it('keeps database outages during curriculum lookup separate from model failures', async () => {
+    duringCurriculumRead(async () => {
+      throw Object.assign(new Error('Database unavailable'), { status: 503 });
+    });
+    const response = await POST(await request(base, identity.ownerToken));
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toBe(
+      'Access is unavailable. Check the instance configuration and access setup.'
+    );
+    await noLearnerChanges();
+  });
+
   it('finishes setup with a custom URL ending in a slash and a separate Gemini speech key', async () => {
     const endpoint = 'https://tutor.example/v1beta/openai';
     const ai = { aiProvider: 'local', aiBaseUrl: endpoint + '/', aiModel: 'test-model' };
