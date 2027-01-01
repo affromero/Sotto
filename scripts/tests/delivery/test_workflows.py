@@ -903,7 +903,7 @@ class ReleaseAdmissionTests(unittest.TestCase):
                     self.assertEqual(content.count('github.sha'), 2)
                     self.assertIn(
                         "github.event_name == 'workflow_dispatch' && inputs.review_arm64 "
-                        "&& 'e7a0582034c0125a203ae737eddfadd34a23ac26' || "
+                        "&& '888a4c1527d3ec29a8916ab403665e62a9f642e0' || "
                         "github.event.workflow_run.head_sha || github.sha", content)
                 lines = content.splitlines()
                 checkouts = [index for index, line in enumerate(lines)
