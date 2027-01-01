@@ -1,5 +1,5 @@
-Study from your saved course notes and uploaded materials. Start a refresher class without advancing the curriculum, practice a skill, or review vocabulary from your notes.
+Swipe through words, practice spelling, or listen and type the meaning. Review missed words and see how many you remember a day or more later.
 
-Language help now groups explanations by topic so you can find what you need and return to your lesson.
+Study from course notes and uploads. Start a refresher class without advancing your course. Language help now groups explanations by topic.
 
-Requires a Sotto 0.4.0 or newer server.
+Update your Sotto server to the December 31 vocabulary update or later.

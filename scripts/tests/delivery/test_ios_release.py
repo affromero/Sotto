@@ -79,7 +79,7 @@ class SignedAppTests(unittest.TestCase):
         }
         self.info = {
             'CFBundleIdentifier': 'fm.sotto.app', 'CFBundleShortVersionString': '1.3.0',
-            'CFBundleVersion': '31', 'UIDeviceFamily': [1, 2],
+            'CFBundleVersion': '32', 'UIDeviceFamily': [1, 2],
             'ITSAppUsesNonExemptEncryption': False,
             'DTSDKName': 'iphoneos27.1',
         }
@@ -98,13 +98,13 @@ class SignedAppTests(unittest.TestCase):
                         info['DTSDKName'] = sdk
                     plist.write_bytes(plistlib.dumps(info))
                     with self.assertRaisesRegex(SystemExit, 'iOS 27'):
-                        release.check_app(app, '1.3.0', '31')
+                        release.check_app(app, '1.3.0', '32')
             for sdk in ('iphoneos27.0', 'iphoneos28.2'):
                 with self.subTest(sdk=sdk):
                     plist.write_bytes(
                         plistlib.dumps({**self.info, 'DTSDKName': sdk})
                     )
-                    release.check_app(app, '1.3.0', '31')
+                    release.check_app(app, '1.3.0', '32')
 
     def test_debug_wrong_team_or_missing_applinks_cannot_ship(self) -> None:
         for name, value in (
@@ -120,11 +120,11 @@ class SignedAppTests(unittest.TestCase):
     def test_build_renumbering_or_missing_ipad_support_blocks_distribution(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory)
-            for change in ({'CFBundleVersion': '32'}, {'UIDeviceFamily': [1]},
+            for change in ({'CFBundleVersion': '31'}, {'UIDeviceFamily': [1]},
                            {'CFBundleShortVersionString': '1.2.0'}):
                 (app / 'Info.plist').write_bytes(plistlib.dumps({**self.info, **change}))
                 with self.subTest(change=change), self.assertRaises(SystemExit):
-                    release.check_app(app, '1.3.0', '31')
+                    release.check_app(app, '1.3.0', '32')
 
     def test_manual_request_without_identity_cannot_use_cloud_signing(
         self,
@@ -141,7 +141,7 @@ class SignedAppTests(unittest.TestCase):
                     clear=True,
                     IOS_SIGNING='manual',
                     RELEASE_VERSION='1.3.0',
-                    RELEASE_BUILD='31',
+                    RELEASE_BUILD='32',
                     ASC_API_KEY_ID='A' * 10,
                     ASC_ISSUER_ID='a' * 36,
                     ASC_API_KEY_P8='dGVzdA==',
@@ -350,7 +350,7 @@ class SignedAppTests(unittest.TestCase):
                 HOME=str(work),
                 IOS_SIGNING=mode,
                 RELEASE_VERSION='1.3.0',
-                RELEASE_BUILD='31',
+                RELEASE_BUILD='32',
                 ASC_API_KEY_ID='A' * 10,
                 ASC_ISSUER_ID='a' * 36,
                 ASC_API_KEY_P8='dGVzdA==',
