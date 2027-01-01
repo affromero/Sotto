@@ -22,6 +22,9 @@ updates:
   # apps/web, packages/*, and services/*).
   - package-ecosystem: npm
     directory: /
+    # The desktop job updates its own manifest and lockfile together.
+    exclude-paths:
+      - 'apps/desktop/**'
     schedule:
       interval: weekly
     # Supply-chain guard: never open a PR for a release younger than 7 days,
@@ -30,6 +33,16 @@ updates:
       default-days: 7
     open-pull-requests-limit: 10
     ignore:
+      # Migrate the CLI, client and PostgreSQL adapter together.
+      - dependency-name: prisma
+        update-types:
+          - version-update:semver-major
+      - dependency-name: '@prisma/client'
+        update-types:
+          - version-update:semver-major
+      - dependency-name: '@prisma/adapter-pg'
+        update-types:
+          - version-update:semver-major
       # TypeScript majors cannot land while typescript-eslint pins
       # `typescript >=4.8.4 <6.1.0` as a peer. npm satisfies that peer by
       # hoisting TS 5.x to the root, so apps/web resolves 5.x while its own
