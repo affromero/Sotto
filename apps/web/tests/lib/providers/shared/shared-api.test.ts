@@ -42,6 +42,48 @@ afterEach(() => {
 });
 
 describe('shared API execution', () => {
+  it.each([
+    ['claude-sonnet-4-20250514', 0.2],
+    ['claude-haiku-4-5-20251001', 0.2],
+    ['claude-sonnet-4-6', 0.2],
+    ['claude-opus-4-7', undefined],
+    ['claude-haiku-5-5', undefined],
+    ['claude-mythos-preview', undefined],
+  ] as const)('sends only supported Messages sampling options for %s', async (model, expected) => {
+    const bodies: Record<string, unknown>[] = [];
+    const response = await generateSharedApi(
+      {
+        descriptor: { ...selection.descriptor, id: 'anthropic', transport: 'api' },
+        transport: 'anthropic',
+        credentials: { apiKey: 'selected-key' },
+        model,
+      },
+      'Extract learning targets.',
+      [{ role: 'user', content: 'Example' }],
+      {
+        maxTokens: 1400,
+        temperature: 0.2,
+        fetch: async (input, init) => {
+          expect(String(input)).toBe('https://api.anthropic.com/v1/messages');
+          bodies.push(JSON.parse(String(init?.body)));
+          return Response.json({
+            id: 'answer',
+            type: 'message',
+            role: 'assistant',
+            model,
+            content: [{ type: 'text', text: 'Result' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 4, output_tokens: 1 },
+          });
+        },
+      }
+    );
+    expect(response).toMatchObject({ model, content: 'Result' });
+    expect(bodies).toEqual([expect.objectContaining({ model, max_tokens: 1400 })]);
+    if (expected === undefined) expect(bodies[0]).not.toHaveProperty('temperature');
+    else expect(bodies[0]).toHaveProperty('temperature', expected);
+  });
+
   it('sends Muse structured requests to Meta using only the selected credential', async () => {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe('https://api.meta.ai/v1/chat/completions');

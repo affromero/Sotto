@@ -37,6 +37,17 @@ export interface SharedApiOptions {
   onFinish?: (finish: Extract<GenerationEvent, { type: 'finish' }>) => void;
 }
 
+function supportsTemperature({ transport, model }: SharedApiSelection): boolean {
+  if (transport !== 'anthropic') return true;
+
+  // The pinned Messages API accepts sampling controls only before Claude 4.7.
+  // A release date is not a minor version. Unversioned models use their own defaults.
+  const version = model.replace(/-\d{8}$/, '').match(/-(\d+)(?:[.-](\d+))?(?:-|$)/);
+  if (!version) return false;
+  const [, major, minor = '0'] = version;
+  return Number(major) < 4 || (major === '4' && Number(minor) < 7);
+}
+
 /** One attempt against one captured selection. Callers own product policy and retries. */
 function sharedApiEvents(
   selection: SharedApiSelection,
@@ -90,7 +101,7 @@ function sharedApiEvents(
       })),
     ],
     maxOutputTokens: options.maxTokens,
-    temperature: options.temperature,
+    temperature: supportsTemperature(selection) ? options.temperature : undefined,
     schema: options.jsonSchema?.schema,
     schemaName: options.jsonSchema?.name,
     tools: options.tools,
