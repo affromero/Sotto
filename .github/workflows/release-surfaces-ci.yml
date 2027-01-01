@@ -1,13 +1,175 @@
 name: Release surfaces
 
+# Select each native surface separately. Manual runs validate all surfaces.
 on:
   workflow_dispatch:
+  pull_request:
+    # Duplicated rather than shared via a YAML anchor: GitHub Actions does not
+    # expand anchors, so both lists have to be spelled out.
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/ios/**'
+      - '.github/workflows/ios-release.yml'
+      - 'scripts/ci/ios_release.py'
+      - 'apps/android/**'
+      - 'e2e/android/**'
+      - 'e2e/native/**'
+      - 'e2e/run.mjs'
+      - 'e2e/provider.mjs'
+      - 'packages/shared/fixtures/play/**'
+      - 'packages/shared/src/play/**'
+      - 'packages/shared/src/contracts/play.ts'
+      - 'scripts/play/**'
+      - 'apps/web/src/lib/play/**'
+      - '.github/workflows/release-surfaces-ci.yml'
+      - '.github/workflows/desktop-release.yml'
+      - 'scripts/ci/test-desktop-appimage.sh'
+      - 'scripts/ci/native-scope.mjs'
+      - 'scripts/ci/android-results.py'
+      - 'apps/web/public/brand/sotto-mark.svg'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/ios/**'
+      - '.github/workflows/ios-release.yml'
+      - 'scripts/ci/ios_release.py'
+      - 'apps/android/**'
+      - 'e2e/android/**'
+      - 'e2e/native/**'
+      - 'e2e/run.mjs'
+      - 'e2e/provider.mjs'
+      - 'packages/shared/fixtures/play/**'
+      - 'packages/shared/src/play/**'
+      - 'packages/shared/src/contracts/play.ts'
+      - 'scripts/play/**'
+      - 'apps/web/src/lib/play/**'
+      - '.github/workflows/release-surfaces-ci.yml'
+      - '.github/workflows/desktop-release.yml'
+      - 'scripts/ci/test-desktop-appimage.sh'
+      - 'scripts/ci/native-scope.mjs'
+      - 'scripts/ci/android-results.py'
+      - 'apps/web/public/brand/sotto-mark.svg'
+
+concurrency:
+  group: release-surfaces-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+      ios: ${{ steps.scope.outputs.ios }}
+      android: ${{ steps.scope.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
+      - name: Select changed native surfaces
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            node scripts/ci/native-scope.mjs --all >> "$GITHUB_OUTPUT"
+          else
+            node scripts/ci/native-scope.mjs --event "$EVENT" --base "$BASE" --head "$HEAD" >> "$GITHUB_OUTPUT"
+          fi
+
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - run: npm ci
+        working-directory: apps/desktop
+      # Icons are gitignored (generated from the orb SVG); tauri::generate_context!
+      # fails without them.
+      - run: npm run icon
+        working-directory: apps/desktop
+      - run: npm test
+        working-directory: apps/desktop
+      - run: cargo test --locked
+        working-directory: apps/desktop/src-tauri
+
+  desktop-linux:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools xvfb dbus-x11 xdotool
+      - name: Build and test Linux package
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run icon
+          npm test
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --release --manifest-path src-tauri/Cargo.toml --test glib_variant
+          npm run build -- --bundles appimage
+      - name: Launch AppImage
+        run: |
+          for image in apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage; do
+            bash scripts/ci/test-desktop-appimage.sh "$image"
+          done
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '16111833'
+      - name: Install Android compile SDK
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Validate Android and build unsigned distributions
+        run: ./apps/android/gradlew -p apps/android --no-daemon lint testDebugUnitTest assembleDebug assembleDebugAndroidTest assembleRelease bundleRelease
+      - name: Preserve Android artifacts and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-build-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            apps/android/app/build/outputs/apk/
+            apps/android/app/build/outputs/bundle/
+            apps/android/app/build/reports/
+            apps/android/app/build/test-results/
+          retention-days: 7
+          if-no-files-found: warn
+
   android-device:
+    needs: [changes, android]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -22,9 +184,6 @@ jobs:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
@@ -58,51 +217,12 @@ jobs:
           PY
         env:
           SOTTO_ANDROID_DEVICE_PROFILE: ${{ matrix.profile }}
-      - name: Install Android compile SDK
-        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
-      - name: Assemble the two debug builds
-        run: |
-          set -euo pipefail
-          files=(apps/android/gradle/libs.versions.toml apps/android/app/src/main/assets/legal/{dependencies.json,notices.txt})
-          for phase in before after; do
-            case "$phase" in
-              before) commit=b0fd5060b7e5c7fdecfaa4d75cfa0d9d41f861ba ;;
-              after) commit=f781e59eaf39a2d41534e48ec9099cc3153909f8 ;;
-            esac
-            target="$RUNNER_TEMP/apk/$phase"
-            mkdir -p "$target"
-            git restore --source="$commit" -- "${files[@]}"
-            git diff --exit-code "$commit" -- apps/android/app/src/main apps/android/gradle
-            ./apps/android/gradlew -p apps/android --console=plain --max-workers=2 assembleDebug assembleDebugAndroidTest
-            cp apps/android/app/build/outputs/apk/debug/app-debug.apk "$target/app.apk"
-            cp apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$target/test.apk"
-          done
-          ./apps/android/gradlew -p apps/android --stop
-          cat > "$RUNNER_TEMP/capture.sh" <<'CAPTURE'
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/license-screens"
-          for phase in before after; do
-            case "$phase" in
-              before) version=3.5.4 ;;
-              after) version=3.6.0 ;;
-            esac
-            target="$RUNNER_TEMP/apk/$phase"
-            adb install -r -t "$target/app.apk"
-            adb install -r -t "$target/test.apk"
-            adb shell am instrument -w -e class fm.sotto.app.NoticeComparisonTest -e readerVersion "$version" \
-              fm.sotto.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$target/check"
-            grep -F 'OK (1 test)' "$target/check"
-            dest="$RUNNER_TEMP/license-screens/$phase.png"
-            adb exec-out run-as fm.sotto.app cat files/notice.png > "$dest"
-            file "$dest" | grep -F 'PNG image data'
-            adb uninstall fm.sotto.app.test
-            adb uninstall fm.sotto.app
-          done
-          CAPTURE
       - name: Enable emulator acceleration
         run: sudo chmod a+rw /dev/kvm
-      - name: Compare Android notices on the same device
+      - name: Run native Android behavior and process recovery
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          SOTTO_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/android-process
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
@@ -111,11 +231,80 @@ jobs:
           emulator-port: 5554
           disk-size: 6G
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back emulated -wipe-data
-          script: bash "$RUNNER_TEMP/capture.sh"
-      - name: Upload the two screenshots
+          script: |
+            ./apps/android/gradlew -p apps/android --no-daemon connectedDebugAndroidTest
+            python3 scripts/ci/android-results.py apps/android/app/build/outputs/androidTest-results/connected
+            node e2e/android/process.mjs "$ANDROID_SERIAL"
+      - name: Preserve native Android diagnostics
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-device-${{ matrix.api }}-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/license-screens/*.png
-          retention-days: 1
-          if-no-files-found: error
+          path: |
+            apps/android/app/build/outputs/androidTest-results/
+            apps/android/app/build/reports/androidTests/
+            ${{ runner.temp }}/android-process/
+          retention-days: 7
+          if-no-files-found: warn
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - name: Check the unsigned iOS Release archive
+        run: python3 scripts/ci/ios_release.py archive
+      - name: Select available iPhone and iPad simulators
+        run: |
+          xcrun simctl list runtimes
+          python3 - <<'PY'
+          import json, os, subprocess
+          inventory = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '--json']))
+          runtimes = sorted(
+              (runtime for runtime in inventory['runtimes']
+               if runtime['isAvailable'] and runtime['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')),
+              key=lambda runtime: tuple(map(int, runtime['version'].split('.'))), reverse=True)
+          for runtime in runtimes:
+              devices = {device['name']: device['udid']
+                         for device in inventory['devices'].get(runtime['identifier'], [])
+                         if device['isAvailable']}
+              if 'iPhone 17' not in devices or 'iPad Pro 13-inch (M5)' not in devices:
+                  continue
+              with open(os.environ['GITHUB_ENV'], 'a') as output:
+                  output.write(f"SOTTO_IPHONE_SIMULATOR={devices['iPhone 17']}\n")
+                  output.write(f"SOTTO_IPAD_SIMULATOR={devices['iPad Pro 13-inch (M5)']}\n")
+              print(f"Testing iPhone 17 and iPad Pro 13-inch (M5) on {runtime['name']}")
+              break
+          else:
+              raise SystemExit('No available iOS runtime contains both required simulator devices')
+          PY
+      # Xcode can leave the first simulator running even with serial destinations.
+      # Finish booting each device before XCTest starts its app launch timer.
+      - name: Run app tests on iPhone and iPad
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/sotto-ios-results"
+          mkdir "$results"
+          suite_status=0
+          test_device() {
+            local name="$1" device="$2"
+            xcrun simctl bootstatus "$device" -b
+            xcodebuild test -project apps/ios/Sotto.xcodeproj -scheme Sotto \
+              -destination "platform=iOS Simulator,id=$device" \
+              -parallel-testing-enabled NO \
+              -resultBundlePath "$results/$name.xcresult" \
+              CODE_SIGN_IDENTITY=- || suite_status=$?
+            xcrun simctl shutdown "$device"
+          }
+          test_device iPhone "$SOTTO_IPHONE_SIMULATOR"
+          test_device iPad "$SOTTO_IPAD_SIMULATOR"
+          exit "$suite_status"
+      - name: Preserve failed iOS test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-test-results-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sotto-ios-results/
+          retention-days: 7
+          if-no-files-found: warn
