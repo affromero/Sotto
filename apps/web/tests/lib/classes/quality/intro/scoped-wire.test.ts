@@ -685,6 +685,45 @@ describe('strict scoped A1 intro wire', () => {
     for (const context of reviewContexts()) expect(context).toEqual(compiled);
   });
 
+  it.each(['A1', 'B1'])(
+    'asks for a short, fully reviewed %s intro after invalid JSON',
+    async (level) => {
+      const { target, note } = wire.examples[0]!;
+      const examples = level === 'A1' ? compactWire.examples : [{ target, note }];
+      respond(wire, { ...compactWire, examples });
+      boundary.generate.mockResolvedValueOnce({ content: '{"purpose":', model: 'captured-model' });
+
+      const result = await generateClassIntro({ ...params, level });
+      const [system, messages] = boundary.generate.mock.calls[1]!;
+      expect(system).toContain('one complete example, one focus observation and one tip');
+      expect(messages[0].content).toContain(JSON.stringify([{ reason: 'invalid_json' }]));
+      expect(messages[0].content).not.toContain('one or two short examples');
+      expect(messages[0].content).not.toContain('prose_word_limit');
+      expect(result.examples).toHaveLength(1);
+      expect(result.examples[0]?.meaning).toBe(level === 'A1' ? 'I cooked.' : target);
+      expect(reviewContexts().length).toBeGreaterThan(0);
+      for (const context of reviewContexts()) expect(context).toEqual(result);
+    }
+  );
+
+  it.each([180, 182])(
+    'applies the rendered limit to a %i-word repair after invalid JSON',
+    async (count) => {
+      const purpose =
+        wire.purpose + ' ' + Array.from({ length: count - 48 }, () => 'größer').join(' ');
+      respond(wire, { ...wire, purpose });
+      boundary.generate.mockResolvedValueOnce({ content: '{', model: 'captured-model' });
+
+      if (count === 180) {
+        await expect(generateClassIntro(params)).resolves.toEqual({ ...compiled, purpose });
+        expect(reviewContexts().length).toBeGreaterThan(0);
+      } else {
+        await expect(generateClassIntro(params)).rejects.toThrow('educational quality');
+        expect(schemas()).toEqual(['class_intro_generation', 'class_intro_repair']);
+      }
+    }
+  );
+
   it.each([180, 181])(
     'measures all compiler-added quotes and paired notes at the %i-word boundary',
     async (count) => {
