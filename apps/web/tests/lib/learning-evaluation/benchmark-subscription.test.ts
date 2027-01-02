@@ -196,6 +196,11 @@ describe('local subscription policy', () => {
     const runner = await subscription('agy:' + model, signal, () => client);
     limits.windows = [rolling, weekly, other];
     await runner.admit(signal);
+    other.usedPercent = 100;
+    limits.limitReached = true;
+    await runner.admit(signal);
+    limits.limitReached = false;
+    other.usedPercent = 91;
     for (const window of [rolling, weekly]) {
       window.usedPercent = 70;
       await expect(runner.admit(signal)).rejects.toThrow(/reserve/);
@@ -206,6 +211,8 @@ describe('local subscription policy', () => {
       [rolling],
       [weekly],
       [rolling, rolling],
+      [rolling, weekly, { ...rolling }],
+      [weekly, { ...rolling, unbounded: true }],
       [rolling, { ...weekly, subscriptionModel: group + ' Preview' }],
       [rolling, { ...weekly, resetAt: new Date(0).toISOString() }],
       [rolling, weekly, { ...other, subscriptionModel: 'New limits' }],

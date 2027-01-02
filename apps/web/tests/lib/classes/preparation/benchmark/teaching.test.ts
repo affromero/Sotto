@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@/generated/prisma/client';
 import { normalizeAgentModelId, parseAgentModelId } from '@/lib/agent-models/id';
-import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
-import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
 import { generateClassTeaching } from '@/lib/classes/lesson/teaching';
-import { withSubscriptionReserve } from '@/lib/classes/preparation/subscription-reserve';
+import {
+  readSubscriptionUsage,
+  withSubscriptionReserve,
+} from '@/lib/classes/preparation/subscription-reserve';
 import { withClassPreparationUsage } from '@/lib/classes/preparation/usage';
 import { generationAttemptFailures } from '@/lib/classes/quality/generation-structure';
 import { loadCurriculum } from '../../../../../prisma/curricula/schema';
@@ -63,7 +64,9 @@ for (const entry of dataset.cases) {
     async () => {
       const selection = parseAgentModelId(model);
       if (!selection?.model || !model || normalizeAgentModelId(selection.provider, model) !== model)
-        throw new Error('Choose an explicit local Codex or Claude model with its provider prefix.');
+        throw new Error(
+          'Choose an explicit Codex, Claude Code or Antigravity model with its provider prefix.'
+        );
       const { provider } = selection;
       const reserve = process.env.SOTTO_TEACHING_BENCHMARK_RESERVE ?? '30';
       if (!/^(?:0|[1-9][0-9]?)$/.test(reserve))
@@ -86,9 +89,8 @@ for (const entry of dataset.cases) {
           data: { preferredAiProvider: provider, preferredAiModel: model },
         });
         const id = randomUUID();
-        const lookup = provider === 'codex' ? getCodexUsageProvider : getClaudeUsageProvider;
         const meter = async () => {
-          const result = await lookup(execution, { fresh: true });
+          const result = await readSubscriptionUsage(provider, execution);
           return result.windows.map(({ label, usedPercent }) => ({ label, usedPercent }));
         };
         const before = await meter();

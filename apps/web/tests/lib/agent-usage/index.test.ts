@@ -6,6 +6,7 @@ import { defaultAutoModelConfig, getAutoModelConfig } from '@/lib/auto-model-con
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
 import { getAgyUsageProvider } from '@/lib/agent-usage/providers/agy';
+import { readSubscriptionUsage } from '@/lib/classes/preparation/subscription-reserve';
 import { getElevenLabsUsageProvider } from '@/lib/agent-usage/providers/elevenlabs';
 import { getCartesiaUsageProvider } from '@/lib/agent-usage/providers/cartesia';
 import { buildProvider } from '@/lib/agent-usage/utils';
@@ -85,6 +86,14 @@ describe('configured provider usage', () => {
   });
 
   afterEach(() => vi.resetAllMocks());
+
+  it.each(['agy', 'codex', 'claude-code'] as const)(
+    'measures the selected %s subscription for lesson reports',
+    async (provider) => {
+      const result = await readSubscriptionUsage(provider, execution);
+      expect(result.id).toBe(provider);
+    }
+  );
 
   it.each([
     { disabled: ['claude-code'], expected: ['codex', 'agy', 'elevenlabs', 'cartesia'] },

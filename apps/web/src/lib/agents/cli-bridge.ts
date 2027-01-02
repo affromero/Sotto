@@ -15,7 +15,6 @@ import { deriveOwnedCredentialKey } from '@/lib/credentials/byok-crypto';
 import type { ImageContentPart } from '@/lib/providers/ai';
 import type { AgentUsageProvider, AgentUsageWindow } from '@/lib/agent-usage/types';
 import {
-  buildProvider,
   capitalizePlan,
   friendlyReset,
   resetInFromTimestamp,
@@ -127,6 +126,7 @@ export function mapBridgeUsageToAgentProvider(
         resetIn,
         resetAt: entry.resetAt,
         limitWindowSeconds: entry.limitWindowSeconds,
+        unbounded: entry.unbounded,
       }),
       subscriptionScope: entry.subscriptionScope,
       ...(entry.subscriptionModel ? { subscriptionModel: entry.subscriptionModel } : {}),
@@ -147,8 +147,9 @@ export function mapBridgeUsageToAgentProvider(
         ? `${meta.label} is not authenticated on the host bridge.`
         : `${meta.label} usage is unavailable right now.`);
 
-  return buildProvider({
+  return {
     id: response.provider,
+    refreshedAt: response.refreshedAt,
     category: 'agent',
     label: meta.label,
     shortLabel: meta.shortLabel,
@@ -158,6 +159,11 @@ export function mapBridgeUsageToAgentProvider(
     windows,
     credits: null,
     limitReached: response.limitReached,
-    ...(response.subscriptionIncomplete ? { subscriptionIncomplete: true } : {}),
-  });
+    ...(response.subscriptionIncomplete ||
+    response.windows.some(
+      ({ usedPercent }) => !Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100
+    )
+      ? { subscriptionIncomplete: true }
+      : {}),
+  };
 }

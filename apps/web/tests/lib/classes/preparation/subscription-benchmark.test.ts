@@ -9,9 +9,10 @@ import { knownTokenSum, reportedUsageFromGenerationError } from 'thesidedoor-cor
 import { expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@/generated/prisma/client';
 import { readPreparationActivity, requestClassPreparation } from '@/lib/classes/preparation';
-import { subscriptionReserveStop } from '@/lib/classes/preparation/subscription-reserve';
-import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
-import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
+import {
+  readSubscriptionUsage,
+  subscriptionReserveStop,
+} from '@/lib/classes/preparation/subscription-reserve';
 import { normalizeAgentModelId, parseAgentModelId } from '@/lib/agent-models/id';
 import { classPreparationStore } from '@/lib/classes/preparation/runtime';
 import { readLearningFailure } from '@/lib/classes/quality/teaching-failure-store';
@@ -99,7 +100,9 @@ it.runIf(Boolean(benchmarkModel))(
       !selection?.model ||
       normalizeAgentModelId(selection.provider, benchmarkModel) !== benchmarkModel
     )
-      throw new Error('Choose an explicit Codex or Claude Code model.');
+      throw new Error(
+        'Choose an explicit Codex, Claude Code or Antigravity model with its provider prefix.'
+      );
     const { provider } = selection;
     const level = process.env.SOTTO_SUBSCRIPTION_BENCHMARK_LEVEL ?? 'A1';
     if (level !== 'A1' && level !== 'A2') throw new Error('Choose A1 or A2 for this benchmark.');
@@ -138,9 +141,8 @@ it.runIf(Boolean(benchmarkModel))(
           curriculumId,
         },
       });
-      const lookup = provider === 'codex' ? getCodexUsageProvider : getClaudeUsageProvider;
       const meter = async () => {
-        const status = await lookup(execution, { fresh: true });
+        const status = await readSubscriptionUsage(provider, execution);
         return status.windows.map(({ label, usedPercent }) => ({ label, usedPercent }));
       };
       const run = async (operationId: string) => {
@@ -177,7 +179,7 @@ it.runIf(Boolean(benchmarkModel))(
           check += 1
         ) {
           await setTimeout(5_000);
-          const status = await lookup(execution, { fresh: true });
+          const status = await readSubscriptionUsage(provider, execution);
           const stop = subscriptionReserveStop(status, benchmarkModel, reservePercent);
           if (stop?.reason === 'reserve') break;
           if (stop) continue;
