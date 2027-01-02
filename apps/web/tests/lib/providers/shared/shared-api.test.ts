@@ -10,8 +10,25 @@ vi.mock('@/lib/site-config', () => ({
     return serverConfiguration.values;
   },
 }));
+import {
+  currentListeningStep,
+  withClassPreparationStage,
+  withClassPreparationUsage,
+} from '@/lib/classes/preparation/usage';
+import { loadAndRender } from '@/lib/prompt-loader';
+import { structuredOutputInstructions } from '@/lib/providers/ai-registry';
+import {
+  buildTeachingAdjudicatorJsonSchema,
+  buildTeachingCriticJsonSchema,
+} from '@/lib/classes/quality/teaching-source/protocol';
+import { parseTeachingCriticResponse } from '@/lib/classes/quality/teaching-review-protocol';
+import {
+  listeningExtractionFixture,
+  listeningNarrativeExtractionFixture,
+  listeningTurnsFixture,
+} from '../../classes/listening/witness-fixture';
 import { freshIntroProtocol } from '@/lib/classes/intro/protocol';
-import { providerOutputSchema } from '@/lib/providers/shared/output-schema';
+import { providerOutputFormat, providerOutputSchema } from '@/lib/providers/shared/output-schema';
 import { invalidateServerInfra } from '@/lib/server-config';
 import {
   generateSharedApi,
@@ -168,6 +185,148 @@ describe('shared API execution', () => {
     expect(protocol.schema.shape.about.safeParse({ exampleIndex: -1 }).success).toBe(false);
     const step = { text: 'Use this greeting.', exampleIndex: 0 };
     expect(protocol.schema.shape.focus.safeParse(Array(7).fill(step)).success).toBe(false);
+  });
+
+  it.each([2, 27])(
+    'keeps all %i listening turns in the prompt without a second Gemini grammar',
+    async (count) => {
+      const passageText = Array.from({ length: count }, (_, index) =>
+        index % 2 ? 'EXPERT: Wir waren im Park. Es war kalt.' : 'HOST: Gestern habe ich gekocht.'
+      ).join('\n');
+      const turns = listeningTurnsFixture(passageText);
+      const fields = [{ passageText }];
+      const review = {
+        items: [
+          {
+            index: 0,
+            findings: [],
+            passageWitness: listeningExtractionFixture(turns),
+            narrativeWitness: listeningNarrativeExtractionFixture(turns),
+          },
+        ],
+      };
+      const parse = (value: unknown) =>
+        parseTeachingCriticResponse(JSON.stringify(value), fields, false, turns, [0], 'de');
+      const critic = parse(review);
+      const reviewSchemas = [
+        buildTeachingCriticJsonSchema(fields, false, false, turns, [0], 'de'),
+        buildTeachingAdjudicatorJsonSchema(fields, critic, false, 0, false, turns, [0], 'de'),
+      ];
+      const baseUrl = 'https://generativelanguage.googleapis.com/v1beta/openai';
+      for (const jsonSchema of reviewSchemas) {
+        const prompt =
+          jsonSchema.name === 'class_teaching_critic'
+            ? 'class/review-listening-passage.md'
+            : 'class/review-listening-teaching-content.md';
+        const contract = JSON.stringify(jsonSchema.schema);
+        expect(contract).toContain('"narrativeWitness"');
+        const google = {
+          ...selection,
+          transport: 'compatible' as const,
+          baseUrl,
+          requiresKey: true,
+        };
+        expect(providerOutputFormat(google, 'Review the passage.', jsonSchema)).toMatchObject({
+          schema: expect.any(Object),
+          schemaName: jsonSchema.name,
+        });
+        const quiz = { ...jsonSchema, name: 'class_listening_quiz' };
+        expect(providerOutputFormat(google, contract, quiz)).toMatchObject({
+          schemaName: 'class_listening_quiz',
+          schema: expect.any(Object),
+        });
+        if (prompt === 'class/review-listening-teaching-content.md')
+          expect(contract).toContain('"properties":{}');
+        for (const [id, url, inline] of [
+          ['google', baseUrl, true],
+          ['local', baseUrl + '/', true],
+          ['local', baseUrl + '/proxy', false],
+          ['google', 'https://models.example/v1beta/openai', false],
+        ] as const) {
+          const system = loadAndRender(prompt, {
+            OUTPUT_SCHEMA_INSTRUCTIONS: structuredOutputInstructions(id, jsonSchema.schema),
+          });
+          expect(system).toContain(contract);
+          const sent: { messages: unknown[]; response_format: { type: string } }[] = [];
+          await generateSharedApi(
+            { ...selection, descriptor: { ...selection.descriptor, id }, baseUrl: url },
+            system,
+            [{ role: 'user', content: 'Review this synthetic transcript.' }],
+            {
+              jsonSchema,
+              maxTokens: 8192,
+              fetch: async (_url, init) => {
+                sent.push(JSON.parse(String(init?.body)));
+                return Response.json({
+                  choices: [
+                    { message: { role: 'assistant', content: '{}' }, finish_reason: 'stop' },
+                  ],
+                  usage: { prompt_tokens: 8, completion_tokens: 1 },
+                });
+              },
+            }
+          );
+          expect(sent).toHaveLength(1);
+          const sentBody = sent[0]!;
+          expect(sentBody.messages[0]).toEqual({ role: 'system', content: system });
+          if (inline) expect(sentBody.response_format).toEqual({ type: 'json_object' });
+          else
+            expect(sentBody.response_format).toMatchObject({
+              type: 'json_schema',
+              json_schema: { schema: jsonSchema.schema },
+            });
+        }
+        expect(JSON.stringify(jsonSchema.schema)).toBe(contract);
+      }
+      const missing = structuredClone(review);
+      Reflect.deleteProperty(missing.items[0]!.narrativeWitness.turns, '1');
+      expect(() => parse(missing)).toThrow();
+      expect(() => parse({})).toThrow();
+    }
+  );
+
+  it('isolates listening step labels across concurrent requests and never echoes custom names', async () => {
+    const calls = [
+      [undefined, 'script'],
+      ['learning_script_turn_repair', 'script_repair'],
+      ['class_listening_quiz', 'quiz'],
+      ['class_section_quality', 'quiz_review'],
+      ['class_teaching_critic', 'critic'],
+      ['class_teaching_adjudicator', 'adjudicator'],
+      ['class_teaching_novel_finding_corroboration', 'corroboration'],
+      ['private-sentinel', 'other'],
+    ] as const;
+    await withClassPreparationUsage('op', async () => {
+      await Promise.all(
+        calls.map(([name, expected]) =>
+          withClassPreparationStage('listening', async () => {
+            const steps: (string | undefined)[] = [];
+            await generateSharedApi(
+              selection,
+              'Review this.',
+              [{ role: 'user', content: 'Question' }],
+              {
+                ...(name ? { jsonSchema: { name, schema: { type: 'object' } } } : {}),
+                maxTokens: 32,
+                fetch: async () => {
+                  await Promise.resolve();
+                  steps.push(currentListeningStep());
+                  return Response.json({
+                    choices: [
+                      { message: { role: 'assistant', content: '{}' }, finish_reason: 'stop' },
+                    ],
+                    usage: { prompt_tokens: 8, completion_tokens: 1 },
+                  });
+                },
+              }
+            );
+            expect(steps).toEqual([expected]);
+            expect(currentListeningStep()).toBeUndefined();
+          })
+        )
+      );
+      expect(currentListeningStep()).toBeUndefined();
+    });
   });
 
   it('keeps property names and literals intact when simplifying Gemini definitions', () => {

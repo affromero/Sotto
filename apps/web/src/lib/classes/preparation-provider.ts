@@ -1,6 +1,6 @@
 import { logger } from '@/lib/logger';
 import { CLASS_PREPARATION_WRITE_TIMEOUT_MS, type ClassPreparation } from './preparation-state';
-import { currentClassPreparationStage } from './preparation/usage';
+import { currentClassPreparationStage, currentListeningStep } from './preparation/usage';
 import { validateClassPreparation } from './preparation';
 import { classPreparationGrant } from './preparation-grant';
 import { learningPreparationProviderRequest } from '../learning/preparation/preparation-provider';
@@ -38,6 +38,7 @@ export function preparationProviderRequest(
       logger.warn('Class preparation HTTP attempt failed', {
         operationId: operation.id,
         stage: currentClassPreparationStage(),
+        step: currentListeningStep(),
         status: response.status,
       });
     return response;
