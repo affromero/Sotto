@@ -1,8 +1,10 @@
+import { DriverAdapterError } from '@prisma/driver-adapter-utils';
 import { AccessError } from 'thesidedoor-core/access';
 import { GenerationUsageError, IncompleteGenerationError } from 'thesidedoor-core/ai/usage';
 import { DelegationDeniedError } from 'thesidedoor-core/runtime/delegation';
 import { ProcessExecutionError } from 'thesidedoor-core/runtime/process';
 import { Prisma } from '@/generated/prisma/client';
+import { generationAttemptFailures, type GenerationAttemptFailure } from '../generation-structure';
 
 const processCodes = [
   'start_failed',
@@ -33,6 +35,8 @@ const prismaCodes = [
   'P2034',
 ] as const;
 
+type StructureFailure = Extract<GenerationAttemptFailure, { type: 'structure' }>;
+
 type GenerationDiagnostic =
   | { type: 'process'; code: (typeof processCodes)[number]; exitCode?: number }
   | { type: 'delegation'; code: (typeof delegationCodes)[number] }
@@ -40,7 +44,32 @@ type GenerationDiagnostic =
   | { type: 'prisma'; code: (typeof prismaCodes)[number] | 'serialization_conflict' | 'deadlock' }
   | { type: 'generation_usage'; code: 'failed' }
   | { type: 'incomplete_generation'; code: 'length' | 'tool_calls' }
+  | {
+      type: 'structure';
+      stage: StructureFailure['kind'];
+      code: StructureFailure['issues'][number]['code'];
+    }
   | { type: 'unknown'; code: 'unknown' };
+
+function ownValue(object: unknown, key: string): unknown {
+  if (object && typeof object === 'object')
+    return Object.getOwnPropertyDescriptor(object, key)?.value;
+  return undefined;
+}
+
+function driverSqlState(error: unknown): unknown {
+  if (!(error instanceof DriverAdapterError)) return undefined;
+  const cause = ownValue(error, 'cause');
+  if (ownValue(cause, 'kind') === 'TransactionWriteConflict')
+    return ownValue(cause, 'originalCode');
+  return undefined;
+}
+
+function conflictDiagnostic(state: unknown): GenerationDiagnostic | undefined {
+  if (state === '40001') return { type: 'prisma', code: 'serialization_conflict' };
+  if (state === '40P01') return { type: 'prisma', code: 'deadlock' };
+  return undefined;
+}
 
 function trustedDiagnostic(error: Error): GenerationDiagnostic | undefined {
   if (error instanceof ProcessExecutionError) {
@@ -62,12 +91,15 @@ function trustedDiagnostic(error: Error): GenerationDiagnostic | undefined {
     const code = error.code;
     if (accessCodes.includes(code)) return { type: 'access', code };
   }
+  // PostgreSQL can report a conflict at commit or inside a raw statement (P2010).
+  if (error instanceof DriverAdapterError) return conflictDiagnostic(driverSqlState(error));
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     const code = prismaCodes.find((allowed) => allowed === error.code);
-    if (code === 'P2010' && error.meta?.code === '40001')
-      return { type: 'prisma', code: 'serialization_conflict' };
-    if (code === 'P2010' && error.meta?.code === '40P01')
-      return { type: 'prisma', code: 'deadlock' };
+    if (code === 'P2010') {
+      const state =
+        ownValue(error.meta, 'code') ?? driverSqlState(ownValue(error.meta, 'driverAdapterError'));
+      return conflictDiagnostic(state) ?? { type: 'prisma', code };
+    }
     if (code) return { type: 'prisma', code };
   }
   if (error instanceof IncompleteGenerationError) {
@@ -88,7 +120,11 @@ export function generationDiagnostic(error: unknown): GenerationDiagnostic {
     const trusted = trustedDiagnostic(current);
     if (trusted && (trusted.type !== 'generation_usage' || diagnostic.type === 'unknown'))
       diagnostic = trusted;
-    current = Object.getOwnPropertyDescriptor(current, 'cause')?.value;
+    current = ownValue(current, 'cause');
   }
+  if (diagnostic.type !== 'unknown') return diagnostic;
+  const last = generationAttemptFailures(error)?.at(-1);
+  if (last?.type === 'structure' && last.attempt === 2 && last.issues[0])
+    return { type: 'structure', stage: last.kind, code: last.issues[0].code };
   return diagnostic;
 }

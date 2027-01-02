@@ -135,6 +135,10 @@ export function currentClassPreparationId(): string | undefined {
   return usage.getStore()?.operationId;
 }
 
+export function currentClassPreparationStage(): PreparationStage | undefined {
+  return usage.getStore()?.stage;
+}
+
 /** Let admitted parallel calls settle while blocking new calls after known exhaustion. */
 export async function dispatchClassPreparationAgent<Result>(
   provider: AgentProvider,

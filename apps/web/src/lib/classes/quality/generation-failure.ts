@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { Prisma } from '@/generated/prisma/client';
 import {
   findAgentSubscriptionLimit,
   isAgentSubscriptionLimit,
 } from '@/lib/providers/agents/subscription-limit';
 import { SectionQualityError } from '../section-quality';
+import { generationDiagnostic } from './failure/diagnostic';
 import { ReviewerProtocolError, TeachingQualityRejectionError } from './teaching-quality';
 import { retainedTeachingFailure, teachingFailureSchema } from './teaching-failure';
 import { generationAttemptFailures, generationAttemptFailuresSchema } from './generation-structure';
@@ -138,10 +138,12 @@ export function classifyGenerationFailure(error: unknown): GenerationFailureCate
   if (error instanceof TeachingQualityRejectionError) return 'teaching_rejected';
   if (error instanceof ReviewerProtocolError) return 'review_protocol';
   if (error instanceof SectionQualityError) return 'section_quality';
+  const diagnostic = generationDiagnostic(error);
   if (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.code === 'P2034' ||
-      (error.code === 'P2010' && (error.meta?.code === '40001' || error.meta?.code === '40P01')))
+    diagnostic.type === 'prisma' &&
+    (diagnostic.code === 'P2034' ||
+      diagnostic.code === 'serialization_conflict' ||
+      diagnostic.code === 'deadlock')
   )
     return 'database_conflict';
   return 'generation_failed';

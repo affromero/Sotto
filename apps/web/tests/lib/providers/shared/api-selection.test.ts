@@ -12,6 +12,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('binds the Google preset to the same endpoint as its normalized custom URL', () => {
+  const custom = captureLocalAiEndpoint('https://generativelanguage.googleapis.com/v1beta/openai/');
+  expect(captureApiEndpoint('google')).toBe(custom);
+});
+
 it.each([
   ['https://MODEL.example:443/tenant/v1///', 'https://model.example/tenant/v1'],
   ['http://[::1]:8081/speech/v1/', 'http://[::1]:8081/speech/v1'],

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { DriverAdapterError } from '@prisma/driver-adapter-utils';
 import { AccessError } from 'thesidedoor-core/access';
 import { GenerationUsageError, IncompleteGenerationError } from 'thesidedoor-core/ai/usage';
 import { DelegationDeniedError } from 'thesidedoor-core/runtime/delegation';
 import { ProcessExecutionError } from 'thesidedoor-core/runtime/process';
 import { Prisma } from '@/generated/prisma/client';
 import { generationDiagnostic } from '@/lib/classes/quality/failure/diagnostic';
+import {
+  captureStructureAttempt,
+  recordGenerationAttemptFailures,
+} from '@/lib/classes/quality/generation-structure';
 
 describe('safe terminal generation diagnostics', () => {
   it.each([
@@ -82,6 +87,63 @@ describe('safe terminal generation diagnostics', () => {
         })
       )
     ).toEqual({ type: 'unknown', code: 'unknown' });
+  });
+
+  it.each([
+    ['40001', 'serialization_conflict'],
+    ['40P01', 'deadlock'],
+  ])('recognizes a PostgreSQL %s at query or commit time', (originalCode, code) => {
+    const adapter = new DriverAdapterError({
+      kind: 'TransactionWriteConflict',
+      originalCode,
+      originalMessage: 'Private database detail.',
+    });
+    const query = new Prisma.PrismaClientKnownRequestError('Private SQL.', {
+      code: 'P2010',
+      clientVersion: 'fixture',
+      meta: { driverAdapterError: adapter },
+    });
+    for (const failure of [adapter, query, new Error('Outer error', { cause: adapter })])
+      expect(generationDiagnostic(failure)).toEqual({ type: 'prisma', code });
+  });
+
+  it('does not infer database conflicts from lookalikes or unrelated SQL states', () => {
+    const lookalike = new Error('Private payload.', {
+      cause: { kind: 'TransactionWriteConflict', originalCode: '40001' },
+    });
+    lookalike.name = 'DriverAdapterError';
+    const unrelated = new DriverAdapterError({
+      kind: 'TransactionWriteConflict',
+      originalCode: 'private-state',
+    });
+    for (const failure of [lookalike, unrelated]) {
+      expect(generationDiagnostic(failure)).toEqual({ type: 'unknown', code: 'unknown' });
+      const query = new Prisma.PrismaClientKnownRequestError('Private SQL.', {
+        code: 'P2010',
+        clientVersion: 'fixture',
+        meta: { driverAdapterError: failure },
+      });
+      expect(generationDiagnostic(query)).toEqual({ type: 'prisma', code: 'P2010' });
+    }
+  });
+
+  it('reports only the stage and reason when the replacement is also malformed', () => {
+    const error = new Error('Private response.');
+    const first = captureStructureAttempt('writing', 1, 'Private first answer.', [
+      { code: 'invalid_json' },
+    ]);
+    const second = captureStructureAttempt('writing', 2, 'Private second answer.', [
+      { code: 'wrong_count' },
+    ]);
+    // A transport failure on the second call can carry evidence from just the first.
+    recordGenerationAttemptFailures(error, [first]);
+    expect(generationDiagnostic(error)).toEqual({ type: 'unknown', code: 'unknown' });
+    recordGenerationAttemptFailures(error, [first, second]);
+    expect(generationDiagnostic(error)).toEqual({
+      type: 'structure',
+      stage: 'writing',
+      code: 'wrong_count',
+    });
   });
 
   it('keeps usage wrappers generic while recovering trusted causes through four links', () => {

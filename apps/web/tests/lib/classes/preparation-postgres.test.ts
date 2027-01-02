@@ -171,7 +171,7 @@ suite('durable preparation admission and provider accounting', () => {
   });
 
   registerPreparationFailureTests(() => ({ instance, courseId, execution, running, lesson }));
-  registerPreparationDiagnosticTests(() => ({ instance, courseId, execution, lesson }));
+  registerPreparationDiagnosticTests(() => ({ instance, courseId, execution, running, lesson }));
   registerLearningFailureWireTests(() => ({ instance, courseId, execution, running, lesson }));
   registerSubscriptionReplayTests(() => ({ instance, courseId, execution, lesson }));
   registerQuizRetryAdmissionTests(() => ({ instance, courseId, execution, lesson, queuedJob }));

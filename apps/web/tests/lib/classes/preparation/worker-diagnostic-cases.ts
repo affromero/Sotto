@@ -1,7 +1,13 @@
 import type { Job } from 'bullmq';
 import { expect, it, vi } from 'vitest';
 import { createSkillRequirements } from '@sotto/shared';
-import { requestClassPreparation, classPreparationStore } from '@/lib/classes/preparation';
+import {
+  requestClassPreparation,
+  classPreparationStore,
+  readPreparationActivity,
+} from '@/lib/classes/preparation';
+import { preparationProviderRequest } from '@/lib/classes/preparation-provider';
+import type { ClassPreparation } from '@/lib/classes/preparation-state';
 import { readPristineRegenerationSnapshot } from '@/lib/classes/regeneration/pristine';
 import { sottoTransaction } from '@/lib/sidedoor/access/state/transaction';
 import { sottoJobOutbox } from '@/lib/sidedoor/jobs/core/job-delivery';
@@ -14,9 +20,56 @@ export function registerPreparationDiagnosticTests(
     instance: SharedTestInstance;
     courseId: string;
     execution: SottoProviderExecution;
+    running: () => Promise<ClassPreparation>;
     lesson: () => Promise<{ id: string }>;
   }
 ) {
+  it('retries both grant writes on 40001 without sending the provider request again', async () => {
+    const { instance, courseId, execution, running } = context();
+    const operation = await running();
+    const provider = preparationProviderRequest(operation, new AbortController().signal, () => {
+      throw new Error('Unexpected uncertainty');
+    });
+    const db = instance.database;
+    const schema = `"${instance.schema}"`;
+    // Sequence advances survive rollback. Fail the first admission and first settlement.
+    await db.$executeRawUnsafe(`CREATE SEQUENCE ${schema}.grant_writes`);
+    try {
+      await db.$executeRawUnsafe(`
+        CREATE FUNCTION ${schema}.conflict_once() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.state->'grant'->>'action' = 'class-parent-provider-request' THEN
+            IF nextval('${schema}.grant_writes') IN (1, 3) THEN
+              RAISE EXCEPTION 'Fixture conflict' USING ERRCODE = '40001';
+            END IF;
+          END IF;
+          RETURN NEW;
+        END $$`);
+      await db.$executeRawUnsafe(`
+        CREATE TRIGGER grant_conflict BEFORE UPDATE ON ${schema}."SidedoorState"
+        FOR EACH ROW EXECUTE FUNCTION ${schema}.conflict_once()`);
+      const request = new Request('https://api.example/lesson', { method: 'POST', body: '{}' });
+      const dispatch = vi.fn(async () => Response.json({ output: 'fixture' }));
+      expect(await (await provider(request, dispatch)).json()).toEqual({ output: 'fixture' });
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(
+        await db.$queryRawUnsafe(`SELECT last_value::int FROM ${schema}.grant_writes`)
+      ).toEqual([{ last_value: 4 }]);
+      const activity = await readPreparationActivity(courseId, execution);
+      expect(activity?.events.map((event) => event.type)).toEqual([
+        'created',
+        'admitted',
+        'succeeded',
+      ]);
+    } finally {
+      await db.$executeRawUnsafe(
+        `DROP TRIGGER IF EXISTS grant_conflict ON ${schema}."SidedoorState"`
+      );
+      await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${schema}.conflict_once()`);
+      await db.$executeRawUnsafe(`DROP SEQUENCE ${schema}.grant_writes`);
+    }
+  });
+
   it.each([true, false])('uses the admitted beginner policy %s in the worker', async (initial) => {
     const { instance, courseId, execution, lesson } = context();
     const priorLesson = await lesson();
@@ -103,6 +156,7 @@ export function registerPreparationDiagnosticTests(
       );
       if (!parent) throw new Error('Missing worker diagnostic fixture');
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const providerRequests: string[] = [];
       vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
@@ -146,6 +200,17 @@ export function registerPreparationDiagnosticTests(
       });
       expect(messages.join('\n')).not.toContain('private-provider-payload-sentinel');
       expect(messages.join('\n')).not.toContain('private-code-sentinel');
+      const attempts = warnings.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes('Class preparation HTTP attempt'));
+      expect(attempts.length).toBeGreaterThan(0);
+      for (const attempt of attempts)
+        expect(JSON.parse(attempt.slice(attempt.indexOf('{')))).toEqual({
+          operationId: operation.id,
+          stage: 'intro',
+          status: 422,
+        });
+      expect(JSON.stringify(warnings.mock.calls)).not.toContain('sentinel');
     }
   );
 }

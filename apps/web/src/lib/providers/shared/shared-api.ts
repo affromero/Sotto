@@ -12,6 +12,7 @@ import { createSelectedApiRegistry, type SelectedApi } from 'thesidedoor-core/ai
 import { interruptibleStream } from 'thesidedoor-core/runtime/stream';
 import type { ChatMessage } from '@/lib/providers/ai';
 import { withRetry } from '@/lib/retry';
+import { providerOutputSchema } from './output-schema';
 
 export interface SharedApiSelection {
   descriptor: ProviderDescriptor;
@@ -102,7 +103,7 @@ function sharedApiEvents(
     ],
     maxOutputTokens: options.maxTokens,
     temperature: supportsTemperature(selection) ? options.temperature : undefined,
-    schema: options.jsonSchema?.schema,
+    schema: providerOutputSchema(captured, options.jsonSchema?.schema),
     schemaName: options.jsonSchema?.name,
     tools: options.tools,
     allowWeb: options.useWebSearch,
