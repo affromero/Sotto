@@ -190,25 +190,27 @@ export function streamSharedApiWithRetry(
         if (opening) callbacks.push(callback);
         else callback();
       };
-      const opened = await withRetry(
-        label,
-        async () => {
-          const source = streamSharedApi(selection, system, messages, {
-            ...options,
-            signal,
-            onUsage: (usage) => notify(() => options.onUsage?.(usage)),
-            onFinish: (finish) => notify(() => options.onFinish?.(finish)),
-          });
-          try {
-            return { source, first: await source.next() };
-          } catch (error) {
-            callbacks.length = 0;
-            await closeApiStream(source, error);
-            throw error;
-          }
-        },
-        { signal }
-      );
+      const open = async () => {
+        const source = streamSharedApi(selection, system, messages, {
+          ...options,
+          signal,
+          onUsage: (usage) => notify(() => options.onUsage?.(usage)),
+          onFinish: (finish) => notify(() => options.onFinish?.(finish)),
+        });
+        try {
+          return { source, first: await source.next() };
+        } catch (error) {
+          callbacks.length = 0;
+          await closeApiStream(source, error);
+          throw error;
+        }
+      };
+      // The Anthropic SDK owns its retries. Other transports use the application policy.
+      signal.throwIfAborted();
+      const opened =
+        selection.transport === 'anthropic'
+          ? await open()
+          : await withRetry(label, open, { signal });
       opening = false;
       let primary: unknown;
       try {

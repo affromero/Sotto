@@ -555,6 +555,32 @@ describe('shared API execution', () => {
       ).toMatchObject({ content: 'Hello', model: 'chosen-model', inputTokens: 8, outputTokens: 2 });
     }
   );
+  it('retries a compatible stream that fails to open and reports usage once', async () => {
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL) => {
+      requests.push(String(url));
+      if (requests.length === 1) {
+        return Response.json({ error: { message: 'Unavailable' } }, { status: 503 });
+      }
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"Ready"},"finish_reason":"stop"}]}\n\n' +
+          'data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2}}\n\n' +
+          'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } }
+      );
+    });
+    const usage: unknown[] = [];
+    const stream = streamSharedApiWithRetry('test', selection, '', [], {
+      maxTokens: 10,
+      onUsage: (value) => usage.push(value),
+    });
+    expect(await Array.fromAsync(stream)).toEqual(['Ready']);
+    expect(usage).toEqual([expect.objectContaining({ inputTokens: 7, outputTokens: 2 })]);
+    expect(requests).toEqual(
+      Array(2).fill('https://models.example/team/inference/chat/completions')
+    );
+  });
+
   it('does not retry successful empty generation when an application callback fails', async () => {
     const requests: string[] = [];
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
