@@ -5,7 +5,6 @@ import { ProviderCleanupError } from 'thesidedoor-core/ai';
 import { interruptibleStream } from 'thesidedoor-core/runtime/stream';
 import { moderateOrThrow, moderateContent, type ModerationPort } from './moderation';
 import { logger } from './logger';
-import { withRetry } from './retry';
 import {
   generateSharedApi,
   streamSharedApiWithRetry,
@@ -250,19 +249,16 @@ export async function generateResponse(
 
   const selection = anthropicSelection(resolvedModel, options?.apiKeyOverride, options?.endpoint);
   const toolOptions = sharedTools(options?.tools);
-  const response = await withRetry(
-    'generateResponse',
-    () =>
-      generateSharedApi(selection, systemPrompt, messages, {
-        fetch: options?.fetch,
-        signal: options?.signal,
-        maxTokens: options?.maxTokens || 4096,
-        temperature: options?.temperature,
-        jsonSchema: options?.jsonSchema,
-        ...toolOptions,
-      }),
-    { signal: options?.signal }
-  );
+  // The Anthropic client already retries this request twice.
+  options?.signal?.throwIfAborted();
+  const response = await generateSharedApi(selection, systemPrompt, messages, {
+    fetch: options?.fetch,
+    signal: options?.signal,
+    maxTokens: options?.maxTokens || 4096,
+    temperature: options?.temperature,
+    jsonSchema: options?.jsonSchema,
+    ...toolOptions,
+  });
   options?.signal?.throwIfAborted();
   const content = response.content;
   const usage: TokenUsage = {

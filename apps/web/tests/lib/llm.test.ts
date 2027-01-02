@@ -217,20 +217,104 @@ describe('LLM routing through shared providers', () => {
       ]);
     }
   );
-  it('recovers from connection failures within the Anthropic SDK retry policy', async () => {
-    let attempts = 0;
-    vi.stubGlobal('fetch', async () => {
-      attempts += 1;
-      if (attempts < 3) throw new TypeError('Connection reset');
-      return Response.json(message());
-    });
-    const llm = await import('@/lib/llm');
-    expect(await llm.generateResponse('', [], options)).toMatchObject({
-      content: 'Answer',
-      inputTokens: 150,
-      outputTokens: 75,
-    });
-  });
+  it.each([false, true])(
+    'stops at three Claude attempts even if a fourth would succeed (streaming=%s)',
+    async (streaming) => {
+      const replies = [429, 503, 529];
+      const sent: number[] = [];
+      vi.stubGlobal('fetch', async () => {
+        const status = replies.shift() ?? 200;
+        sent.push(status);
+        if (status === 200) return streaming ? streamed() : Response.json(message());
+        return Response.json(
+          { type: 'error', error: { type: 'overloaded_error', message: 'Busy' } },
+          { status, headers: { 'retry-after-ms': '1' } }
+        );
+      });
+      const llm = await import('@/lib/llm');
+      const usage: TokenUsage[] = [];
+      const record = (value: TokenUsage) => usage.push(value);
+      const result = streaming
+        ? textOf(llm.streamResponse('', [], { ...options, onComplete: record }))
+        : llm.generateResponse('', [], { ...options, onUsage: record });
+      await expect(result).rejects.toMatchObject({ status: 529 });
+      expect(sent).toEqual([429, 503, 529]);
+      expect(usage).toEqual([]);
+    }
+  );
+  it.each([false, true])(
+    'respects a Claude response that forbids retries (streaming=%s)',
+    async (streaming) => {
+      const requests: string[] = [];
+      vi.stubGlobal('fetch', async (url: RequestInfo | URL) => {
+        requests.push(String(url));
+        if (requests.length > 1) return streaming ? streamed() : Response.json(message());
+        return Response.json(
+          { type: 'error', error: { type: 'api_error', message: 'Do not retry' } },
+          { status: 503, headers: { 'x-should-retry': 'false' } }
+        );
+      });
+      const llm = await import('@/lib/llm');
+      const result = streaming
+        ? textOf(llm.streamResponse('', [], options))
+        : llm.generateResponse('', [], options);
+      await expect(result).rejects.toMatchObject({ status: 503 });
+      expect(requests).toEqual(['https://api.anthropic.com/v1/messages']);
+    }
+  );
+  it.each(['empty', 'before text', 'after text', 'truncated'])(
+    'does not replay or report success for an interrupted Claude stream (%s)',
+    async (failure) => {
+      const prefix = (await streamed(['Partial']).text()).split('event: message_delta')[0];
+      const error = { type: 'error', error: { type: 'overloaded_error', message: 'Interrupted' } };
+      const partial = failure === 'after text' || failure === 'truncated';
+      let body = partial ? prefix : '';
+      if (failure === 'before text' || failure === 'after text') {
+        body += 'event: error\ndata: ' + JSON.stringify(error) + '\n\n';
+      }
+      const requests: string[] = [];
+      vi.stubGlobal('fetch', async (url: RequestInfo | URL) => {
+        requests.push(String(url));
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      });
+      const llm = await import('@/lib/llm');
+      const usage: TokenUsage[] = [];
+      const stream = llm.streamResponse('', [], {
+        ...options,
+        onComplete: (value) => usage.push(value),
+      });
+      if (partial) expect(await stream.next()).toEqual({ done: false, value: 'Partial' });
+      await expect(stream.next()).rejects.toThrow();
+      expect(requests).toEqual(['https://api.anthropic.com/v1/messages']);
+      expect(usage).toEqual([]);
+    }
+  );
+  it.each([false, true])(
+    'reports usage once after two Claude connection failures (streaming=%s)',
+    async (streaming) => {
+      let attempts = 0;
+      vi.stubGlobal('fetch', async () => {
+        attempts += 1;
+        if (attempts < 3) throw new TypeError('Connection reset');
+        return streaming ? streamed(['Answer']) : Response.json(message());
+      });
+      const llm = await import('@/lib/llm');
+      const usage: TokenUsage[] = [];
+      const record = (value: TokenUsage) => usage.push(value);
+      if (streaming) {
+        const stream = llm.streamResponse('', [], { ...options, onComplete: record });
+        expect(await textOf(stream)).toBe('Answer');
+      } else {
+        expect(await llm.generateResponse('', [], { ...options, onUsage: record })).toMatchObject({
+          content: 'Answer',
+          inputTokens: 150,
+          outputTokens: 75,
+        });
+      }
+      expect(usage).toEqual([expect.objectContaining({ inputTokens: 150, outputTokens: 75 })]);
+      expect(attempts).toBe(3);
+    }
+  );
   it.each([false, true])(
     'cancels Anthropic SDK backoff without sending another request (streaming=%s)',
     async (streaming) => {
