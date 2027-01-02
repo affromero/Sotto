@@ -60,6 +60,29 @@ describe('credential sync one-release no-op stub', () => {
     child = null;
   });
 
+  it.each(['SIGTERM', 'SIGINT'] as const)('reaps the timer on %s', async (signal) => {
+    const pidFile = path.join(tmpDir, 'timer.pid');
+    // Before exec a timer can ignore TERM. Bound its lifetime if shutdown regresses.
+    fs.writeFileSync(
+      path.join(tmpDir, 'sleep'),
+      '#!/bin/sh\ntrap "" TERM\necho $$ > "$SOTTO_SYNC_ROOT/timer.pid"\nexec /bin/sleep 6\n',
+      { mode: 0o700 }
+    );
+    child = spawn('sh', [path.join(process.cwd(), '../../scripts/agent/sync-cli-credentials.sh')], {
+      env: { ...process.env, PATH: `${tmpDir}:${process.env.PATH}`, SOTTO_SYNC_ROOT: tmpDir },
+      stdio: 'ignore',
+    });
+
+    await waitFor(() => fs.existsSync(pidFile) && fs.statSync(pidFile).size > 0);
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    expect(pid).toBeGreaterThan(1);
+    expect(process.kill(pid, 0)).toBe(true);
+    expect(child.kill(signal)).toBe(true);
+    await waitFor(() => child?.exitCode != null || child?.signalCode != null);
+    expect(child.exitCode).toBe(0);
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+  });
+
   it('exits immediately after marking ready when SOTTO_CREDENTIAL_SYNC_ONCE=1', async () => {
     const sync = path.join(tmpDir, 'once');
     const proc = spawn(
