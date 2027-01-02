@@ -1,7 +1,10 @@
 import { it, expect } from 'vitest';
 import { createSkillRequirements } from '@sotto/shared';
 import { requestClassPreparation } from '@/lib/classes/preparation';
-import { classPreparationInitialA1 } from '@/lib/classes/preparation-state';
+import {
+  classPreparationInitialA1,
+  classPreparationRequiresTeachingProof,
+} from '@/lib/classes/preparation-state';
 import type { SottoProviderExecution } from '@/lib/sidedoor/credentials/runtime/provider-execution';
 import type { SharedTestInstance } from '../../../helpers/setup/shared-instance';
 
@@ -61,6 +64,7 @@ export function registerInitialA1Tests(
     });
     const later = await requestClassPreparation(courseId, execution);
     expect(classPreparationInitialA1(later)).toBe(false);
+    expect(classPreparationRequiresTeachingProof(later, 'A1')).toBe(false);
     const otherCurriculum = await instance.database.curriculum.create({
       data: { nativeLang: 'en', targetLang: 'ru', title: 'Russian fixture' },
     });
@@ -74,6 +78,7 @@ export function registerInitialA1Tests(
     });
     const first = await requestClassPreparation(otherCourse.id, execution);
     expect(classPreparationInitialA1(first)).toBe(true);
+    expect(classPreparationRequiresTeachingProof(first, 'A1')).toBe(true);
   });
 
   it.each(['A2', null] as const)(

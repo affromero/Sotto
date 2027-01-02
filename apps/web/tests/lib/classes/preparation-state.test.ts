@@ -10,6 +10,7 @@ import {
   preparationStore,
   preparationSchema,
   classPreparationInitialA1,
+  classPreparationRequiresTeachingProof,
   newClassPreparationId,
   type ClassPreparation,
 } from '@/lib/classes/preparation-state';
@@ -79,17 +80,45 @@ describe('durable class preparation state', () => {
     expect(classPreparationInitialA1(operation)).toBe(policy);
   });
 
+  it.each([true, false])('checks the first A1 decision (%s) when publishing a class', (first) => {
+    const operation = { ...fixture(), id: newClassPreparationId(first) };
+    expect(classPreparationRequiresTeachingProof(operation, 'A1')).toBe(first);
+    expect(classPreparationRequiresTeachingProof(operation, 'A2')).toBe(false);
+  });
+
+  it('keeps first A1 proof for a full regeneration and skips it for a repair', () => {
+    const operation = { ...fixture(), id: newClassPreparationId(true) };
+    const intent = {
+      classId: 'class-1',
+      attempt: 2,
+      priorStatus: 'FAILED',
+      classFingerprint: 'c'.repeat(64),
+    };
+    const regenerating: ClassPreparation = {
+      ...operation,
+      intent: { ...intent, kind: 'REGENERATE', skills: ['GRAMMAR', 'READING', 'WRITING'] },
+    };
+    const repairing: ClassPreparation = {
+      ...operation,
+      intent: { ...intent, kind: 'REPAIR', skills: ['READING'] },
+    };
+    expect(classPreparationRequiresTeachingProof(regenerating, 'A1')).toBe(true);
+    expect(classPreparationRequiresTeachingProof(repairing, 'A1')).toBe(false);
+  });
+
   it('reads legacy decisions and rejects a conflicting captured policy', () => {
     const legacy = fixture();
     expect(classPreparationInitialA1(legacy)).toBe(true);
+    expect(classPreparationRequiresTeachingProof(legacy, 'A1')).toBe(true);
+    expect(classPreparationRequiresTeachingProof({ ...legacy, initialA1Class: false }, 'A1')).toBe(
+      false
+    );
     expect(classPreparationInitialA1({ ...legacy, initialA1Class: false })).toBe(false);
-    expect(() =>
-      classPreparationInitialA1({
-        ...legacy,
-        id: newClassPreparationId(true),
-        initialA1Class: false,
-      })
-    ).toThrow('The preparation policy changed.');
+    const conflict = { ...legacy, id: newClassPreparationId(true), initialA1Class: false };
+    expect(() => classPreparationInitialA1(conflict)).toThrow('The preparation policy changed.');
+    expect(() => classPreparationRequiresTeachingProof(conflict, 'A1')).toThrow(
+      'The preparation policy changed.'
+    );
   });
 
   it('starts only at the scheduled time and fails expired work without running it', () => {
