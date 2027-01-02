@@ -1,6 +1,6 @@
 # Provider Extension Guide
 
-Date: 2026-12-29
+Date: 2027-01-02
 
 > **Summary**: Add local LLM, STT, and TTS models to Sotto with the least possible code. Prefer OpenAI-compatible local servers for LLM and STT, and the Sotto local TTS sidecar contract for TTS. Only write a native provider adapter when a model or vendor cannot fit those simple HTTP shapes.
 
@@ -152,6 +152,84 @@ answer support, agreement correction and overcorrection of a valid answer.
 They are limited proxies. Human review of language accuracy, CEFR level and
 teaching value is required before changing a production default. No live quality
 result is implied by fixture success.
+
+## Compare subscription models
+
+For a cross-language check, use the [language learning benchmark v0.1.0](https://github.com/SottoFM/language-learning-benchmark/releases/tag/v0.1.0).
+It contains 168 original exercises in English, French, German and Spanish.
+The script checks the file against a fixed SHA-256 before contacting a client.
+Installation and normal lessons never fetch it.
+
+| Check                                                                                         | What it measures                                                           |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Provider evaluation above                                                                     | Structured responses to three short tasks                                  |
+| Independent benchmark                                                                         | Grading and reading on 96 items, plus 72 teaching answers for blind review |
+| [German teaching cases](../apps/web/tests/lib/classes/preparation/benchmark/teaching.test.ts) | Whether a model can complete real lesson steps and explain the answer      |
+
+### Try the exchange offline
+
+Watch the example on [desktop](assets/learning-evaluation/desktop.gif) or
+[mobile](assets/learning-evaluation/mobile.gif). Both show a stop after 12
+answers and a restart. The commands below do the same work in one run.
+
+From the repository root, after [local setup](04-local-development.md), save the
+[request file](https://github.com/SottoFM/language-learning-benchmark/releases/download/v0.1.0/requests.json)
+as `../requests.json`. Choose a new output directory outside any checkout.
+
+```bash
+tutor() {
+  node_modules/.bin/tsx --tsconfig apps/web/tsconfig.json \
+    apps/web/scripts/learning-evaluation/benchmark.ts --requests ../requests.json "$@"
+}
+tutor --fixture --out ../practice
+```
+
+The fixture uses scripted answers. It tests the exchange and has no measured cost
+or speed. For scoring only, unpack the
+[matching source](https://github.com/SottoFM/language-learning-benchmark/archive/596487a70acf8900e87b391a6622e773c92cccaf.tar.gz)
+beside Sotto as `../benchmark`. Use Node.js 22.13 or later.
+
+```bash
+node ../benchmark/bench.mjs import ../practice/responses.json --out ../checked
+node ../benchmark/bench.mjs report ../checked --out ../practice.html
+```
+
+### Use a local subscription
+
+Use a dedicated CLI account on an idle machine. Keep API keys and remote bridge
+settings out of the shell. Choose a model and effort listed by your client.
+For Antigravity, the effort is part of the model ID, as in
+`agy:gemini-4-neon-medium`. The script checks both the five-hour and weekly
+allowances for that family. For Claude Code, the client may list an alias
+such as `claude-code:haiku#effort=medium`. An alias can change versions.
+Use a versioned ID for comparisons over time when the client offers one.
+
+```bash
+model='codex:gpt-6.1-terra#effort=medium'
+tutor --check --model "$model"
+```
+
+`--check` looks up the client and usage without generating an answer.
+Only run the next commands when you intend to use subscription allowance.
+The first saves up to 12 answers. The second continues through the remaining
+questions. Use a different output directory for each model.
+
+```bash
+tutor --live --model "$model" --limit 12 --out ../sample
+tutor --live --model "$model" --limit 156 --out ../sample --resume
+```
+
+Exit code 2 means a partial run or a recorded failure. An adapter error stops
+the batch. A recorded failure remains in the results on resume. Exit code 1
+means a check or write failed. If `.active` remains, check for a running writer
+or a request whose result was lost before starting another run.
+
+Each request checks the current subscription and leaves a 30% reserve.
+A single request can cross that threshold. The script never switches clients.
+The model ID records the requested configuration. Keep `responses.json` private.
+[Import each completed file and prepare blind reviews](https://github.com/SottoFM/language-learning-benchmark/blob/v0.1.0/docs/running.md).
+A subscription does not supply per-answer invoices. Incomplete usage leaves cost
+unknown. Compare results within the same client setup.
 
 ## Local provider contracts
 
