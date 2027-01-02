@@ -1,9 +1,13 @@
 // @vitest-environment node
 import {
   chmodSync,
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -40,6 +44,17 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+// Each save replaces the file. Check the permissions of the exact checkpoint we read.
+function readCheckpoint() {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    expect(fstatSync(fd).mode & 0o777).toBe(0o600);
+    return JSON.parse(readFileSync(fd, 'utf8'));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function start(
   overrides: Partial<Runner> = {},
   resume = false,
@@ -64,14 +79,14 @@ describe('private benchmark exchange', () => {
   it('saves privately after each answer and resumes from the next prompt', async () => {
     await expect(start({}, false, 1)).resolves.toEqual({ saved: 1, total: 3, failed: 0 });
     expect(statSync(out).mode & 0o777).toBe(0o700);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readCheckpoint().results).toHaveLength(1);
     const answer: Runner['answer'] = async (prompt) => {
-      const { results } = JSON.parse(readFileSync(file, 'utf8'));
+      const { results } = readCheckpoint();
       expect(pack.requests[results.length].prompt).toBe(prompt);
       return { calls: 1, output: prompt };
     };
     await expect(start({ answer }, true)).resolves.toMatchObject({ saved: 3, failed: 0 });
-    const report = JSON.parse(readFileSync(file, 'utf8'));
+    const report = readCheckpoint();
     expect(report.results.map((row: { key: string }) => row.key)).toEqual(
       pack.requests.map((r) => r.key)
     );
@@ -90,7 +105,7 @@ describe('private benchmark exchange', () => {
     await expect(
       start({ answer: async (prompt) => ({ calls: 1, output: prompt }) }, true, 1)
     ).resolves.toEqual({ saved: 2, total: 3, failed: 1 });
-    expect(JSON.parse(readFileSync(file, 'utf8')).results[1].reply.output).toBe('two');
+    expect(readCheckpoint().results[1].reply.output).toBe('two');
   });
 
   it('keeps a lock if a request may have run without a recorded answer', async () => {
@@ -103,7 +118,7 @@ describe('private benchmark exchange', () => {
     ).rejects.toThrow('transport');
     expect(existsSync(join(out, '.active'))).toBe(true);
     await expect(start({}, true)).rejects.toThrow(/EEXIST/);
-    expect(JSON.parse(readFileSync(file, 'utf8')).results).toEqual([]);
+    expect(readCheckpoint().results).toEqual([]);
   });
 
   it('makes a stopped run resumable when the reserve blocks dispatch', async () => {
@@ -132,14 +147,14 @@ describe('private benchmark exchange', () => {
         stop.signal
       )
     ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(JSON.parse(readFileSync(file, 'utf8')).results).toEqual([]);
+    expect(readCheckpoint().results).toEqual([]);
   });
 
   it('rejects an altered prompt order or a different model on resume', async () => {
     await start({}, false, 1);
     const system = { ...fixture().system, model: 'Different model' };
     await expect(start({ system }, true)).rejects.toThrow(/model/);
-    const doc = JSON.parse(readFileSync(file, 'utf8'));
+    const doc = readCheckpoint();
     doc.results[0].key = pack.requests[1].key;
     writeFileSync(file, JSON.stringify(doc));
     await expect(start({}, true)).rejects.toThrow(/another benchmark/);
