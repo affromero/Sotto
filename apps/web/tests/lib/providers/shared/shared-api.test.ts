@@ -10,6 +10,8 @@ vi.mock('@/lib/site-config', () => ({
     return serverConfiguration.values;
   },
 }));
+import { freshIntroProtocol } from '@/lib/classes/intro/protocol';
+import { providerOutputSchema } from '@/lib/providers/shared/output-schema';
 import { invalidateServerInfra } from '@/lib/server-config';
 import {
   generateSharedApi,
@@ -42,6 +44,155 @@ afterEach(() => {
 });
 
 describe('shared API execution', () => {
+  it.each([
+    ['claude-sonnet-4-20250514', 0.2],
+    ['claude-haiku-4-5-20251001', 0.2],
+    ['claude-sonnet-4-6', 0.2],
+    ['claude-opus-4-7', undefined],
+    ['example-4-10', undefined],
+    ['example-5.0-20260101', undefined],
+    ['claude-haiku-5-5', undefined],
+    ['claude-mythos-preview', undefined],
+  ] as const)('sends only supported Messages sampling options for %s', async (model, expected) => {
+    const bodies: Record<string, unknown>[] = [];
+    const response = await generateSharedApi(
+      {
+        descriptor: { ...selection.descriptor, id: 'anthropic', transport: 'api' },
+        transport: 'anthropic',
+        credentials: { apiKey: 'selected-key' },
+        model,
+      },
+      'Extract learning targets.',
+      [{ role: 'user', content: 'Example' }],
+      {
+        maxTokens: 1400,
+        temperature: 0.2,
+        fetch: async (input, init) => {
+          expect(String(input)).toBe('https://api.anthropic.com/v1/messages');
+          // A newer API version removes sampling controls for every model.
+          expect(new Headers(init?.headers).get('anthropic-version')).toBe('2023-06-01');
+          bodies.push(JSON.parse(String(init?.body)));
+          return Response.json({
+            id: 'answer',
+            type: 'message',
+            role: 'assistant',
+            model,
+            content: [{ type: 'text', text: 'Result' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 4, output_tokens: 1 },
+          });
+        },
+      }
+    );
+    expect(response).toMatchObject({ model, content: 'Result' });
+    expect(bodies).toEqual([expect.objectContaining({ model, max_tokens: 1400 })]);
+    expect(bodies[0]).not.toHaveProperty('top_p');
+    expect(bodies[0]).not.toHaveProperty('top_k');
+    if (expected === undefined) expect(bodies[0]).not.toHaveProperty('temperature');
+    else expect(bodies[0]).toHaveProperty('temperature', expected);
+  });
+
+  it.each([
+    ['anthropic', 'https://api.anthropic.com', true],
+    ['google', 'https://generativelanguage.googleapis.com/v1beta/openai', true],
+    ['local', 'https://generativelanguage.googleapis.com/v1beta/openai/', true],
+    ['local', 'https://generativelanguage.googleapis.com.example/v1beta/openai', false],
+    ['google', 'https://custom.example/team/openai', false],
+  ] as const)('adapts lesson constraints only for %s at %s', async (id, baseUrl, adjust) => {
+    const protocol = freshIntroProtocol(false);
+    const schema = protocol.generationResponseFormat.schema;
+    const before = structuredClone(schema);
+    const messages = id === 'anthropic';
+    const bodies: Record<string, unknown>[] = [];
+    await generateSharedApi(
+      {
+        ...selection,
+        descriptor: { ...selection.descriptor, id },
+        transport: messages ? 'anthropic' : 'compatible',
+        baseUrl,
+      },
+      'Prepare a lesson.',
+      [{ role: 'user', content: 'Greet a friend.' }],
+      {
+        maxTokens: 1800,
+        jsonSchema: protocol.generationResponseFormat,
+        fetch: async (input, init) => {
+          expect(String(input)).toBe(
+            baseUrl.replace(/\/$/, '') + (messages ? '/v1/messages' : '/chat/completions')
+          );
+          const body = JSON.parse(String(init?.body));
+          bodies.push(
+            messages ? body.output_config.format.schema : body.response_format.json_schema.schema
+          );
+          return messages
+            ? Response.json({
+                id: 'answer',
+                type: 'message',
+                role: 'assistant',
+                model: selection.model,
+                content: [{ type: 'text', text: '{}' }],
+                stop_reason: 'end_turn',
+                usage: { input_tokens: 4, output_tokens: 1 },
+              })
+            : Response.json({
+                choices: [{ message: { role: 'assistant', content: '{}' }, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 4, completion_tokens: 1 },
+              });
+        },
+      }
+    );
+    expect(schema).toEqual(before);
+    expect(bodies).toHaveLength(1);
+    if (!adjust) {
+      expect(bodies[0]).toEqual(before);
+      return;
+    }
+    const submitted = bodies[0]!;
+    expect(JSON.stringify(submitted)).not.toMatch(
+      /"(?:minimum|maximum|maxItems)":|"minItems":[2-9]/
+    );
+    expect(submitted.required).toEqual(schema.required);
+    expect(submitted.additionalProperties).toBe(false);
+    expect(submitted).toHaveProperty('properties.about.properties.exampleIndex.type', 'integer');
+    expect(submitted).toHaveProperty(
+      'properties.about.properties.exampleIndex.description',
+      expect.stringContaining('minimum')
+    );
+    expect(submitted).toHaveProperty('properties.focus.minItems', 1);
+    expect(submitted).toHaveProperty(
+      'properties.focus.description',
+      expect.stringContaining('maxItems')
+    );
+    expect(submitted).toHaveProperty('properties.visuals.anyOf.0.type', 'object');
+    expect(submitted).toHaveProperty('properties.visuals.anyOf.1.type', 'null');
+    expect(protocol.schema.shape.about.safeParse({ exampleIndex: -1 }).success).toBe(false);
+    const step = { text: 'Use this greeting.', exampleIndex: 0 };
+    expect(protocol.schema.shape.focus.safeParse(Array(7).fill(step)).success).toBe(false);
+  });
+
+  it('keeps property names and literals intact when simplifying Gemini definitions', () => {
+    const schema = {
+      type: 'object',
+      properties: { maximum: { $ref: '#/$defs/limit' }, example: { const: { minimum: 1 } } },
+      required: ['maximum', 'example'],
+      $defs: { limit: { type: 'integer', maximum: 8, description: 'Choose a limit.' } },
+    };
+    const result = providerOutputSchema(
+      {
+        ...selection,
+        transport: 'compatible',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        requiresKey: true,
+      },
+      schema
+    );
+    expect(result).toEqual({
+      ...schema,
+      $defs: { limit: { type: 'integer', description: 'Choose a limit.\nmaximum: 8' } },
+    });
+    expect(schema.$defs.limit.maximum).toBe(8);
+  });
+
   it('sends Muse structured requests to Meta using only the selected credential', async () => {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe('https://api.meta.ai/v1/chat/completions');

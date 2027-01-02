@@ -18,11 +18,13 @@ export function captureLocalAiEndpoint(endpoint: string): string {
   }
 }
 
+export const GEMINI_COMPATIBLE_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/openai';
+
 /** Capture endpoint configuration without resolving or borrowing any credentials. */
 export function captureApiEndpoint(provider: string): string {
   if (provider === 'anthropic') return 'https://api.anthropic.com';
   if (provider === 'openai') return 'https://api.openai.com/v1';
-  if (provider === 'google') return 'https://generativelanguage.googleapis.com/v1beta/openai';
+  if (provider === 'google') return GEMINI_COMPATIBLE_ENDPOINT;
   const connection = providerCompatibleConnection(provider);
   if (!connection) throw new Error(`No API endpoint configured for ${provider}`);
   return connection.baseURL;

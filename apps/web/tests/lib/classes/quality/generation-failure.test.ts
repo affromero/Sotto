@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DriverAdapterError } from '@prisma/driver-adapter-utils';
 import { Prisma } from '@/generated/prisma/client';
 import { AgentSubscriptionLimitError } from '@/lib/providers/agents/subscription-limit';
 import { SectionQualityError, captureBlindSectionFailure } from '@/lib/classes/section-quality';
@@ -323,6 +324,22 @@ describe('terminal generation failure classification', () => {
       meta,
     });
     expect(classifyGenerationFailure(error)).toBe('database_conflict');
+  });
+
+  it('preserves a transaction conflict through the driver and generation wrappers', () => {
+    const adapter = new DriverAdapterError({
+      kind: 'TransactionWriteConflict',
+      originalCode: '40001',
+    });
+    const query = new Prisma.PrismaClientKnownRequestError('Private diagnostic.', {
+      clientVersion: 'fixture',
+      code: 'P2010',
+      meta: { driverAdapterError: adapter },
+    });
+    for (const cause of [adapter, query])
+      expect(captureGenerationFailure(new Error('Outer error', { cause }))).toEqual({
+        category: 'database_conflict',
+      });
   });
 
   it.each([

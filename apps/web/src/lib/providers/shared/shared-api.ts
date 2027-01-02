@@ -12,6 +12,7 @@ import { createSelectedApiRegistry, type SelectedApi } from 'thesidedoor-core/ai
 import { interruptibleStream } from 'thesidedoor-core/runtime/stream';
 import type { ChatMessage } from '@/lib/providers/ai';
 import { withRetry } from '@/lib/retry';
+import { providerOutputSchema } from './output-schema';
 
 export interface SharedApiSelection {
   descriptor: ProviderDescriptor;
@@ -35,6 +36,17 @@ export interface SharedApiOptions {
   jsonSchema?: { name: string; schema: Record<string, unknown> };
   onUsage?: (usage: TokenUsage) => void;
   onFinish?: (finish: Extract<GenerationEvent, { type: 'finish' }>) => void;
+}
+
+function supportsTemperature({ transport, model }: SharedApiSelection): boolean {
+  if (transport !== 'anthropic') return true;
+
+  // The pinned Messages API accepts sampling controls only before Claude 4.7.
+  // A release date is not a minor version. Unversioned models use their own defaults.
+  const version = model.replace(/-\d{8}$/, '').match(/-(\d+)(?:[.-](\d+))?(?:-|$)/);
+  if (!version) return false;
+  const [, major, minor = '0'] = version;
+  return Number(major) < 4 || (major === '4' && Number(minor) < 7);
 }
 
 /** One attempt against one captured selection. Callers own product policy and retries. */
@@ -90,8 +102,8 @@ function sharedApiEvents(
       })),
     ],
     maxOutputTokens: options.maxTokens,
-    temperature: options.temperature,
-    schema: options.jsonSchema?.schema,
+    temperature: supportsTemperature(selection) ? options.temperature : undefined,
+    schema: providerOutputSchema(captured, options.jsonSchema?.schema),
     schemaName: options.jsonSchema?.name,
     tools: options.tools,
     allowWeb: options.useWebSearch,

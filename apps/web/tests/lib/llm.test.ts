@@ -283,6 +283,24 @@ describe('LLM routing through shared providers', () => {
       { inputTokens: 20, outputTokens: null, model: 'codex:captured#effort=high' },
     ]);
   });
+
+  it('streams Haiku 5.5 without sending the retired temperature option', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe('https://api.anthropic.com/v1/messages');
+      bodies.push(JSON.parse(String(init?.body)));
+      return streamed();
+    });
+    const llm = await import('@/lib/llm');
+    const model = 'claude-haiku-5-5';
+    const answer = await textOf(
+      llm.streamResponse('system', [], { ...options, model, temperature: 0 })
+    );
+    expect(answer).toBe('Hello world');
+    expect(bodies).toEqual([expect.objectContaining({ model, stream: true })]);
+    expect(bodies[0]).not.toHaveProperty('temperature');
+  });
+
   it('preserves defaults, images, hosted search and schemas on one request', async () => {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe('https://api.anthropic.com/v1/messages');
