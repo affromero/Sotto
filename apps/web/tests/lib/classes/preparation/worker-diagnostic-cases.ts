@@ -6,6 +6,11 @@ import {
   classPreparationStore,
   readPreparationActivity,
 } from '@/lib/classes/preparation';
+import {
+  preparationFetch,
+  withClassPreparationStage,
+  withClassPreparationUsage,
+} from '@/lib/classes/preparation/usage';
 import { preparationProviderRequest } from '@/lib/classes/preparation-provider';
 import type { ClassPreparation } from '@/lib/classes/preparation-state';
 import { readPristineRegenerationSnapshot } from '@/lib/classes/regeneration/pristine';
@@ -24,6 +29,46 @@ export function registerPreparationDiagnosticTests(
     lesson: () => Promise<{ id: string }>;
   }
 ) {
+  it('records only the allowlisted listening step for a rejected HTTP attempt', async () => {
+    const operation = await context().running();
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const provider = preparationProviderRequest(operation, new AbortController().signal, () => {
+      throw new Error('Unexpected uncertainty');
+    });
+    const send: typeof fetch = (input, init) =>
+      provider(new Request(input, init), async () =>
+        Response.json({ error: 'private-response-sentinel' }, { status: 400 })
+      );
+    for (const [schemaName, expected] of [
+      ['class_teaching_adjudicator', 'adjudicator'],
+      ['private-schema-sentinel', 'other'],
+    ]) {
+      const response = await withClassPreparationUsage(operation.id, () =>
+        withClassPreparationStage('listening', () => {
+          const attempt = preparationFetch(send, schemaName);
+          if (!attempt) throw new Error('Lost provider transport');
+          return attempt('https://example.org/private-path-sentinel', {
+            method: 'POST',
+            body: JSON.stringify({ text: 'private-prompt-sentinel', schemaName }),
+          });
+        })
+      );
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'private-response-sentinel' });
+      const entry = warnings.mock.calls
+        .map(([message]) => String(message))
+        .findLast((message) => message.includes('Class preparation HTTP attempt'));
+      if (!entry) throw new Error('Missing HTTP diagnostic');
+      expect(JSON.parse(entry.slice(entry.indexOf('{')))).toEqual({
+        operationId: operation.id,
+        stage: 'listening',
+        status: 400,
+        step: expected,
+      });
+    }
+    expect(JSON.stringify(warnings.mock.calls)).not.toContain('sentinel');
+  });
+
   it('retries both grant writes on 40001 without sending the provider request again', async () => {
     const { instance, courseId, execution, running } = context();
     const operation = await running();

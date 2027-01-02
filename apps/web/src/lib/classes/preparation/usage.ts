@@ -43,6 +43,7 @@ const usage = new AsyncLocalStorage<{
   reviewMode?: PreparationReviewMode;
   reviewEffort?: PreparationReviewEffort;
   stage: PreparationStage;
+  step?: ReturnType<typeof listeningStep>;
 }>();
 
 export function withClassPreparationUsage<Args extends unknown[], Result>(
@@ -133,6 +134,44 @@ export function dispatchClassPreparationResponse(
 
 export function currentClassPreparationId(): string | undefined {
   return usage.getStore()?.operationId;
+}
+
+function listeningStep(name: string | undefined) {
+  switch (name) {
+    case undefined:
+      return 'script';
+    case 'learning_script_turn_repair':
+      return 'script_repair';
+    case 'class_listening_quiz':
+      return 'quiz';
+    case 'class_section_quality':
+      return 'quiz_review';
+    case 'class_teaching_critic':
+      return 'critic';
+    case 'class_teaching_adjudicator':
+      return 'adjudicator';
+    case 'class_teaching_novel_finding_corroboration':
+      return 'corroboration';
+    default:
+      return 'other';
+  }
+}
+
+/** Bind an allowlisted operation to this HTTP attempt only. Provider
+ * messages, user-defined schema names and lesson content stay private. */
+export function preparationFetch(
+  send: typeof fetch | undefined,
+  schemaName?: string
+): typeof fetch | undefined {
+  const preparation = usage.getStore();
+  if (!send || preparation?.stage !== 'listening') return send;
+  const context: typeof preparation = { ...preparation, step: listeningStep(schemaName) };
+  return (input, init) => usage.run(context, () => send(input, init));
+}
+
+export function currentListeningStep() {
+  const preparation = usage.getStore();
+  return preparation?.stage === 'listening' ? preparation.step : undefined;
 }
 
 export function currentClassPreparationStage(): PreparationStage | undefined {

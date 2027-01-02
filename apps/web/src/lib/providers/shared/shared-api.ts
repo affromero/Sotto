@@ -12,7 +12,8 @@ import { createSelectedApiRegistry, type SelectedApi } from 'thesidedoor-core/ai
 import { interruptibleStream } from 'thesidedoor-core/runtime/stream';
 import type { ChatMessage } from '@/lib/providers/ai';
 import { withRetry } from '@/lib/retry';
-import { providerOutputSchema } from './output-schema';
+import { preparationFetch } from '@/lib/classes/preparation/usage';
+import { providerOutputFormat } from './output-schema';
 
 export interface SharedApiSelection {
   descriptor: ProviderDescriptor;
@@ -77,7 +78,7 @@ function sharedApiEvents(
             requiresKey: selection.requiresKey ?? true,
           };
   const registry = createSelectedApiRegistry(captured, {
-    fetch: options.fetch,
+    fetch: preparationFetch(options.fetch, options.jsonSchema?.name),
     streaming,
     maxRetries: selection.transport === 'anthropic' ? 2 : 0,
     timeoutMode: selection.transport === 'anthropic' ? 'provider' : 'request',
@@ -103,8 +104,7 @@ function sharedApiEvents(
     ],
     maxOutputTokens: options.maxTokens,
     temperature: supportsTemperature(selection) ? options.temperature : undefined,
-    schema: providerOutputSchema(captured, options.jsonSchema?.schema),
-    schemaName: options.jsonSchema?.name,
+    ...providerOutputFormat(captured, system, options.jsonSchema),
     tools: options.tools,
     allowWeb: options.useWebSearch,
     webSearch: options.webSearch,
