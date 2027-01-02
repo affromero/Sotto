@@ -29,6 +29,7 @@ import {
 } from '@/lib/classes/preparation';
 import {
   classPreparationInitialA1,
+  classPreparationRequiresTeachingProof,
   CLASS_PREPARATION_WRITE_TIMEOUT_MS,
   PreparationConflictError,
   startPreparation,
@@ -178,8 +179,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
       const verifyTeachingPolicy = async (
         database: Prisma.TransactionClient,
         classId: string,
-        requireProof: boolean,
-        repair: boolean
+        requireProof: boolean
       ) => {
         const current = await validateClassPreparation(database, courseId, operationId);
         if (
@@ -196,8 +196,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
         if (
           !requirements ||
           (current.requirements && !isDeepStrictEqual(requirements, current.requirements)) ||
-          requireProof !==
-            (!repair && requirements.level === 'A1' && (current.initialA1Class ?? true))
+          requireProof !== classPreparationRequiresTeachingProof(current, requirements.level)
         )
           throw new PreparationConflictError('The admitted class teaching policy changed.');
       };
@@ -292,12 +291,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
                   prisma,
                   async (database) => {
                     await authorize(database);
-                    await verifyTeachingPolicy(
-                      database,
-                      target.classId,
-                      requireTeachingProof,
-                      target.kind === 'REPAIR'
-                    );
+                    await verifyTeachingPolicy(database, target.classId, requireTeachingProof);
                     let retainedQuizSectionIds: string[] | undefined;
                     if (target.kind === 'REPAIR' && target.retainedQuiz) {
                       await assertClassGeneration(
@@ -438,7 +432,7 @@ export async function processClassPreparation(job: Job<unknown>, workerSignal?: 
                 prisma,
                 async (database) => {
                   await authorize(database);
-                  await verifyTeachingPolicy(database, classId, requireTeachingProof, false);
+                  await verifyTeachingPolicy(database, classId, requireTeachingProof);
                   await publishClassGeneration(database, {
                     classId,
                     attempt: 1,

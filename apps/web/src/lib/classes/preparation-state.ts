@@ -1,4 +1,4 @@
-import { skillRequirementsSchema } from '@sotto/shared';
+import { skillRequirementsSchema, type CefrLevel } from '@sotto/shared';
 import { z } from 'zod';
 import { OptimisticStateStore } from 'thesidedoor-core/storage/optimistic';
 import type { AtomicStateBackend } from 'thesidedoor-core/storage/optimistic';
@@ -27,6 +27,15 @@ export function classPreparationInitialA1(operation: ClassPreparation): boolean 
   if (operation.initialA1Class !== undefined && operation.initialA1Class !== captured)
     throw new PreparationConflictError('The preparation policy changed.');
   return captured;
+}
+
+export function classPreparationRequiresTeachingProof(
+  operation: ClassPreparation,
+  level: CefrLevel
+): boolean {
+  return (
+    operation.intent?.kind !== 'REPAIR' && level === 'A1' && classPreparationInitialA1(operation)
+  );
 }
 
 export const quizRetryContextSchema = z
