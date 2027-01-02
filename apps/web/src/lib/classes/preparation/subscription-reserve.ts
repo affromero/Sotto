@@ -1,7 +1,7 @@
 import { openSottoSemaphore } from '@/lib/sidedoor/jobs/core/redis-semaphore';
 import { parseAgentModelId, type AgentProviderId } from '@/lib/agent-models/id';
 import { getAgySshHost, getClaudeSshHost, getCodexSshHost } from '@/lib/agent-availability';
-import type { AgentUsageProvider } from '@/lib/agent-usage/types';
+import type { AgentUsageProvider, AgentUsageWindow } from '@/lib/agent-usage/types';
 import { getClaudeUsageProvider } from '@/lib/agent-usage/providers/claude-code';
 import { getCodexUsageProvider } from '@/lib/agent-usage/providers/codex';
 import { getAgyUsageProvider } from '@/lib/agent-usage/providers/agy';
@@ -25,6 +25,44 @@ export function canReadLocalSubscription(provider: AgentProviderId, isolatedImag
     !process.env.CLAUDE_CODE_OAUTH_TOKEN &&
     !isolatedImage
   );
+}
+
+export function readSubscriptionUsage(
+  provider: AgentProviderId,
+  execution: SottoProviderExecution
+) {
+  const lookup = {
+    codex: getCodexUsageProvider,
+    agy: getAgyUsageProvider,
+    'claude-code': getClaudeUsageProvider,
+  }[provider];
+  return lookup(execution, { fresh: true });
+}
+
+// Antigravity shares each pair of windows across a model family.
+function antigravityWindows(windows: AgentUsageWindow[], model: string) {
+  const gemini = 'Gemini Models';
+  const shared = 'Claude and GPT models';
+  const group = model.startsWith('gemini-') ? gemini : /^(claude|gpt)-/.test(model) ? shared : null;
+  if (
+    !group ||
+    windows.some(
+      (window) =>
+        window.unbounded ||
+        window.subscriptionScope !== 'model' ||
+        (window.subscriptionModel !== gemini && window.subscriptionModel !== shared)
+    )
+  )
+    return null;
+  const selected = windows.filter((window) => window.subscriptionModel === group);
+  if (
+    selected.length !== 2 ||
+    ![18_000, 604_800].every((duration) =>
+      selected.some((window) => window.limitWindowSeconds === duration)
+    )
+  )
+    return null;
+  return selected;
 }
 
 export function subscriptionReserveStop(
@@ -52,23 +90,36 @@ export function subscriptionReserveStop(
 
   const model = modelParts(selected.model);
   const windows = usage.windows.filter((window) => !window.unbounded);
-  const applicable = windows.filter((window) => {
-    if (window.subscriptionScope === 'account') return true;
-    if (!window.subscriptionModel) return false;
-    const bucket = modelParts(window.subscriptionModel);
-    return bucket.length > 0 && bucket.every((part) => model.includes(part));
-  });
+  const applicable =
+    provider === 'agy'
+      ? antigravityWindows(usage.windows, selected.model)
+      : windows.filter((window) => {
+          if (window.subscriptionScope === 'account') return true;
+          if (!window.subscriptionModel) return false;
+          const bucket = modelParts(window.subscriptionModel);
+          return bucket.length > 0 && bucket.every((part) => model.includes(part));
+        });
   const dedicated = model.includes('fable') || model.includes('spark');
   if (
-    !applicable.length ||
+    !applicable?.length ||
     windows.some((window) => !window.subscriptionScope || window.subscriptionScope === 'unknown') ||
     (dedicated && !applicable.some((window) => window.subscriptionScope === 'model')) ||
-    applicable.some((window) => window.resetAt !== null && !(Date.parse(window.resetAt) > now))
+    applicable.some(
+      (window) =>
+        !Number.isFinite(window.usedPercent) ||
+        window.usedPercent < 0 ||
+        window.usedPercent > 100 ||
+        (window.resetAt !== null && !(Date.parse(window.resetAt) > now))
+    )
   )
     return unavailable;
 
   const exceeded = applicable.filter((window) => window.usedPercent >= 100 - reservePercent);
-  if (!usage.limitReached && !exceeded.length) return null;
+  // The bridge also sets limitReached when only the other Antigravity family is exhausted.
+  const otherFamilyFull =
+    provider === 'agy' &&
+    windows.some((window) => !applicable.includes(window) && window.usedPercent === 100);
+  if (!exceeded.length && (!usage.limitReached || otherFamilyFull)) return null;
   const latest = Math.max(...exceeded.map((window) => Date.parse(window.resetAt ?? '')));
   return {
     reason: 'reserve',
@@ -106,13 +157,7 @@ export async function withSubscriptionReserve<Result>(
   let failure: unknown;
   try {
     execution.signal?.throwIfAborted();
-    const lookup =
-      provider === 'codex'
-        ? getCodexUsageProvider
-        : provider === 'agy'
-          ? getAgyUsageProvider
-          : getClaudeUsageProvider;
-    const usage = await lookup(execution, { fresh: true });
+    const usage = await readSubscriptionUsage(provider, execution);
     const stop = subscriptionReserveStop(usage, model, reservePercent);
     if (stop?.reason === 'unavailable')
       throw new AgentSubscriptionLimitError(

@@ -3,7 +3,6 @@ import {
   LocalCliExecutor,
   type CliExecStreamEvent,
   type CliStatusResponse,
-  type CliUsageResponse,
 } from 'thesidedoor-core/runtime/cli-bridge';
 import { formatAgentModelId, parseAgentModelId } from '@/lib/agent-models/id';
 import { mapBridgeUsageToAgentProvider, toBridgeEffort } from '@/lib/agents/cli-bridge';
@@ -65,32 +64,6 @@ function localClient(provider: CliStatusResponse['provider']): Client {
     allowWebSearch: false,
     env: Object.fromEntries(names.map((name) => [name, process.env[name]])),
   });
-}
-
-// Antigravity reports quota by family, with one short and one weekly
-// allowance per group. Require the full pair before matching it to a model.
-function antigravityLimits(limits: CliUsageResponse, model: string): CliUsageResponse {
-  const gemini = 'Gemini Models';
-  const shared = 'Claude and GPT models';
-  const group = model.startsWith('gemini-') ? gemini : /^(claude|gpt)-/.test(model) ? shared : null;
-  const selected = limits.windows.filter((window) => window.subscriptionModel === group);
-  if (
-    !group ||
-    limits.windows.some(
-      (window) =>
-        window.subscriptionScope !== 'model' ||
-        (window.subscriptionModel !== gemini && window.subscriptionModel !== shared)
-    ) ||
-    selected.length !== 2 ||
-    ![5 * 3600, 7 * 86400].every((duration) =>
-      selected.some((window) => window.limitWindowSeconds === duration)
-    )
-  )
-    throw new BenchmarkError('Cannot verify both Antigravity usage windows for this model.');
-  return {
-    ...limits,
-    windows: selected.map((window) => ({ ...window, subscriptionModel: model })),
-  };
 }
 
 function failure(error: unknown, signal: AbortSignal): Reply {
@@ -190,16 +163,11 @@ export async function subscription(
       )
         throw new BenchmarkError('Cannot verify the same subscription.');
       binding = limits.accountBinding;
-      const reading = provider === 'agy' ? antigravityLimits(limits, model) : limits;
-      const usage = mapBridgeUsageToAgentProvider(reading, {
+      const usage = mapBridgeUsageToAgentProvider(limits, {
         label: provider,
         shortLabel: provider,
       });
-      const stop = subscriptionReserveStop(
-        { ...usage, refreshedAt: limits.refreshedAt },
-        selection,
-        reserve
-      );
+      const stop = subscriptionReserveStop(usage, selection, reserve);
       if (stop)
         throw new BenchmarkError(
           stop.reason === 'reserve'
